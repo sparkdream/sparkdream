@@ -1,0 +1,117 @@
+/* Spark Dream: a black background for the dark color scheme (Mastodon 4.7
+   design tokens), with a spark field below. Linked by zz_sparkdream_theme.rb;
+   the light scheme is left alone. Secondary and tertiary surfaces (cards,
+   inputs, hover) stay a shade lighter so they remain distinguishable. */
+html[data-color-scheme=dark],
+html:not([data-color-scheme]) {
+  --color-bg-primary: #000;
+  --color-bg-secondary: #0d0d12;
+  --color-bg-tertiary: #1a1a22;
+}
+
+/* Spark field: the ember particles of the Spark Dream app's default page
+   background (SparkField.tsx there), in CSS alone since Mastodon's markup is
+   not ours. Three fixed layers behind the content, each two viewports tall
+   with the same six sparks in both halves, rise one viewport per cycle, so
+   the loop has no seam. Only transform and opacity animate. Dark scheme
+   only, and off under either reduced-motion setting. */
+html.no-reduce-motion[data-color-scheme=dark] body,
+html.no-reduce-motion[data-color-scheme=dark] .columns-area__panels__main {
+  /* the page color comes from <html>; these would cover the sparks */
+  background: transparent;
+}
+html.no-reduce-motion[data-color-scheme=dark] body::before,
+html.no-reduce-motion[data-color-scheme=dark] body::after,
+html.no-reduce-motion[data-color-scheme=dark]::after {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 200vh;
+  z-index: -1;
+  pointer-events: none;
+  background-repeat: no-repeat;
+  will-change: transform, opacity;
+  animation: sd-spark-rise var(--sd-rise) linear infinite, sd-spark-flicker var(--sd-flicker) ease-in-out infinite;
+}
+html.no-reduce-motion[data-color-scheme=dark] body::before {
+  --sd-rise: 23s;
+  --sd-flicker: 7s;
+  --sd-sway: 10px;
+  animation-delay: -0s, -0s;
+  background-image:
+    radial-gradient(circle, rgba(255,161,92,0.45) 0%, rgba(255,122,46,0.45) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.27) 0%, rgba(255,122,46,0.27) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.48) 0%, rgba(255,122,46,0.48) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.24) 0%, rgba(255,122,46,0.24) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.42) 0%, rgba(255,122,46,0.42) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.26) 0%, rgba(255,122,46,0.26) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.45) 0%, rgba(255,122,46,0.45) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.27) 0%, rgba(255,122,46,0.27) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.48) 0%, rgba(255,122,46,0.48) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.24) 0%, rgba(255,122,46,0.24) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.42) 0%, rgba(255,122,46,0.42) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.26) 0%, rgba(255,122,46,0.26) 40%, rgba(255,122,46,0) 70%);
+  background-position: 4vw 7vh, 23vw 61vh, 41vw 29vh, 59vw 83vh, 76vw 45vh, 92vw 15vh, 4vw 107vh, 23vw 161vh, 41vw 129vh, 59vw 183vh, 76vw 145vh, 92vw 115vh;
+  background-size: 2px 2px, 4px 4px, 2px 2px, 4px 4px, 2px 2px, 4px 4px, 2px 2px, 4px 4px, 2px 2px, 4px 4px, 2px 2px, 4px 4px;
+}
+html.no-reduce-motion[data-color-scheme=dark] body::after {
+  --sd-rise: 29s;
+  --sd-flicker: 9s;
+  --sd-sway: 15px;
+  animation-delay: -5s, -2s;
+  background-image:
+    radial-gradient(circle, rgba(255,161,92,0.33) 0%, rgba(255,122,46,0.33) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.42) 0%, rgba(255,122,46,0.42) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.30) 0%, rgba(255,122,46,0.30) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.49) 0%, rgba(255,122,46,0.49) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.30) 0%, rgba(255,122,46,0.30) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.45) 0%, rgba(255,122,46,0.45) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.33) 0%, rgba(255,122,46,0.33) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.42) 0%, rgba(255,122,46,0.42) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.30) 0%, rgba(255,122,46,0.30) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.49) 0%, rgba(255,122,46,0.49) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.30) 0%, rgba(255,122,46,0.30) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.45) 0%, rgba(255,122,46,0.45) 40%, rgba(255,122,46,0) 70%);
+  background-position: 11vw 52vh, 29vw 18vh, 47vw 74vh, 64vw 36vh, 82vw 91vh, 96vw 3vh, 11vw 152vh, 29vw 118vh, 47vw 174vh, 64vw 136vh, 82vw 191vh, 96vw 103vh;
+  background-size: 3px 3px, 2px 2px, 3px 3px, 2px 2px, 3px 3px, 2px 2px, 3px 3px, 2px 2px, 3px 3px, 2px 2px, 3px 3px, 2px 2px;
+}
+html.no-reduce-motion[data-color-scheme=dark]::after {
+  --sd-rise: 35s;
+  --sd-flicker: 11s;
+  --sd-sway: 19px;
+  animation-delay: -10s, -4s;
+  background-image:
+    radial-gradient(circle, rgba(255,161,92,0.52) 0%, rgba(255,122,46,0.52) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.36) 0%, rgba(255,122,46,0.36) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.45) 0%, rgba(255,122,46,0.45) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.33) 0%, rgba(255,122,46,0.33) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.51) 0%, rgba(255,122,46,0.51) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.39) 0%, rgba(255,122,46,0.39) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.52) 0%, rgba(255,122,46,0.52) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.36) 0%, rgba(255,122,46,0.36) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.45) 0%, rgba(255,122,46,0.45) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.33) 0%, rgba(255,122,46,0.33) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.51) 0%, rgba(255,122,46,0.51) 40%, rgba(255,122,46,0) 70%),
+    radial-gradient(circle, rgba(255,161,92,0.39) 0%, rgba(255,122,46,0.39) 40%, rgba(255,122,46,0) 70%);
+  background-position: 17vw 33vh, 34vw 88vh, 53vw 11vh, 70vw 67vh, 87vw 49vh, 38vw 24vh, 17vw 133vh, 34vw 188vh, 53vw 111vh, 70vw 167vh, 87vw 149vh, 38vw 124vh;
+  background-size: 2px 2px, 3px 3px, 2px 2px, 3px 3px, 2px 2px, 2px 2px, 2px 2px, 3px 3px, 2px 2px, 3px 3px, 2px 2px, 2px 2px;
+}
+@keyframes sd-spark-rise {
+  0%   { transform: translate3d(0, 0, 0); }
+  20%  { transform: translate3d(var(--sd-sway), -20vh, 0); }
+  40%  { transform: translate3d(calc(var(--sd-sway) * -1), -40vh, 0); }
+  60%  { transform: translate3d(calc(var(--sd-sway) * 0.8), -60vh, 0); }
+  80%  { transform: translate3d(calc(var(--sd-sway) * -0.8), -80vh, 0); }
+  100% { transform: translate3d(0, -100vh, 0); }
+}
+@keyframes sd-spark-flicker {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.65; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-color-scheme=dark] body::before,
+  html[data-color-scheme=dark] body::after,
+  html[data-color-scheme=dark]::after { display: none; }
+}

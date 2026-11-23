@@ -24,6 +24,10 @@
 #      bridge-only wallet_addresses endpoint (follow-back). A stub
 #      stands in for sdaplogin's /membership endpoint (sdaplogin itself is
 #      covered by go test ./cmd/sdaplogin)
+#   7. the theme (zz_sparkdream_theme.rb): a signed-out page is dark and
+#      links the black-background stylesheet, which is served; a user who
+#      never chose reads dark and one who chose light keeps it;
+#      SPARKDREAM_DARK_THEME=false restores upstream's default
 #
 # Usage: test/federation/mastodon/image_smoke_test.sh
 #   MASTODON_IMAGE=<img>  test that image instead of building one
@@ -257,6 +261,27 @@ OTHER=$(R 'app = Doorkeeper::Application.find_or_create_by!(name: "other app") {
   puts Doorkeeper::AccessToken.create!(application: app, resource_owner_id: Account.find_local("phoenix_one").user.id, scopes: "read").token')
 [ "$(get -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $OTHER" "$WA")" = "401" ] \
     && ok "wallet_addresses refuses a token of any other app" || bad "wallet_addresses answered another app's token"
+
+# 7. theme
+echo "=== theme ==="
+PAGE=$(get "http://127.0.0.1:$PROXY_PORT/about")
+HTML_TAG=$(grep -o '<html[^>]*>' <<<"$PAGE" | head -1)
+if [[ "$HTML_TAG" == *'data-color-scheme="dark"'* ]] && [[ "$HTML_TAG" != *data-system-theme* ]]; then
+    ok "a signed-out page is dark, not following the system"
+else bad "signed-out page: $HTML_TAG"; fi
+THEME_HREF=$(grep -o '/sparkdream/theme\.css?v=[0-9a-f]\{8\}' <<<"$PAGE" | head -1)
+if [ -n "$THEME_HREF" ] && get "http://127.0.0.1:$PROXY_PORT$THEME_HREF" | grep -q -- '--color-bg-primary: #000'; then
+    ok "the black-background stylesheet is linked and served ($THEME_HREF)"
+else bad "theme stylesheet: href '$THEME_HREF'"; fi
+OUT=$(R 'u = Account.find_local("admin").user
+  unset = u.setting_color_scheme
+  u.settings["web.color_scheme"] = "light"
+  puts({ unset: unset, chosen: u.setting_color_scheme }.to_json)')
+[ "$(jq -c . <<<"$OUT")" = '{"unset":"dark","chosen":"light"}' ] \
+    && ok "a user who never chose reads dark; a chosen light is kept" || bad "user color scheme: $OUT"
+OFF=$(docker run --rm --network $NET "${ENV[@]}" -e SPARKDREAM_DARK_THEME=false -u 991 -w /opt/mastodon "$IMAGE" \
+    bundle exec rails runner 'puts UserSettings.definition_for(:"web.color_scheme").default_value' 2>/dev/null | tail -1)
+[ "$OFF" = "auto" ] && ok "SPARKDREAM_DARK_THEME=false restores upstream's default" || bad "opt-out read '$OFF'"
 
 echo ""
 if [ "$FAILS" -gt 0 ]; then echo ">>> $FAILS CHECK(S) FAILED <<<"; exit 1; fi
