@@ -124,11 +124,24 @@ func (c *Client) Submit(ctx context.Context, tx *Transaction) error {
 	if len(msg) > 200 {
 		msg = msg[:200]
 	}
-	if strings.Contains(strings.ToLower(msg), "already processed") {
+	// A node that has the transaction says so in several ways ("already
+	// processed", "already on the weave", "already in the mempool"), not
+	// always with 208. None of them is a refusal: taking one for a refusal
+	// would have the caller sign, and pay for, the same data again.
+	if strings.Contains(strings.ToLower(msg), "already") {
 		return nil
+	}
+	// 413: a gateway in front of the node will not pass a body this large.
+	if status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge {
+		return fmt.Errorf("arweave: submit %s: %w: %s", tx.ID, ErrRefused, msg)
 	}
 	return fmt.Errorf("arweave: submit %s: status %d: %s", tx.ID, status, msg)
 }
+
+// ErrRefused means the node looked at a transaction and will not take it:
+// the anchor is too old, the reward too low, the wallet cannot pay. Sending
+// the same bytes again will not help; any other Submit error may be passing.
+var ErrRefused = errors.New("refused by the node")
 
 // ErrNotFound means the gateway does not know the transaction: it was never
 // posted there, or it was dropped before being mined.
@@ -204,4 +217,104 @@ func (c *Client) Store(ctx context.Context, w *Wallet, data []byte, tags []Tag) 
 		return tx, err
 	}
 	return tx, nil
+}
+
+// ErrPending means the gateway knows the transaction but it is not mined.
+var ErrPending = errors.New("arweave: transaction is pending")
+
+// Header fetches a transaction without its data and checks it: the id is
+// the one asked for and the signature covers every field, tags included, so
+// what the tags say was said by the owner (Transaction.OwnerAddress).
+func (c *Client) Header(ctx context.Context, id string) (*Transaction, error) {
+	if !ValidID(id) {
+		return nil, errors.New("arweave: not a transaction id")
+	}
+	status, body, err := c.do(ctx, http.MethodGet, "/tx/"+id, nil)
+	if err != nil {
+		return nil, err
+	}
+	switch status {
+	case http.StatusOK:
+	case http.StatusAccepted:
+		return nil, ErrPending
+	case http.StatusNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, fmt.Errorf("arweave: header of %s: status %d", id, status)
+	}
+	var tx Transaction
+	if err := json.Unmarshal(body, &tx); err != nil {
+		return nil, fmt.Errorf("arweave: header of %s: %w", id, err)
+	}
+	if tx.ID != id {
+		return nil, fmt.Errorf("arweave: asked for %s, the gateway answered with %s", id, tx.ID)
+	}
+	if err := tx.Verify(); err != nil {
+		return nil, fmt.Errorf("arweave: header of %s: %w", id, err)
+	}
+	return &tx, nil
+}
+
+// DataTo streams a transaction's data to w and returns its length. It reads
+// at most limit bytes and fails if the gateway serves more. The client's
+// request timeout does not apply: the context bounds the download.
+func (c *Client) DataTo(ctx context.Context, id string, w io.Writer, limit int64) (int64, error) {
+	if !ValidID(id) {
+		return 0, errors.New("arweave: not a transaction id")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Gateway+"/"+id, nil)
+	if err != nil {
+		return 0, err
+	}
+	hc := *c.HTTP
+	hc.Timeout = 0
+	resp, err := hc.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return 0, ErrNotFound
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("arweave: data of %s: status %d", id, resp.StatusCode)
+	}
+	n, err := io.Copy(w, io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return n, err
+	}
+	if n > limit {
+		return n, fmt.Errorf("arweave: data of %s is larger than %d bytes", id, limit)
+	}
+	return n, nil
+}
+
+// GraphQL runs a query at the gateway's /graphql endpoint and decodes the
+// "data" member of the answer into out. What a gateway's index says is a
+// hint, never proof: check every transaction it names with Header.
+func (c *Client) GraphQL(ctx context.Context, query string, variables map[string]any, out any) error {
+	raw, err := json.Marshal(map[string]any{"query": query, "variables": variables})
+	if err != nil {
+		return err
+	}
+	status, body, err := c.do(ctx, http.MethodPost, "/graphql", raw)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("arweave: graphql: status %d", status)
+	}
+	var resp struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return fmt.Errorf("arweave: graphql: %w", err)
+	}
+	if len(resp.Errors) > 0 {
+		return fmt.Errorf("arweave: graphql: %s", resp.Errors[0].Message)
+	}
+	return json.Unmarshal(resp.Data, out)
 }

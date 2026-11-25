@@ -3,6 +3,7 @@ package keeper
 import (
 	"fmt"
 
+	"cosmossdk.io/collections"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"sparkdream/x/forum/types"
@@ -13,7 +14,55 @@ func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
 	ir.RegisterRoute(types.ModuleName, "post-counter", PostCounterInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "bounty-post-reference", BountyPostReferenceInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "thread-lock-consistency", ThreadLockConsistencyInvariant(k))
+	ir.RegisterRoute(types.ModuleName, "category-root-index", CategoryRootIndexInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "hide-record-consistency", HideRecordConsistencyInvariant(k))
+}
+
+// CategoryRootIndexInvariant checks that RootsByCategory holds exactly the
+// stored thread roots that are not DELETED, each under its own category:
+// what InitGenesis rebuilds from the posts.
+func CategoryRootIndexInvariant(k Keeper) sdk.Invariant {
+	const route = "category-root-index"
+	return func(ctx sdk.Context) (string, bool) {
+		var broken int
+		var msg string
+
+		err := k.RootsByCategory.Walk(ctx, nil, func(key collections.Pair[uint64, uint64]) (bool, error) {
+			stale, err := k.staleCategoryRoot(ctx, key.K1(), key.K2())
+			if err != nil {
+				return true, err
+			}
+			if stale {
+				broken++
+				msg += fmt.Sprintf("  entry (category %d, post %d) names no live root of that category\n", key.K1(), key.K2())
+			}
+			return false, nil
+		})
+		if err != nil {
+			return sdk.FormatInvariant(types.ModuleName, route, fmt.Sprintf("error walking index: %v", err)), true
+		}
+
+		err = k.Post.Walk(ctx, nil, func(id uint64, post types.Post) (bool, error) {
+			if post.ParentId != 0 || post.Status == types.PostStatus_POST_STATUS_DELETED {
+				return false, nil
+			}
+			has, err := k.RootsByCategory.Has(ctx, collections.Join(post.CategoryId, id))
+			if err != nil {
+				return true, err
+			}
+			if !has {
+				broken++
+				msg += fmt.Sprintf("  root %d is not indexed under category %d\n", id, post.CategoryId)
+			}
+			return false, nil
+		})
+		if err != nil {
+			return sdk.FormatInvariant(types.ModuleName, route, fmt.Sprintf("error walking posts: %v", err)), true
+		}
+
+		return sdk.FormatInvariant(types.ModuleName, route,
+			fmt.Sprintf("found %d category root index violations\n%s", broken, msg)), broken > 0
+	}
 }
 
 // PostCounterInvariant checks that the PostSeq counter is greater than every

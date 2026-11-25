@@ -244,6 +244,7 @@ if [ "$RESTORE_SETUP" = true ]; then
         echo "    bash $SCRIPT_DIR/lifecycle_test.sh"
         echo "    bash $SCRIPT_DIR/report_test.sh"
         echo "    bash $SCRIPT_DIR/checkpoint_test.sh"
+        echo "    bash $SCRIPT_DIR/archiver_test.sh"
         echo ""
         echo "  Stop the chain when done:"
         echo "    pkill -f 'sparkdreamd start --home $HOME/.sparkdream'"
@@ -400,6 +401,12 @@ fi
 # last: it registers operator2 under a second service type.
 if [ "$RUN_TESTS" != false ] && [ -f "$SCRIPT_DIR/checkpoint_test.sh" ]; then
     run_test "Checkpoint Tests" "checkpoint_test.sh"
+fi
+
+# Chain archiver (chain-archiver seed, cmd/archiveworker against the chain
+# with a stand-in Arweave gateway, checkpoint read back).
+if [ "$RUN_TESTS" != false ] && [ -f "$SCRIPT_DIR/archiver_test.sh" ]; then
+    run_test "Chain Archiver Tests" "archiver_test.sh"
 fi
 
 # ============================================================================

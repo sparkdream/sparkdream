@@ -86,10 +86,9 @@ block-archiver --finalize
 
 ### Layer 3: Permanent Storage on Arweave
 
-Archive files are uploaded to Arweave for permanent, immutable
-storage. Each upload is tagged with `App-Name`, `Chain-ID`, and
-`Block-Range-From/To` for discoverability. A manifest CSV maps
-block ranges to Arweave transaction IDs.
+Every complete range is posted to Arweave by the chain's archiver,
+an x/service operator, and the chain records how far that copy
+reaches. See "Chain Archiver" below.
 
 Arweave storage is pay-once, permanent. Once uploaded, the data
 is available forever without ongoing fees.
@@ -163,17 +162,41 @@ endpoint, so a redeployed, replaced or renamed node changes nothing:
   `SHA256SUMS`. Every later run re-checks the checksums and that the
   ranges run from block 1 without a gap.
 - **rebuild** (weekly) proves the vault is sufficient on its own: it
-  builds the chain's running version from the release tag
+  builds each version the chain has run from its release tag
   (`git archive`, the working tree is never touched), replays every
   archived block from the vault's `genesis.json` into a throwaway
   home with app-hash validation, and compares the final app hash with
   the header of the next block on the live chain.
+- Blocks are replayed with the version that produced them. sync
+  records every app version the endpoint reports in the vault's
+  `VERSIONS` file, oldest first. rebuild starts with the first one;
+  when the replay halts at an upgrade height (the binary writes
+  `data/upgrade-info.json` and stops, as a node does), it continues
+  from that block with the next version listed. A vault started after
+  the chain's first upgrade never saw the earlier versions: add them
+  by hand above the first line of `VERSIONS`.
+- A replay from genesis takes longer every week the chain lives, so a
+  check that passes keeps the home it rebuilt as `checkpoint/` (with
+  its height and app hash in `checkpoint/checkpoint.json`), and the
+  next check copies it and replays only the blocks archived since.
+  The checkpoint is replaced only by a check that passed. From time
+  to time, and with `rebuild --full`, the check replays from genesis
+  again. How often follows from how long the last replay from genesis
+  took, so those replays use the same small share of the machine's
+  time however long the chain gets: 180 times that duration (a 12
+  hour replay every 90 days, a 1 day replay every 180), never less
+  than `REBUILD_FULL_DAYS` (default 90) and never more than
+  `REBUILD_FULL_MAX_DAYS` (default 365). A replay from the checkpoint that
+  fails is repeated from genesis in the same run, so a damaged
+  checkpoint is never reported as a damaged archive. Deleting
+  `checkpoint/` is always safe.
 - A failed sync, vault check or rebuild exits non-zero (the systemd
   unit shows as failed) and is posted to `NTFY_URL` when that is set.
 
 The vault holds everything a rebuild needs: the block ranges, the
-genesis (fetched from the chain on the first sync), and the binaries
-built for the rebuild checks.
+genesis (fetched from the chain on the first sync), the list of
+versions the chain has run, the binaries built for the rebuild
+checks, and the checkpoint of the last one that passed.
 
 ```bash
 # On the archive machine, from a checkout of this repo
@@ -187,6 +210,9 @@ deploy/scripts/setup-archive-mirror.sh ~/sparkdream/testnet --status
 # Run either by hand
 ~/sparkdream/testnet/bin/archive-mirror sync    -c ~/sparkdream/testnet/mirror.env
 ~/sparkdream/testnet/bin/archive-mirror rebuild -c ~/sparkdream/testnet/mirror.env
+
+# Replay from genesis, ignoring the checkpoint
+~/sparkdream/testnet/bin/archive-mirror rebuild --full -c ~/sparkdream/testnet/mirror.env
 ```
 
 **Network resets.** A reset keeps the chain id but starts a different
@@ -202,9 +228,212 @@ state-synced one, serves it as long as its earliest block is not
 above the mirror's next height. If every endpoint has pruned past
 that height the sync fails loudly instead of leaving a gap.
 
-**The mirror is one copy.** Upload the vault's complete ranges to
-permanent storage with the scripts under "Manual workflow" for a
-second one; they skip files already uploaded.
+**The mirror is one copy.** The chain archiver below posts the
+vault's complete ranges to Arweave for the permanent one. The scripts
+under "Manual workflow" upload them to the optional layers; they skip
+files already uploaded.
+
+## Chain Archiver (the permanent copy, tracked on chain)
+
+The archiver is an x/service operator under the `chain-archiver`
+service type, controlled and paid by the Technical Council. It runs
+`archiveworker` (`cmd/archiveworker`) beside the mirror, on the
+machine that holds the vault. Uploads are ordinary Arweave
+transactions signed by the operator's own wallet and sent straight to
+a gateway: no bundler, no upload service, no account with anyone.
+
+**What it posts.** One transaction for `genesis.json`, then one per
+complete range that the mirror has pinned in `SHA256SUMS`. Tails are
+never posted. Anything larger than 256 KiB is sent chunk by chunk:
+a gateway may refuse a large file sent in one request.
+
+| Tag | Value |
+|---|---|
+| `App-Name` | `sparkdream-block-archive` |
+| `Chain-ID` | the chain id |
+| `Archive-Kind` | `blocks`, `genesis`, or `source` |
+| `Archive-Format` | `1` |
+| `Content-SHA256` | sha256 of the file, as in `SHA256SUMS` |
+| `Block-Range-From`, `Block-Range-To` | first and last height |
+| `Prev-Range` | id of the range ending at `Block-Range-From - 1`; absent on the first |
+| `Genesis` | id of the genesis transaction |
+| `App-Version` | the app versions that may have produced blocks of the range, oldest first, comma-separated |
+
+Tags are covered by the transaction's signature, so the id of the
+newest range fixes every range behind it: a reader walks `Prev-Range`
+back to block 1 with one small request per range and has the whole
+list, the genesis and the versions to replay with.
+
+**The code.** Blocks can only be replayed with the version that
+produced them, so with `ARW_SRC_REPO` set (a clone holding the release
+tags) the worker also posts one source release per app version in the
+vault's `VERSIONS` file: the output of `git archive` for that tag,
+tagged `Archive-Kind: source`, `App-Version` (that one version),
+`Source-Commit` and `Build-Tags` (the network's Go build tag). The
+wallet that vouches for the blocks vouches for the code that replays
+them, and someone who knows only the wallet address reaches both.
+
+**What the chain holds.** Once a range has 10 confirmations and the
+gateway serves its bytes back intact, the worker submits
+`MsgSubmitCheckpoint` with `height` = the range's last block and
+`root` = the range's Arweave transaction id (the same 32 bytes:
+base64 on the chain, base64url on Arweave). The claim is: every block
+from 1 through `height` is in a range reachable from `root`, each
+signed by a wallet listed in the operator's metadata.
+
+```bash
+sparkdreamd query service checkpoints-by-service-type chain-archiver
+```
+
+**When it stops.** The type's `checkpoint_max_lag_blocks` (34,560
+blocks, about two days) makes the chain file a report against an
+archiver whose checkpoint falls that far behind, once per window.
+The Technical Council resolves it.
+
+**When it is wrong.** Anyone can check the copy (below) and report a
+failure with `MsgReportOperator`, citing the checkpoint and the
+transaction id. A checkpoint whose transaction was never mined, links
+that do not reach block 1, data that is not what the tags or the
+chain say, or a range signed by a wallet the operator does not list
+are grounds for a slash. A gateway being down is not: check with more
+than one.
+
+### Setting one up
+
+```bash
+# 1. A wallet. Fund the address it prints with AR. Keep little in it.
+archiveworker wallet ~/archiver/arweave-wallet.json
+#    To fund it from another wallet file:
+#    archiveworker send <wallet file> <address> <winston | all>
+
+# 2. Upload the history. With no ARW_LCD the worker only uploads.
+ARW_VAULT=/home/vega/sparkdream/testnet ARW_CHAIN_ID=sparkdream-test-1 \
+ARW_ARWEAVE_WALLET=~/archiver/arweave-wallet.json archiveworker run
+
+# 3. When it has caught up: register the operator, with the wallet in
+#    its metadata, controller = the Technical Council policy address.
+META=$(printf '{"v":1,"backend":"arweave","wallets":["%s"]}' "$WALLET_ADDRESS" | base64 -w0)
+sparkdreamd tx service register-operator chain-archiver "$TECH_COUNCIL_POLICY" 100000000 "$META" --from archiver
+
+# 4. A session key for the worker, so the operator's key stays off the
+#    machine. It covers one message.
+sparkdreamd tx session create-session "$WORKER_KEY_ADDR" \
+  /sparkdream.service.v1.MsgSubmitCheckpoint 5000000uspark "$EXPIRY" 1000 --from archiver
+
+# 5. Run it with the chain: the same command plus
+#    ARW_LCD, ARW_SESSION_KEY_FILE and ARW_GRANTER (the operator).
+```
+
+Set `ARW_SRC_REPO` and `ARW_BUILD_TAGS` (for example `testnet`) from
+the start, so the source releases go up with the blocks.
+
+**Upload first, register second.** A new operator has one lag window
+(about two days) from its registration to make its first checkpoint,
+and a checkpoint further behind the chain than the lag does not stop
+the report. Uploading a long history can take longer than that, and
+until it is done the operator's bond is at stake for nothing. The
+worker does not checkpoint while its copy is further behind than the
+lag. For a short history either order works.
+
+The worker keeps its notes in `archiveworker-state.json` in the vault:
+the signed transactions, without their data. A restart, or a gateway
+that lost a transaction, gets the same bytes again under the same id,
+so nothing is paid for twice. Keep that file. A transaction a node
+will no longer take is signed again, together with every range after
+it, since their links name its id.
+
+On a running network the `chain-archiver` type is created by a
+governance `MsgUpdateServiceTypeConfig`; new networks have it from
+genesis. No chain upgrade is involved. The testnet's proposal is
+`deploy/config/network/testnet/proposals/add-chain-archiver.json`:
+
+```bash
+sparkdreamd tx gov submit-proposal \
+  deploy/config/network/testnet/proposals/add-chain-archiver.json \
+  --from <proposer> --chain-id sparkdream-test-1 \
+  --node https://rpc-test.sparkdream.io:443 --fees 5000uspark.sparkdreamtest
+```
+
+### Funding
+
+The Technical Council pays the operator in SPARK with a recurring
+spend (`MsgScheduleRecurringSpend`). The operator buys AR by whatever
+route is open to it and keeps the wallet funded; the chain holds no AR
+and reads no price. The wallet's balance and everything it paid for
+are public on Arweave, so the council can see what its SPARK bought,
+and it revises the amount by vote. The worker stops and says so when
+the wallet cannot pay for the next range.
+
+### Checking the copy
+
+No key is needed. Start from the operator's checkpoint, a transaction
+id, or the wallet's address:
+
+```bash
+# List the ranges the checkpoint leads to
+archiveworker list -chain-id sparkdream-1 -lcd https://api.sparkdream.io -operator <archiver address>
+
+# Download and check every range: signatures, links, hashes, one block
+# per height, each block naming the one before it, and the last block
+# of every range against the chain
+archiveworker verify -chain-id sparkdream-1 -lcd https://api.sparkdream.io -operator <archiver address>
+
+# The full proof: replay the Arweave copy, not the vault
+archive-mirror rebuild --from-arweave -c mirror.env
+```
+
+### Rebuilding the chain from the copy
+
+For someone outside the project, with nothing but the chain id, the
+archiver's wallet address and a Go toolchain. The page written for
+them is [docs/rebuild-from-arweave.md](../../docs/rebuild-from-arweave.md);
+add each network's wallet address and genesis hash to its table.
+
+```bash
+archiveworker restore -chain-id sparkdream-1 -owner <archiver wallet address> -dir ./restore
+```
+
+It downloads the genesis, every range and the source release of every
+version, checking signatures, links and hashes; builds each version's
+binary from its source; and replays the blocks into `./restore/home`
+with app-hash validation, switching binaries at each upgrade height.
+It can be stopped and run again: files, binaries and blocks already
+done are kept. `archiveworker` itself is built from the newest source
+release (`go build ./cmd/archiveworker`), which a gateway serves at
+`https://arweave.net/<source transaction id>`.
+
+The result is the chain's state at the end of the last complete
+range. If the network is running, the node is started with its peers
+and syncs the rest. If the network is gone, that state is whole and
+consistent but the blocks after it (up to one range, about 14 hours)
+are not in the copy, and the chain can only continue under a new
+validator set (`in-place-testnet`, or `export` and a new genesis),
+which is a decision for the people restarting it, not a restore.
+
+`verify` checks structure and the chain of block hashes as archived;
+it does not recompute a block's hash from its contents. Replaying is
+what proves the contents, which is why the mirror's rebuild check has
+`--from-arweave`: it downloads the copy into `arweave-copy/` in the
+vault and runs the ordinary rebuild check on it, with its own results
+and checkpoint. It needs `ARWEAVE_OWNER` (the wallet address), or
+`ARCHIVER_OPERATOR` and `LCD_URL`, in `mirror.env`.
+
+### Archiver wallets
+
+After a total loss the chain cannot say who its archiver was, and
+anyone can post a transaction carrying our tags. Recovery therefore
+accepts only ranges signed by a known wallet. Record every archiver's
+Arweave address here when it registers.
+
+| Network | Operator | Arweave wallet address |
+|---|---|---|
+| Mainnet | (none yet) | |
+| Testnet | (not registered yet) | `10tJ9DsLQ97USrpb7xKYTW0jwXJ9IGhmjqqce6mcEP0` |
+
+Each wallet address is also recorded on Ethereum, in the input data of
+a transaction the `sparkdream.eth` address sent to itself, and listed in
+`provenance.md` (testnet: `0x503875fe36bc106359c01674799873bc466c20576019004a5f1f227a63261f02`).
+Do the same for every new archiver wallet.
 
 ## Archival Workflow
 
@@ -243,8 +472,9 @@ ssh -p <port> root@<sentry_provider> setup-archive-cron --disable
 
 ### Manual workflow
 
-For upload to permanent/redundant storage, periodically download
-archives from the sentry and upload from your local machine:
+For upload to the optional redundant layers, periodically download
+archives from the sentry and upload from your local machine (the
+Arweave copy is the chain archiver's, above):
 
 ```bash
 # 1. Download new archives to local machine (the node image has no
@@ -253,19 +483,16 @@ archives from the sentry and upload from your local machine:
 ssh -p <port> -i ~/.ssh/key root@<sentry_provider> \
   'cd /root/.sparkdream/archives && tar cf - *.jsonl.gz' | tar xf - -C ./archives/
 
-# 2. Upload to Arweave (permanent)
-./arweave-upload.sh -w ~/arweave-wallet.json ./archives/
-
-# 3. Optionally upload to Storacha (IPFS redundancy)
+# 2. Optionally upload to Storacha (IPFS redundancy)
 ./storacha-upload.sh ./archives/
 
-# 4. Optionally upload to Pinata (IPFS pinning)
+# 3. Optionally upload to Pinata (IPFS pinning)
 PINATA_JWT="your-jwt-token" ./pinata-upload.sh ./archives/
 
-# 5. Optionally upload to Filebase (S3-compatible IPFS)
+# 4. Optionally upload to Filebase (S3-compatible IPFS)
 FILEBASE_BUCKET="sparkdream-archives" ./filebase-upload.sh ./archives/
 
-# 6. Optionally upload to Jackal (Cosmos-native, proof-of-persistence)
+# 5. Optionally upload to Jackal (Cosmos-native, proof-of-persistence)
 ./jackal-upload.sh ./archives/
 ```
 
@@ -301,22 +528,32 @@ capture one *before* tearing it down:
 ```bash
 # On the surviving node, while its RPC still answers
 block-archiver --finalize
-# then upload with UPLOAD_PARTIALS=true
+# then upload the tail to one of the optional layers with UPLOAD_PARTIALS=true
 ```
 
 Without a tail, replay stops at the last 10K boundary and the blocks
-after it are unrecoverable from archives alone.
+after it are unrecoverable from archives alone. The Arweave copy holds
+complete ranges only, and the off-fleet mirror's vault holds the tail
+as of its last hourly sync.
 
 ```bash
 # 1. Initialize a fresh node
 sparkdreamd init recovery --chain-id sparkdream-1
 
-# 2. Copy genesis
-cp genesis.json ~/.sparkdream/config/genesis.json
+# Steps 1 to 4 in one command (see "Rebuilding the chain from the copy"):
+#   archiveworker restore -chain-id sparkdream-1 -owner <archiver wallet address> -dir ./restore
+# or by hand:
 
-# 3. Download all block archives from Arweave
-#    Use the manifest to find transaction IDs
-#    Fetch from https://arweave.net/<TX_ID>
+# 2. Download the genesis, every range and the source releases from
+#    Arweave, starting from the archiver's wallet address (see
+#    "Archiver wallets"). Every signature, link and hash is checked on
+#    the way.
+archiveworker fetch -chain-id sparkdream-1 -owner <archiver wallet address> -dir ./archives
+
+# 3. Copy genesis. ./archives/VERSIONS lists the app versions to
+#    replay with, oldest first: start with the first and move to the
+#    next each time the replay halts at an upgrade height.
+cp ./archives/genesis.json ~/.sparkdream/config/genesis.json
 
 # 4. Replay all blocks from genesis
 sparkdreamd replay-from-archive \
@@ -362,16 +599,24 @@ sparkdreamd replay-from-archive \
 
 ## Discovering Archives on Arweave
 
-All archives are tagged for GraphQL discovery:
+While the chain runs, the archiver's checkpoint is the way in
+(`archiveworker list -operator`). Without the chain, the gateway's
+index is, filtered by the archiver's wallet: tags alone prove
+nothing, anyone can post them. `archiveworker fetch -owner` runs this
+query, takes the range with the highest `Block-Range-To` and walks
+the links from there:
 
 ```graphql
 {
   transactions(
+    owners: ["<archiver wallet address>"]
     tags: [
       { name: "App-Name", values: ["sparkdream-block-archive"] }
       { name: "Chain-ID", values: ["sparkdream-1"] }
+      { name: "Archive-Kind", values: ["blocks"] }
+      { name: "Archive-Format", values: ["1"] }
     ]
-    sort: HEIGHT_ASC
+    sort: HEIGHT_DESC
   ) {
     edges {
       node {
@@ -383,8 +628,8 @@ All archives are tagged for GraphQL discovery:
 }
 ```
 
-Query this at `https://arweave.net/graphql` to enumerate all
-archive files with their block ranges and transaction IDs.
+Query this at `https://arweave.net/graphql`. The index is a hint:
+every transaction it names is fetched and its signature checked.
 
 ## Storage Cost Estimates
 
@@ -393,8 +638,9 @@ are approximately 1.5KB each):
 
 - 10,000 blocks ≈ 15MB compressed archive
 - 1 year of blocks ≈ 5-10GB on Arweave
-- Arweave cost: one-time payment, roughly $0.50-1.00/GB at
-  current AR prices
+- Arweave cost: one-time payment that moves with the AR price; ask
+  a gateway for the current figure in winston per byte count
+  (`https://arweave.net/price/<bytes>`)
 - Storacha: free tier covers 5 GiB, paid plans from $3/month
 - Pinata: free tier covers 1 GiB, paid plans from $20/month
 - Filebase: free tier covers 5 GiB, paid plans from $5.99/month
@@ -425,7 +671,8 @@ give redundancy at zero cost.
 
 - Arweave is **required** as the immutable baseline. It is the only
   option where data survives if you stop paying or the company
-  disappears. Pay once, available forever.
+  disappears. Pay once, available forever. The chain archiver keeps
+  it, and the chain reports an archiver that stops.
 - Filebase provides IPFS redundancy for faster retrieval (S3-
   compatible, 5 GiB free tier).
 - Jackal adds Cosmos-native proof-of-persistence — providers must
@@ -434,7 +681,8 @@ give redundancy at zero cost.
 
 ## Verification
 
-After downloading archives from Arweave, verify integrity before
+`archiveworker fetch` and `verify` do these checks on the Arweave
+copy. For archives from any other source, verify integrity before
 replaying:
 
 ```bash

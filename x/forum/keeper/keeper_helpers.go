@@ -504,9 +504,13 @@ func (k Keeper) requireForumNotPaused(ctx context.Context) error {
 // PostsByPinned entry when it is pinned: the index is keyed (category,
 // post), so a move that only changed CategoryId left the pin listed under
 // the old category and leaked the entry on unpin (FRM-31). RootsByCategory
-// is re-keyed the same way. The caller stores the post.
+// is re-keyed the same way, except for a DELETED root: it left that index
+// when it was deleted, and a reversed move (which can land after the
+// deletion) must not put it back, or the deleted thread would count toward
+// its category again and the index would differ from a genesis import. The
+// caller stores the post.
 func (k Keeper) setRootCategory(ctx context.Context, post *types.Post, categoryID uint64) error {
-	if post.CategoryId != categoryID {
+	if post.CategoryId != categoryID && post.Status != types.PostStatus_POST_STATUS_DELETED {
 		if err := k.RootsByCategory.Remove(ctx, collections.Join(post.CategoryId, post.PostId)); err != nil {
 			return err
 		}

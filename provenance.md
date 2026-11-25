@@ -4,6 +4,8 @@ On-chain provenance for archived Spark Dream blockchain files. Each entry docume
 
 **Note:** Ethereum transaction [0xc3d90a32c2aa8ad2ab7597e89f0a1ae52374ed88febc917f535229b928669a5d](https://etherscan.io/tx/0xc3d90a32c2aa8ad2ab7597e89f0a1ae52374ed88febc917f535229b928669a5d) contains the Arweave wallet address ([4iFET0Ufm0X0805N4u5x7l9XaJHqnh946OgOS6SGx6Q](https://viewblock.io/arweave/address/4iFET0Ufm0X0805N4u5x7l9XaJHqnh946OgOS6SGx6Q)) used to store the Spark Dream blockchain archived files. The wallet address can be deduced from the transaction's hex input data `0x34694645543055666d3058303830354e34753578376c3958614a48716e683934364f674f53365347783651`.
 
+**Note:** Ethereum transaction [0x503875fe36bc106359c01674799873bc466c20576019004a5f1f227a63261f02](https://etherscan.io/tx/0x503875fe36bc106359c01674799873bc466c20576019004a5f1f227a63261f02) (2026-11-23 22:17:11 UTC) contains the Arweave wallet address ([10tJ9DsLQ97USrpb7xKYTW0jwXJ9IGhmjqqce6mcEP0](https://viewblock.io/arweave/address/10tJ9DsLQ97USrpb7xKYTW0jwXJ9IGhmjqqce6mcEP0)) of the chain archiver of the testnet `sparkdream-test-1`: the wallet that signs the permanent copy of that chain's blocks and of the source code that replays them ([docs/rebuild-from-arweave.md](docs/rebuild-from-arweave.md)). The wallet address can be deduced from the transaction's hex input data `0x3130744a3944734c513937555372706237784b595457306a77584a394947686d6a71716365366d63455030`. The input data does not name the chain, so this note does. If an archiver wallet is ever replaced, a later transaction from the same Ethereum address is recorded here and takes its place.
+
 ---
 
 ## sparkdream1.tgz

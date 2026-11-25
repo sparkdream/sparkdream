@@ -349,23 +349,33 @@ if [ -z "$JURY_REVIEW_ID" ] || [ "$JURY_REVIEW_ID" == "null" ]; then
 else
     echo "  Jury review: #$JURY_REVIEW_ID"
     wait_for_jury_seated "$JURY_REVIEW_ID"
-    SEATED=$($BINARY query rep get-jury-review $JURY_REVIEW_ID --output json 2>&1 \
+    # The roster moves while this test reads it: when the acceptance window
+    # (a few blocks in the test build) closes, the sweep vacates silent
+    # jurors from the front of the list down to the minimum jury, and drops
+    # them from the juror index in the same block. A roster read before that
+    # block and an index read after it disagree about the first juror, and a
+    # slow run can also reach the vote deadline, after which the review is no
+    # longer pending. So every read below is pinned to one height, taken
+    # right after the seating: the roster, the index and the verdict are then
+    # one consistent state whatever the chain does meanwhile.
+    AT_HEIGHT=$($BINARY status 2>/dev/null | jq -r '.sync_info.latest_block_height')
+    SEATED=$($BINARY query rep get-jury-review $JURY_REVIEW_ID --height "$AT_HEIGHT" --output json 2>&1 \
         | jq -r '.jury_review.jurors[]')
     SEAT_COUNT=$(echo "$SEATED" | grep -c . )
-    echo "  Seated jurors: $SEAT_COUNT"
-
     FIRST_JUROR=$(echo "$SEATED" | head -1)
     # Jury duty pays, but is drawn by lot and arrives without warning. Before
     # this query a juror had no way to ask "am I seated" short of paging every
     # review on the chain.
-    BY_JUROR=$($BINARY query rep jury-reviews-by-juror "$FIRST_JUROR" --output json 2>&1)
+    BY_JUROR=$($BINARY query rep jury-reviews-by-juror "$FIRST_JUROR" --height "$AT_HEIGHT" --output json 2>&1)
     FOUND=$(echo "$BY_JUROR" | jq -r "[.jury_review[]? // empty | select(.id == \"$JURY_REVIEW_ID\")] | length")
-    PENDING=$($BINARY query rep jury-reviews-by-juror "$FIRST_JUROR" --pending-only --output json 2>&1)
+    PENDING=$($BINARY query rep jury-reviews-by-juror "$FIRST_JUROR" --pending-only --height "$AT_HEIGHT" --output json 2>&1)
     PENDING_FOUND=$(echo "$PENDING" | jq -r "[.jury_review[]? // empty | select(.id == \"$JURY_REVIEW_ID\")] | length")
+    echo "  Read at height $AT_HEIGHT"
+    echo "  Seated jurors: $SEAT_COUNT"
     echo "  Found in juror index: $FOUND (pending-only: $PENDING_FOUND)"
 
     # An address that was never seated must not see it.
-    NON_JUROR=$($BINARY query rep jury-reviews-by-juror "$ALICE_ADDR" --output json 2>&1)
+    NON_JUROR=$($BINARY query rep jury-reviews-by-juror "$ALICE_ADDR" --height "$AT_HEIGHT" --output json 2>&1)
     NON_JUROR_FOUND=$(echo "$NON_JUROR" | jq -r "[.jury_review[]? // empty | select(.id == \"$JURY_REVIEW_ID\")] | length")
 
     if [ "$FOUND" == "1" ] && [ "$PENDING_FOUND" == "1" ] && [ "$NON_JUROR_FOUND" == "0" ]; then
@@ -383,79 +393,97 @@ echo ""
 # ========================================================================
 echo "--- TESTS 6-8: Jury seat lifecycle ---"
 
-# The vote deadline is default_review_period_epochs (1) x epoch_blocks (10) =
-# ~10 blocks, after which the review resolves and every seat message is refused
-# with "jury review already resolved". Three sequential send_tx calls do not fit
-# in that. Broadcast all three first — they have different signers, so there is
-# no sequence contention — then collect the results.
-if [ -z "$SEATED" ]; then
+# The chain moves under this section in three ways, and each has an answer:
+#
+#   - The acceptance sweep. When the acceptance window closes, silent jurors
+#     are vacated from the FRONT of the roster, never below the minimum jury.
+#     So the seats to act on are picked from the BACK of the roster, which
+#     the sweep cannot reach, on a roster read at one pinned height.
+#   - A pick that is vacated anyway before its transaction lands is refused
+#     with "not seated on this jury". That is the chain being right, not the
+#     test failing: the round is repeated with a juror not used before.
+#   - The non-juror must still be a non-juror when its transaction lands. An
+#     address the lot merely skipped can be drawn as a replacement a block
+#     later, so the non-juror is taken from excluded_jurors (the parties to
+#     the case and anyone already vacated), who can never be seated.
+#
+# What no ordering removes is the vote deadline (default_review_period_epochs
+# x epoch_blocks), after which every seat message is refused with "jury
+# review already resolved". The three messages of a round have different
+# signers, so they are broadcast together and collected afterwards; if the
+# review still resolves first, the summary says so instead of reporting a
+# wrong rejection.
+tx_refused_with() { echo "$1" | jq -r '.raw_log // ""' 2>/dev/null | grep -qi "$2"; }
+
+SIX_DONE=""; SEVEN_DONE=""; EIGHT_DONE=""
+REVIEW_RESOLVED=""
+USED_KEYS=" "
+if [ -z "$JURY_REVIEW_ID" ] || [ "$JURY_REVIEW_ID" == "null" ]; then
     echo "  Skipped: no seated jury"
-    TEST_6_RESULT="SKIP"
-    TEST_7_RESULT="SKIP"
-    TEST_8_RESULT="SKIP"
-else
-    # Re-read the roster immediately before acting. jury_size is now above
-    # MinSeatedJurors, so the acceptance sweep genuinely vacates and replaces
-    # seats, and a decline refills on the spot — a roster read a few blocks ago
-    # can already be stale. Replacements are seated a block after the
-    # vacancy, so wait for any pending draw first.
+    TEST_6_RESULT="SKIP"; TEST_7_RESULT="SKIP"; TEST_8_RESULT="SKIP"
+    SIX_DONE=1; SEVEN_DONE=1; EIGHT_DONE=1
+fi
+
+for ROUND in 1 2 3; do
+    [ -n "$SIX_DONE" ] && [ -n "$SEVEN_DONE" ] && [ -n "$EIGHT_DONE" ] && break
+
+    # Replacements are seated a block after a vacancy: wait for any pending
+    # draw, then read the review once, at one height.
     wait_for_jury_seated "$JURY_REVIEW_ID"
-    SEATED=$($BINARY query rep get-jury-review $JURY_REVIEW_ID --output json 2>&1 \
-        | jq -r '.jury_review.jurors[]?')
-    if [ -z "$SEATED" ]; then
-        echo "  Skipped: roster is empty on re-read"
-        TEST_6_RESULT="SKIP"; TEST_7_RESULT="SKIP"; TEST_8_RESULT="SKIP"
-        SEATED=""
+    AT_HEIGHT=$($BINARY status 2>/dev/null | jq -r '.sync_info.latest_block_height')
+    REVIEW=$($BINARY query rep get-jury-review $JURY_REVIEW_ID --height "$AT_HEIGHT" --output json 2>&1)
+    if [ "$(echo "$REVIEW" | jq -r '.jury_review.verdict // "VERDICT_PENDING"' 2>/dev/null)" != "VERDICT_PENDING" ]; then
+        REVIEW_RESOLVED=1
+        break
     fi
 
-    ACCEPT_KEY=""
-    DECLINE_KEY=""
-    for ADDR in $SEATED; do
+    ACCEPT_KEY=""; DECLINE_KEY=""; DECLINE_ADDR=""; NON_JUROR_KEY=""
+    for ADDR in $(echo "$REVIEW" | jq -r '.jury_review.jurors[]?' | tac); do
         NAME="${KEY_FOR_ADDR[$ADDR]}"
         [ -z "$NAME" ] && continue
-        if [ -z "$ACCEPT_KEY" ]; then
+        case "$USED_KEYS" in *" $NAME "*) continue ;; esac
+        if [ -z "$SIX_DONE" ] && [ -z "$ACCEPT_KEY" ]; then
             ACCEPT_KEY="$NAME"
-        elif [ -z "$DECLINE_KEY" ]; then
-            DECLINE_KEY="$NAME"
-            break
+        elif [ -z "$SEVEN_DONE" ] && [ -z "$DECLINE_KEY" ]; then
+            DECLINE_KEY="$NAME"; DECLINE_ADDR="$ADDR"
         fi
     done
-
-    # Someone the lot did not draw.
-    NON_JUROR_KEY=""
-    for NAME in poster2 bounty_creator expert challenger; do
-        ADDR=$($BINARY keys show $NAME -a --keyring-backend test 2>/dev/null) || continue
-        if ! echo "$SEATED" | grep -q "$ADDR"; then
+    if [ -z "$EIGHT_DONE" ]; then
+        for ADDR in $(echo "$REVIEW" | jq -r '.jury_review.excluded_jurors[]?'); do
+            NAME="${KEY_FOR_ADDR[$ADDR]}"
+            [ -z "$NAME" ] && continue
             NON_JUROR_KEY="$NAME"
             break
-        fi
-    done
+        done
+    fi
+    if [ -z "$ACCEPT_KEY" ] && [ -z "$DECLINE_KEY" ] && [ -z "$NON_JUROR_KEY" ]; then
+        break # nobody left in the test keyring to act with
+    fi
+    echo "  round $ROUND at height $AT_HEIGHT: accept as ${ACCEPT_KEY:-<none>}, decline as ${DECLINE_KEY:-<none>}, non-juror ${NON_JUROR_KEY:-<none>}"
 
-    DECLINE_ADDR=""
-    [ -n "$DECLINE_KEY" ] && DECLINE_ADDR=$($BINARY keys show $DECLINE_KEY -a --keyring-backend test)
-
-    echo "  accept as: ${ACCEPT_KEY:-<none>}, decline as: ${DECLINE_KEY:-<none>}, non-juror: ${NON_JUROR_KEY:-<none>}"
-
-    ACCEPT_HASH=""
-    DECLINE_HASH=""
-    NON_JUROR_HASH=""
+    ACCEPT_HASH=""; DECLINE_HASH=""; NON_JUROR_HASH=""
     [ -n "$ACCEPT_KEY" ] && ACCEPT_HASH=$(broadcast_tx $BINARY tx rep accept-jury-duty $JURY_REVIEW_ID --from $ACCEPT_KEY)
     [ -n "$DECLINE_KEY" ] && DECLINE_HASH=$(broadcast_tx $BINARY tx rep decline-jury-duty --gas 400000 $JURY_REVIEW_ID --from $DECLINE_KEY)
     [ -n "$NON_JUROR_KEY" ] && NON_JUROR_HASH=$(broadcast_tx $BINARY tx rep accept-jury-duty $JURY_REVIEW_ID --from $NON_JUROR_KEY)
-
-    sleep 6
+    USED_KEYS="$USED_KEYS$ACCEPT_KEY $DECLINE_KEY "
 
     # --- TEST 6: accepting a seat you hold ---
-    if [ -z "$ACCEPT_HASH" ]; then
-        echo "  TEST 6 skipped: no seated juror is in the test keyring"
-        TEST_6_RESULT="SKIP"
-    else
-        TX_RESULT=$(wait_for_tx "$ACCEPT_HASH")
-        if check_tx_success "$TX_RESULT"; then
+    if [ -n "$ACCEPT_KEY" ]; then
+        TX_RESULT=""
+        [ -n "$ACCEPT_HASH" ] && TX_RESULT=$(wait_for_tx "$ACCEPT_HASH")
+        if [ -z "$ACCEPT_HASH" ]; then
+            echo "  TEST 6: accept-jury-duty by $ACCEPT_KEY was not broadcast"
+            SIX_DONE=1
+        elif check_tx_success "$TX_RESULT"; then
             echo "  TEST 6: seat accepted by $ACCEPT_KEY"
-            TEST_6_RESULT="PASS"
+            TEST_6_RESULT="PASS"; SIX_DONE=1
+        elif tx_refused_with "$TX_RESULT" "already resolved"; then
+            REVIEW_RESOLVED=1
+        elif tx_refused_with "$TX_RESULT" "not seated on this jury"; then
+            echo "  TEST 6: $ACCEPT_KEY was vacated before the accept landed; trying another juror"
         else
             echo "  TEST 6: accept-jury-duty failed: $(echo "$TX_RESULT" | jq -r '.raw_log')"
+            SIX_DONE=1
         fi
     fi
 
@@ -464,12 +492,15 @@ else
     # only fair if handing the seat back costs nothing. A decline is never
     # recorded as a no-show, and is subtracted from the participation
     # denominator via total_declined.
-    if [ -z "$DECLINE_HASH" ]; then
-        echo "  TEST 7 skipped: fewer than two seated jurors are in the test keyring"
-        TEST_7_RESULT="SKIP"
-    else
-        TX_RESULT=$(wait_for_tx "$DECLINE_HASH")
-        if check_tx_success "$TX_RESULT"; then
+    if [ -n "$DECLINE_KEY" ]; then
+        TX_RESULT=""
+        [ -n "$DECLINE_HASH" ] && TX_RESULT=$(wait_for_tx "$DECLINE_HASH")
+        if [ -z "$DECLINE_HASH" ]; then
+            echo "  TEST 7: decline-jury-duty by $DECLINE_KEY was not broadcast"
+            SEVEN_DONE=1
+        elif check_tx_success "$TX_RESULT"; then
+            # A vacated juror is never drawn onto the same review again, so
+            # these two reads cannot be undone by a later block.
             STILL_SEATED=$($BINARY query rep get-jury-review $JURY_REVIEW_ID --output json 2>&1 \
                 | jq -r "[.jury_review.jurors[]? | select(. == \"$DECLINE_ADDR\")] | length")
             DECLINED_COUNT=$($BINARY query rep list-jury-participation --output json 2>&1 \
@@ -480,26 +511,50 @@ else
             else
                 echo "  Expected the seat released and the decline recorded"
             fi
+            SEVEN_DONE=1
+        elif tx_refused_with "$TX_RESULT" "already resolved"; then
+            REVIEW_RESOLVED=1
+        elif tx_refused_with "$TX_RESULT" "not seated on this jury"; then
+            echo "  TEST 7: $DECLINE_KEY was vacated before the decline landed; trying another juror"
         else
             echo "  TEST 7: decline-jury-duty failed: $(echo "$TX_RESULT" | jq -r '.raw_log')"
+            SEVEN_DONE=1
         fi
     fi
 
     # --- TEST 8: a seat you were never drawn for ---
-    if [ -z "$NON_JUROR_HASH" ]; then
-        echo "  TEST 8 skipped: every candidate is seated on this jury"
-        TEST_8_RESULT="SKIP"
-    else
-        TX_RESULT=$(wait_for_tx "$NON_JUROR_HASH")
-        RAW_LOG=$(echo "$TX_RESULT" | jq -r '.raw_log // ""')
-        if check_tx_success "$TX_RESULT"; then
+    if [ -n "$NON_JUROR_KEY" ]; then
+        TX_RESULT=""
+        [ -n "$NON_JUROR_HASH" ] && TX_RESULT=$(wait_for_tx "$NON_JUROR_HASH")
+        if [ -z "$NON_JUROR_HASH" ]; then
+            echo "  TEST 8: accept-jury-duty by $NON_JUROR_KEY was not broadcast"
+            EIGHT_DONE=1
+        elif check_tx_success "$TX_RESULT"; then
             echo "  TEST 8: expected rejection but $NON_JUROR_KEY accepted a seat they do not hold"
-        elif echo "$RAW_LOG" | grep -qi "not seated on this jury"; then
+            EIGHT_DONE=1
+        elif tx_refused_with "$TX_RESULT" "not seated on this jury"; then
             echo "  TEST 8: correctly rejected — $NON_JUROR_KEY is not seated"
-            TEST_8_RESULT="PASS"
+            TEST_8_RESULT="PASS"; EIGHT_DONE=1
+        elif tx_refused_with "$TX_RESULT" "already resolved"; then
+            REVIEW_RESOLVED=1
         else
-            echo "  TEST 8: rejected but with an unexpected error: $RAW_LOG"
+            echo "  TEST 8: rejected but with an unexpected error: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+            EIGHT_DONE=1
         fi
+    fi
+
+    [ -n "$REVIEW_RESOLVED" ] && break
+done
+
+# Whatever is still open was not decided by a transaction. Say why.
+if [ -z "$SIX_DONE" ] || [ -z "$SEVEN_DONE" ] || [ -z "$EIGHT_DONE" ]; then
+    if [ -n "$REVIEW_RESOLVED" ]; then
+        echo "  The review resolved (vote deadline) before the remaining seat messages landed."
+        echo "  Those tests could not run on it and are reported as failed, not as a wrong rejection."
+    else
+        [ -z "$SIX_DONE" ] && { echo "  TEST 6 skipped: no seated juror is in the test keyring"; TEST_6_RESULT="SKIP"; }
+        [ -z "$SEVEN_DONE" ] && { echo "  TEST 7 skipped: no second seated juror is in the test keyring"; TEST_7_RESULT="SKIP"; }
+        [ -z "$EIGHT_DONE" ] && { echo "  TEST 8 skipped: no party to the case is in the test keyring"; TEST_8_RESULT="SKIP"; }
     fi
 fi
 echo ""

@@ -17,7 +17,7 @@ source "$SCRIPT_DIR/../_timing.sh"
 SUITE_START_EPOCH=$(timing_now_epoch)
 SUITE_START_HUMAN=$(timing_now_human)
 
-TESTS=(replay manifest pinata filebase storacha jackal arweave)
+TESTS=(replay mirror_rebuild manifest pinata filebase storacha jackal)
 
 # If arguments given, use them as the test list
 if [ $# -gt 0 ]; then

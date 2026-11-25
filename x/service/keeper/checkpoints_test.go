@@ -2,10 +2,14 @@ package keeper_test
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
 	"testing"
 
 	"cosmossdk.io/collections"
 	"cosmossdk.io/math"
+	"github.com/cosmos/cosmos-sdk/codec"
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	"github.com/stretchr/testify/require"
 
 	"sparkdream/x/service/types"
@@ -206,6 +210,28 @@ func TestContentScannerSeed(t *testing.T) {
 	require.NoError(t, found.Validate())
 }
 
+// The chain-archiver type: an archiver is reported when it falls more than
+// two ranges behind, never while it is within one, and it attests to nothing.
+func TestChainArchiverSeed(t *testing.T) {
+	gen := types.DefaultGenesis()
+	require.NoError(t, gen.Validate())
+	var found *types.ServiceTypeConfig
+	for i := range gen.ServiceTypes {
+		if gen.ServiceTypes[i].ServiceType == types.ChainArchiverServiceType {
+			found = &gen.ServiceTypes[i]
+		}
+	}
+	require.NotNil(t, found)
+	require.NoError(t, found.Validate())
+	require.True(t, found.Enabled)
+	require.Greater(t, found.CheckpointMaxLagBlocks, int64(2*types.ChainArchiverRangeBlocks))
+	require.Less(t, found.CheckpointMaxLagBlocks, found.UnbondingPeriodBlocks)
+	require.Positive(t, found.ChallengeDefaultSlashBps)
+	require.Zero(t, found.AttestationQuorum)
+	require.Equal(t, types.ReportTimeoutAction_REPORT_TIMEOUT_ACTION_DISMISS, found.ReportTimeoutAction)
+	require.Equal(t, "100000000", found.MinBondAmount.String())
+}
+
 func TestCheckpointGenesisRoundTrip(t *testing.T) {
 	f := initFixture(t)
 	f.seedLivenessType(t, 50)
@@ -258,4 +284,30 @@ func TestSubmitCheckpointAppliesRaisedMinBond(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, types.OperatorStatus_OPERATOR_STATUS_UNDERFUNDED, op.Status)
 	require.Len(t, f.hooks.Underfunded, 1)
+}
+
+// The testnet proposal that creates the chain-archiver type carries exactly
+// the config new networks get from genesis.
+func TestChainArchiverTestnetProposal(t *testing.T) {
+	raw, err := os.ReadFile("../../../deploy/config/network/testnet/proposals/add-chain-archiver.json")
+	require.NoError(t, err)
+	var proposal struct {
+		Messages []json.RawMessage `json:"messages"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &proposal))
+	require.Len(t, proposal.Messages, 1)
+	var msg struct {
+		Type      string          `json:"@type"`
+		Authority string          `json:"authority"`
+		Config    json.RawMessage `json:"config"`
+	}
+	require.NoError(t, json.Unmarshal(proposal.Messages[0], &msg))
+	require.Equal(t, "/sparkdream.service.v1.MsgUpdateServiceTypeConfig", msg.Type)
+
+	var cfg types.ServiceTypeConfig
+	cdc := codec.NewProtoCodec(codectypes.NewInterfaceRegistry())
+	require.NoError(t, cdc.UnmarshalJSON(msg.Config, &cfg))
+	require.NoError(t, cfg.Validate())
+	require.NoError(t, cfg.ValidateAgainstParams(types.DefaultParams()))
+	require.Equal(t, types.DefaultChainArchiverServiceType(types.DefaultParams()), cfg)
 }

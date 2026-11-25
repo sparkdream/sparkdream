@@ -8,10 +8,12 @@
 // that is signed, RSA-PSS signing and verification, and a small HTTP client
 // for a gateway (anchor, price, submit, status, data).
 //
-// What it does not cover: chunk uploads. A transaction's data is sent inline
-// with it, which nodes accept up to MaxInlineData. That fits x/storage,
-// whose files are at most a few megabytes; larger data needs the chunk
-// endpoint and is refused here.
+// Data is sent in one of two ways: inline with the transaction (NewDataTx,
+// up to MaxInlineData), or after it chunk by chunk (NewChunkedTx and
+// Client.PostChunks in chunks.go, any size). A node takes megabytes inline,
+// but a gateway in front of it may refuse the request as too large
+// (arweave.net does for a 5 MB file), so the workers send only small data
+// inline and everything else in chunks.
 //
 // The hashing and signature rules are checked in the tests against real
 // transactions fetched from the network: their data roots are recomputed
@@ -65,6 +67,24 @@ type Transaction struct {
 	Reward    string `json:"reward"`
 	Signature string `json:"signature"`
 }
+
+// TagValue returns the plain-text value of the first tag with that name.
+func (tx *Transaction) TagValue(name string) (string, bool) {
+	want := b64.EncodeToString([]byte(name))
+	for _, t := range tx.Tags {
+		if t.Name == want {
+			v, err := b64.DecodeString(t.Value)
+			if err != nil {
+				return "", false
+			}
+			return string(v), true
+		}
+	}
+	return "", false
+}
+
+// OwnerAddress is the address of the wallet that signed the transaction.
+func (tx *Transaction) OwnerAddress() string { return AddressOf(tx.Owner) }
 
 // Wallet is an Arweave wallet: an RSA key.
 type Wallet struct {

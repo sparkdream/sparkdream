@@ -69,6 +69,7 @@ type gateway interface {
 	Anchor(ctx context.Context) (string, error)
 	Price(ctx context.Context, size int) (string, error)
 	Submit(ctx context.Context, tx *arweave.Transaction) error
+	PostChunks(ctx context.Context, tx *arweave.Transaction, data []byte) error
 	Confirmations(ctx context.Context, id string) (int64, error)
 	Data(ctx context.Context, id string) ([]byte, error)
 }
@@ -87,6 +88,7 @@ type scanner struct {
 type upload struct {
 	OpenedAt     int64                `json:"opened_at"`
 	File         *arweave.Transaction `json:"file"`
+	FileChunked  bool                 `json:"file_chunked,omitempty"` // the file's data goes after the transaction, in chunks
 	Verdicts     *arweave.Transaction `json:"verdicts,omitempty"`
 	VerdictsJSON string               `json:"verdicts_json,omitempty"` // the published verdicts (public, small)
 	Attestations []string             `json:"attestations,omitempty"`
@@ -484,6 +486,7 @@ func (w *Worker) advance(ctx context.Context, r request, b backend, params stora
 			return err
 		}
 		up.File = file
+		up.FileChunked = len(data) > inlineLimit
 		if verdictsData != nil {
 			v, err := w.sign(ctx, verdictsData, tags(r,
 				arweave.NewTag("Content-Type", "application/json"),
@@ -501,6 +504,11 @@ func (w *Worker) advance(ctx context.Context, r request, b backend, params stora
 		if err := w.gateway.Submit(ctx, up.File); err != nil {
 			return fmt.Errorf("post file: %w", err)
 		}
+		if up.FileChunked {
+			if err := w.gateway.PostChunks(ctx, up.File, data); err != nil {
+				return fmt.Errorf("post file chunks: %w", err)
+			}
+		}
 		if up.Verdicts != nil {
 			if err := w.gateway.Submit(ctx, up.Verdicts); err != nil {
 				return fmt.Errorf("post verdicts: %w", err)
@@ -513,12 +521,13 @@ func (w *Worker) advance(ctx context.Context, r request, b backend, params stora
 	// Already posted: check both transactions.
 	ready := true
 	for _, part := range []struct {
-		name string
-		tx   *arweave.Transaction
-		data func() ([]byte, bool)
+		name    string
+		tx      *arweave.Transaction
+		chunked bool
+		data    func() ([]byte, bool)
 	}{
-		{"file", up.File, func() ([]byte, bool) { return w.retrieve(ctx, r, b.maxSize(r.ContentType)) }},
-		{"verdicts", up.Verdicts, func() ([]byte, bool) { return []byte(up.VerdictsJSON), up.VerdictsJSON != "" }},
+		{"file", up.File, up.FileChunked, func() ([]byte, bool) { return w.retrieve(ctx, r, b.maxSize(r.ContentType)) }},
+		{"verdicts", up.Verdicts, false, func() ([]byte, bool) { return []byte(up.VerdictsJSON), up.VerdictsJSON != "" }},
 	} {
 		if part.tx == nil {
 			continue
@@ -538,9 +547,16 @@ func (w *Worker) advance(ctx context.Context, r request, b backend, params stora
 				return fmt.Errorf("%s transaction %s is gone and its data cannot be fetched again", part.name, part.tx.ID)
 			}
 			again := *part.tx
-			again.Data = arweave.EncodeData(data)
+			if !part.chunked {
+				again.Data = arweave.EncodeData(data)
+			}
 			if err := w.gateway.Submit(ctx, &again); err != nil {
 				return fmt.Errorf("resend %s: %w", part.name, err)
+			}
+			if part.chunked {
+				if err := w.gateway.PostChunks(ctx, part.tx, data); err != nil {
+					return fmt.Errorf("resend %s chunks: %w", part.name, err)
+				}
 			}
 			up.PostedAt = w.now().UTC()
 			if err := w.saveState(); err != nil {
@@ -554,23 +570,49 @@ func (w *Worker) advance(ctx context.Context, r request, b backend, params stora
 		}
 	}
 
-	if !ready {
-		// The storage network can take longer than the claim. Extend once,
-		// near the end; if that runs out too the claim lapses and is not
-		// completed.
-		if !r.ClaimExtended && int64(r.ClaimExpiresAt)-height <= w.extendMargin(params) {
-			if err := w.send(ctx, &storagetypes.MsgExtendClaim{Operator: w.operator, RequestId: r.id()}); err != nil {
-				return fmt.Errorf("extend claim: %w", err)
-			}
-			log.Printf("storageworker: request %d: claim extended", r.ID)
+	// The storage network can take longer than the claim. Extend once, near
+	// the end; if that runs out too the claim lapses and is not completed.
+	extend := func() error {
+		if r.ClaimExtended || int64(r.ClaimExpiresAt)-height > w.extendMargin(params) {
+			return nil
 		}
+		if err := w.send(ctx, &storagetypes.MsgExtendClaim{Operator: w.operator, RequestId: r.id()}); err != nil {
+			return fmt.Errorf("extend claim: %w", err)
+		}
+		log.Printf("storageworker: request %d: claim extended", r.ID)
 		return nil
+	}
+	if !ready {
+		return extend()
 	}
 
 	// Confirmed. A transaction that was mined is not proof that the gateway
 	// serves the file: check the bytes.
 	served, err := w.gateway.Data(ctx, up.File.ID)
+	if err == nil && int64(len(served)) < int64(r.SizeBytes) {
+		// A gateway that has only some of the chunks answers with fewer
+		// bytes and no error: data still on its way, not other data.
+		err = fmt.Errorf("%d of %d bytes so far: %w", len(served), int64(r.SizeBytes), arweave.ErrNotFound)
+	}
 	if err != nil {
+		// Data sent in chunks can be missing while the transaction is
+		// mined: send the chunks again after a while.
+		if up.FileChunked && errors.Is(err, arweave.ErrNotFound) && w.now().Sub(up.PostedAt) >= w.cfg.ResendAfter {
+			if data, ok := w.retrieve(ctx, r, b.maxSize(r.ContentType)); ok {
+				if cerr := w.gateway.PostChunks(ctx, up.File, data); cerr != nil {
+					return fmt.Errorf("resend file chunks: %w", cerr)
+				}
+				up.PostedAt = w.now().UTC()
+				if serr := w.saveState(); serr != nil {
+					return serr
+				}
+			}
+		}
+		// Confirmed but not served is still waiting: the claim must not
+		// run out on it with its extension unused.
+		if xerr := extend(); xerr != nil {
+			return xerr
+		}
 		return fmt.Errorf("gateway does not serve the copy yet: %w", err)
 	}
 	if contentscan.SHA256Hex(served) != r.Sha256 {
@@ -610,8 +652,15 @@ func (w *Worker) extendMargin(params storageParams) int64 {
 	return max(int64(params.ClaimWindowBlocks)/4, 2)
 }
 
+// inlineLimit is the most data the worker sends inside a transaction; more
+// goes out chunk by chunk. Nodes take far more inline, but a gateway in
+// front of them may not: arweave.net answers 413 to a file of 5 MB sent in
+// one request. A chunk request is never larger than one 256 KiB chunk.
+const inlineLimit = 256 * 1024
+
 // sign builds and signs a data transaction at the gateway's current anchor
-// and price.
+// and price. Data over inlineLimit is not put in the transaction: the caller
+// sends it with PostChunks.
 func (w *Worker) sign(ctx context.Context, data []byte, tags []arweave.Tag) (*arweave.Transaction, error) {
 	anchor, err := w.gateway.Anchor(ctx)
 	if err != nil {
@@ -621,7 +670,12 @@ func (w *Worker) sign(ctx context.Context, data []byte, tags []arweave.Tag) (*ar
 	if err != nil {
 		return nil, err
 	}
-	tx, err := arweave.NewDataTx(data, tags, anchor, reward)
+	var tx *arweave.Transaction
+	if len(data) > inlineLimit {
+		tx, _, err = arweave.NewChunkedTx(data, tags, anchor, reward)
+	} else {
+		tx, err = arweave.NewDataTx(data, tags, anchor, reward)
+	}
 	if err != nil {
 		return nil, err
 	}

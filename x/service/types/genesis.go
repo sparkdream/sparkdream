@@ -8,8 +8,8 @@ import (
 
 // DefaultGenesis returns the default genesis state.
 //
-// Seeds the content-scanner service type (docs/content-scanning.md §8) and
-// four ServiceTypeConfig entries for the federation→service migration
+// Seeds the content-scanner service type (docs/content-scanning.md §8), the
+// storage-arweave and chain-archiver types, and four ServiceTypeConfig entries for the federation→service migration
 // (Phase 8 of the migration plan):
 //   - federation-bridge-activitypub
 //   - federation-bridge-atproto
@@ -26,7 +26,8 @@ func DefaultGenesis() *GenesisState {
 	return &GenesisState{
 		Params: params,
 		ServiceTypes: append(defaultFederationBridgeServiceTypes(params),
-			defaultContentScannerServiceType(params), DefaultStorageArweaveServiceType(params)),
+			defaultContentScannerServiceType(params), DefaultStorageArweaveServiceType(params),
+			DefaultChainArchiverServiceType(params)),
 	}
 }
 
@@ -60,6 +61,49 @@ func DefaultStorageArweaveServiceType(params Params) ServiceTypeConfig {
 		Enabled:                  true,
 		ReportTimeoutAction:      ReportTimeoutAction_REPORT_TIMEOUT_ACTION_ESCALATE,
 		ChallengeDefaultSlashBps: 100,
+	}
+}
+
+// ChainArchiverServiceType is the service type of the operators that keep
+// the permanent copy of the chain's block history on Arweave
+// (deploy/docs/archival-strategy.md, "Chain archiver").
+const ChainArchiverServiceType = "chain-archiver"
+
+// ChainArchiverRangeBlocks is the number of blocks in one archive range,
+// the unit an archiver posts and checkpoints.
+const ChainArchiverRangeBlocks = 10_000
+
+// DefaultChainArchiverServiceType seeds the chain-archiver service type. An
+// archiver posts every complete range of blocks to Arweave from its own
+// wallet and submits a checkpoint: the range's last height and the 32-byte
+// id of its Arweave transaction, from which every earlier range is reached.
+// It is hired by a council and paid by recurring spend, and it holds nobody
+// else's funds, so the bond is the content scanner's. The liveness report
+// fires about two days behind the chain: a range is ChainArchiverRangeBlocks
+// (some 14 hours), so that leaves a late range a full range of slack and the
+// time Arweave takes to confirm. Lapses are routine, council-judged matters,
+// so stalled reports DISMISS. Archivers attest to nothing: an archive is
+// checked against the chain, not against another archiver. A running network
+// gets the type by a governance MsgUpdateServiceTypeConfig; exported so that
+// proposal and the tests build the same config.
+func DefaultChainArchiverServiceType(params Params) ServiceTypeConfig {
+	const minBondUspark = int64(100_000_000)
+	// Roughly two days: the default unbonding period is ~14 days.
+	lag := max(params.DefaultUnbondingPeriodBlocks/7, 2*ChainArchiverRangeBlocks+1)
+	return ServiceTypeConfig{
+		ServiceType:              ChainArchiverServiceType,
+		Description:              "Off-chain operator keeping the permanent copy of the block history on Arweave (deploy/docs/archival-strategy.md)",
+		MinBondAmount:            math.NewInt(minBondUspark),
+		UnbondingPeriodBlocks:    params.DefaultUnbondingPeriodBlocks,
+		UnilateralSlashCapBps:    params.DefaultUnilateralSlashCapBps,
+		Tier1WindowBlocks:        params.DefaultTier1WindowBlocks,
+		Tier1AggregateCapBps:     params.DefaultTier1AggregateCapBps,
+		Tier1CooldownBlocks:      params.DefaultTier1CooldownBlocks,
+		UnderfundedGraceBlocks:   params.DefaultUnderfundedGraceBlocks,
+		Enabled:                  true,
+		ReportTimeoutAction:      ReportTimeoutAction_REPORT_TIMEOUT_ACTION_DISMISS,
+		ChallengeDefaultSlashBps: 100,
+		CheckpointMaxLagBlocks:   lag,
 	}
 }
 

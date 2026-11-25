@@ -487,17 +487,16 @@ CHAIN_ID=<chain-id> RPC_URLS="https://<public-rpc>" \
   deploy/scripts/setup-archive-mirror.sh ~/sparkdream/<network>
 ```
 
-To copy the sentry's own archives by hand and upload to Arweave:
+The permanent copy on Arweave is kept by the chain archiver
+(archival-strategy.md, "Chain Archiver"). To copy the sentry's own
+archives by hand and upload them to Storacha:
 
 ```bash
 # Download (the node image has no scp or rsync: stream a tar over ssh)
 ssh -p <sentry_ssh_port> -i ~/.ssh/your_key root@<sentry_provider> \
   'cd /root/.sparkdream/archives && tar cf - *.jsonl.gz' | tar xf - -C ./archives/
 
-# Upload to Arweave
-./arweave-upload.sh -w ~/arweave-wallet.json ./archives/
-
-# Or upload to Storacha
+# Upload to Storacha
 ./storacha-upload.sh ./archives/
 ```
 

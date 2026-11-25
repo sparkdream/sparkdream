@@ -41,8 +41,8 @@ var All = []Upgrade{
 	// x/blog v2: builds the pinned post index behind Query/ListPinnedPosts.
 	// x/session v2: admits the x/rep work and staking messages to the session
 	// allowlist (sessiontypes.RepWorkMsgTypes), whose ceiling only an upgrade
-	// can raise. Not yet applied by any network, so later consensus changes of
-	// the same release fold in here.
+	// can raise. Applied by the testnet at block 169,850 (v1.1.1), so the
+	// entry is closed: later consensus changes go in the next one.
 	//
 	// x/storage: a new module (its store is added here and its InitGenesis
 	// runs with the default genesis: params and the arweave backend).
@@ -75,5 +75,15 @@ var All = []Upgrade{
 		Name:          "storage-pinned-index-rep-sessions",
 		Handler:       RunMigrations,
 		StoreUpgrades: storetypes.StoreUpgrades{Added: []string{"storage"}},
+	},
+	// x/forum v2: a reversed thread move no longer re-indexes a root that
+	// was deleted while the move appeal was open (setRootCategory), and the
+	// migration removes the entries that left in the per-category root index
+	// (RootsByCategory), where a deleted thread kept counting toward its
+	// category. Not yet applied by any network, so later consensus changes
+	// of the same release fold in here.
+	{
+		Name:    "forum-category-index",
+		Handler: RunMigrations,
 	},
 }

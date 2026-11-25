@@ -1,0 +1,28 @@
+{
+  "messages": [
+    {
+      "@type": "/sparkdream.service.v1.MsgUpdateServiceTypeConfig",
+      "authority": "sprkdrm10d07y265gmmuvt4z0w9aw880jnsr700j865qcw",
+      "config": {
+        "service_type": "chain-archiver",
+        "description": "Off-chain operator keeping the permanent copy of the block history on Arweave (deploy/docs/archival-strategy.md)",
+        "min_bond_amount": "100000000",
+        "unbonding_period_blocks": "241920",
+        "unilateral_slash_cap_bps": 500,
+        "tier1_window_blocks": "1555200",
+        "tier1_aggregate_cap_bps": 1500,
+        "tier1_cooldown_blocks": "120960",
+        "underfunded_grace_blocks": "120960",
+        "enabled": true,
+        "report_timeout_action": "REPORT_TIMEOUT_ACTION_DISMISS",
+        "challenge_default_slash_bps": 100,
+        "attestation_quorum": 0,
+        "elevated_attestation_quorum": 0,
+        "checkpoint_max_lag_blocks": "34560"
+      }
+    }
+  ],
+  "deposit": "50000000uspark.sparkdreamtest",
+  "title": "Add the chain-archiver service type",
+  "summary": "Creates the chain-archiver service type in x/service. A chain archiver posts every complete 10,000-block range of the block history to Arweave from its own wallet, as ordinary transactions, and submits a checkpoint to the chain: the last block archived and the Arweave transaction id of the newest range, from which every earlier range is reached. Anyone can download and check the copy.\n\nValues: 100 SPARK minimum bond; the chain files a report against an archiver whose checkpoint falls 34,560 blocks (about two days) behind; a report nobody resolves is dismissed; proposed slash for a lapse 1%; no attestation quorum. All other values are the module defaults, the same as the content-scanner type.\n\nThis creates a registry entry only. No chain upgrade is involved and no existing operator or service type changes. The testnet archiver's Arweave wallet is 10tJ9DsLQ97USrpb7xKYTW0jwXJ9IGhmjqqce6mcEP0; its uploads so far can be listed with: archiveworker list -chain-id sparkdream-test-1 -owner 10tJ9DsLQ97USrpb7xKYTW0jwXJ9IGhmjqqce6mcEP0"
+}

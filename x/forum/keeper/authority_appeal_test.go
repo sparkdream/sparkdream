@@ -1,6 +1,7 @@
 package keeper_test
 
 import (
+	"cosmossdk.io/collections"
 	"fmt"
 	"testing"
 	"time"
@@ -158,6 +159,24 @@ func TestAuthorityMoveAppeal(t *testing.T) {
 		post, err := f.keeper.Post.Get(f.ctx, id)
 		require.NoError(t, err)
 		require.Equal(t, from, post.CategoryId)
+	})
+
+	// A root deleted while its move appeal is open left RootsByCategory at
+	// the deletion; the reversed move must not index it again (a genesis
+	// import does not index a DELETED root either).
+	t.Run("overturned move of a deleted root leaves it unindexed", func(t *testing.T) {
+		f, id, from, to := setup(t)
+		_, err := f.msgServer.AppealThreadMove(f.ctx, &types.MsgAppealThreadMove{Creator: testCreator, RootId: id})
+		require.NoError(t, err)
+		_, err = f.msgServer.DeletePost(f.ctx, &types.MsgDeletePost{Creator: testCreator, PostId: id})
+		require.NoError(t, err)
+
+		require.NoError(t, f.keeper.ReverseSentinelAction(f.ctx, moveType, fmt.Sprintf("%d", id)))
+		for _, cat := range []uint64{from, to} {
+			has, err := f.keeper.RootsByCategory.Has(f.ctx, collections.Join(cat, id))
+			require.NoError(t, err)
+			require.False(t, has, "deleted root indexed under category %d", cat)
+		}
 	})
 
 	t.Run("upheld keeps the move", func(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"cosmossdk.io/collections"
 	"cosmossdk.io/core/header"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
@@ -16,6 +17,8 @@ import (
 	blogtypes "sparkdream/x/blog/types"
 	commonskeeper "sparkdream/x/commons/keeper"
 	commonstypes "sparkdream/x/commons/types"
+	forumkeeper "sparkdream/x/forum/keeper"
+	forumtypes "sparkdream/x/forum/types"
 	servicetypes "sparkdream/x/service/types"
 	sessiontypes "sparkdream/x/session/types"
 	storagekeeper "sparkdream/x/storage/keeper"
@@ -308,4 +311,45 @@ func TestUpgradeGrantsTreasuryStakingMsgs(t *testing.T) {
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
 	require.Equal(t, uint64(4), after[commonstypes.ModuleName])
+}
+
+// forum-category-index on a chain still at x/forum v1 runs the v1 -> v2
+// migration: a deleted root that a reversed move left in the per-category
+// index is removed, and a live root stays.
+func TestForumCategoryIndexUpgradePrunes(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
+		WithHeaderInfo(header.Info{Height: 10})
+
+	const author = "sprkdrm1afyuna8gqe55t7jztxcg0aleg0k5txep72pfan"
+	const cat, live, deleted = uint64(1), uint64(1), uint64(2)
+	require.NoError(t, app.ForumKeeper.Post.Set(ctx, live, forumtypes.Post{
+		PostId: live, CategoryId: cat, Author: author, Status: forumtypes.PostStatus_POST_STATUS_ACTIVE,
+	}))
+	require.NoError(t, app.ForumKeeper.Post.Set(ctx, deleted, forumtypes.Post{
+		PostId: deleted, CategoryId: cat, Author: author, Status: forumtypes.PostStatus_POST_STATUS_DELETED,
+	}))
+	for _, id := range []uint64{live, deleted} {
+		require.NoError(t, app.ForumKeeper.RootsByCategory.Set(ctx, collections.Join(cat, id)))
+	}
+	_, broken := forumkeeper.CategoryRootIndexInvariant(app.ForumKeeper)(ctx)
+	require.True(t, broken)
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[forumtypes.ModuleName] = 1
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "forum-category-index", Height: 10}))
+
+	msg, broken := forumkeeper.CategoryRootIndexInvariant(app.ForumKeeper)(ctx)
+	require.False(t, broken, msg)
+	has, err := app.ForumKeeper.RootsByCategory.Has(ctx, collections.Join(cat, live))
+	require.NoError(t, err)
+	require.True(t, has)
+	has, err = app.ForumKeeper.RootsByCategory.Has(ctx, collections.Join(cat, deleted))
+	require.NoError(t, err)
+	require.False(t, has)
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), after[forumtypes.ModuleName])
 }

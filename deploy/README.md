@@ -98,8 +98,9 @@ deploy/
 │   ├── block-archiver.sh       Incremental block archival via RPC
 │   ├── archive-mirror.sh       Off-fleet archive mirror + weekly rebuild check
 │   ├── setup-archive-mirror.sh Install the mirror's systemd timers
-│   ├── storacha-upload.sh      Upload archives to Storacha/IPFS
-│   └── arweave-upload.sh       Upload archives to Arweave
+│   └── storacha-upload.sh      Upload archives to Storacha/IPFS
+│                               (the Arweave copy is kept by cmd/archiveworker,
+│                               see docs/archival-strategy.md "Chain Archiver")
 │
 └── docs/                       Guides and documentation
     ├── DEPLOYMENT.md            Full deployment walkthrough

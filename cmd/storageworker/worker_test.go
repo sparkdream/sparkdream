@@ -46,6 +46,27 @@ func testPNG(t *testing.T, shade uint8, alpha uint8) []byte {
 	return buf.Bytes()
 }
 
+// bigPNG is an opaque PNG of noise, larger than inlineLimit.
+func bigPNG(t *testing.T, seed uint32) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, 400, 400))
+	x := seed*2654435761 + 1
+	for i := 0; i < 400*400; i++ {
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		img.SetNRGBA(i%400, i/400, color.NRGBA{uint8(x), uint8(x >> 8), uint8(x >> 16), 255})
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	if buf.Len() <= inlineLimit {
+		t.Fatalf("the test image is only %d bytes", buf.Len())
+	}
+	return buf.Bytes()
+}
+
 // fakeChain answers the LCD paths the worker reads, in the shapes the real
 // gateway returns (strings for 64-bit integers), and applies the worker's
 // messages to its requests as x/storage would.
@@ -196,6 +217,8 @@ type fakeGateway struct {
 	confirmations map[string]int64
 	submits       int
 	lost          map[string]bool // ids the gateway pretends never to have seen
+	chunkPosts    int
+	dropChunks    bool // take chunk uploads and lose them
 	serveWrong    bool
 }
 
@@ -215,9 +238,24 @@ func (g *fakeGateway) Submit(_ context.Context, tx *arweave.Transaction) error {
 	if err := tx.Verify(); err != nil {
 		return err
 	}
+	// As arweave.net: a large body is refused whole.
+	if len(tx.Data) > inlineLimit*4/3+4 {
+		return fmt.Errorf("413 Request Entity Too Large: %w", arweave.ErrRefused)
+	}
 	data, err := base64.RawURLEncoding.DecodeString(tx.Data)
-	if err != nil || len(data) == 0 {
-		return fmt.Errorf("transaction carries no data")
+	if err != nil {
+		return fmt.Errorf("transaction data is not base64url")
+	}
+	if len(data) == 0 {
+		// A header whose data follows in chunks.
+		if tx.DataSize == "0" || tx.DataRoot == "" {
+			return fmt.Errorf("transaction carries no data")
+		}
+		g.submits++
+		delete(g.lost, tx.ID)
+		cp := *tx
+		g.txs[tx.ID] = &cp
+		return nil
 	}
 	root := arweave.DataRoot(data)
 	if base64.RawURLEncoding.EncodeToString(root[:]) != tx.DataRoot {
@@ -228,6 +266,27 @@ func (g *fakeGateway) Submit(_ context.Context, tx *arweave.Transaction) error {
 	cp := *tx
 	g.txs[tx.ID] = &cp
 	g.data[tx.ID] = data
+	return nil
+}
+func (g *fakeGateway) PostChunks(_ context.Context, tx *arweave.Transaction, data []byte) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.txs[tx.ID] == nil {
+		return fmt.Errorf("chunks before the transaction")
+	}
+	root, chunks := arweave.UploadChunks(data)
+	if base64.RawURLEncoding.EncodeToString(root[:]) != tx.DataRoot || fmt.Sprint(len(data)) != tx.DataSize {
+		return fmt.Errorf("chunks do not match the data root")
+	}
+	for _, ch := range chunks {
+		if _, _, _, err := arweave.ValidatePath(root, len(data), ch.End-1, ch.Path); err != nil {
+			return err
+		}
+	}
+	g.chunkPosts++
+	if !g.dropChunks {
+		g.data[tx.ID] = append([]byte(nil), data...)
+	}
 	return nil
 }
 func (g *fakeGateway) Confirmations(_ context.Context, id string) (int64, error) {
@@ -890,5 +949,54 @@ func TestCapClean(t *testing.T) {
 		if got := len(capClean(clean, tc.limit)); got != tc.want {
 			t.Errorf("limit %d: kept %d, want %d", tc.limit, got, tc.want)
 		}
+	}
+}
+
+// A file too large for one request goes out in chunks: the transaction
+// first, without data, then the chunks; a lost transaction and lost chunks
+// are both sent again under the same id.
+func TestWorkerStoresALargeFileInChunks(t *testing.T) {
+	r := newRig(t)
+	data := bigPNG(t, 7)
+	req := r.request(1, data, true)
+	r.verdict(req, contentscan.VerdictClean, 450)
+
+	r.gateway.dropChunks = true
+	r.pass()
+	up := r.w.state.Uploads["1"]
+	if up == nil || !up.FileChunked || up.File.Data != "" {
+		t.Fatalf("the file was not signed for a chunk upload: %+v", up)
+	}
+	if r.gateway.chunkPosts != 1 || r.gateway.submits != 2 {
+		t.Fatalf("%d chunk uploads, %d transactions", r.gateway.chunkPosts, r.gateway.submits)
+	}
+	id := up.File.ID
+
+	// Mined, but the gateway has no data: not completed, and after a while
+	// the chunks are sent again.
+	r.gateway.confirmAll(10)
+	r.pass()
+	if strings.Contains(r.sentTypes(), "CompleteRequest") {
+		t.Fatal("completed a copy the gateway does not serve")
+	}
+	// Near the claim's end and still not served: the claim is extended, as
+	// it is while waiting for confirmations.
+	r.chain.height = 516
+	r.pass()
+	if got := r.sentTypes(); !strings.HasSuffix(got, "ExtendClaim") {
+		t.Fatalf("waiting for the data near the claim's end: sent %q", got)
+	}
+	r.gateway.dropChunks = false
+	r.now = r.now.Add(21 * time.Minute)
+	r.pass()
+	if r.gateway.chunkPosts != 2 || !bytes.Equal(r.gateway.data[id], data) {
+		t.Fatalf("the chunks were not sent again (%d uploads)", r.gateway.chunkPosts)
+	}
+	r.pass()
+	if got := r.sentTypes(); !strings.HasSuffix(got, "CompleteRequest") {
+		t.Fatalf("sent %q", got)
+	}
+	if r.w.state.Uploads["1"] != nil && r.w.state.Uploads["1"].File.ID != id {
+		t.Fatal("the file was signed twice")
 	}
 }

@@ -2,8 +2,19 @@
 
 How a release that changes the state machine reaches a running chain without
 a reset. The machinery is wired (handler registration, store loader, the
-Technical Council's `MsgForceUpgrade`), and the first entry in
-`upgrades.All`, `storage-pinned-index-rep-sessions`, is listed for the next release: the
+Technical Council's `MsgForceUpgrade`). `upgrades.All` holds two entries.
+
+The second, `forum-category-index`, is listed for the next release and no
+network has applied it yet. It carries x/forum v2: a reversed thread move no
+longer puts a root that was deleted while the move appeal was open back into
+the per-category root index, and the migration removes the entries that
+left behind (a deleted thread that kept counting toward its category). No
+store is added. The release needs this upgrade because the fix changes what
+the chain writes: a node on the new binary would otherwise diverge from one
+on the old binary the first time such a move is reversed.
+
+The first, `storage-pinned-index-rep-sessions`, was applied by the testnet at
+block 169,850 (release v1.1.1) and is closed. It carries the
 x/blog v2 pinned post index, the x/session v2 migration that admits the
 x/rep work and staking messages and the x/storage worker messages to the
 session allowlist, and the new x/storage module (its store, the x/service v2
@@ -23,8 +34,8 @@ need no stored state. It also carries one change with no migration: x/rep
 refuses a `council_migration_delay` of zero or below
 `recovery_migration_delay`. The delay's new default (7 days, 2 on testnet,
 1 on devnet) is a genesis value, so a running network keeps its stored 21 days
-until an x/gov `MsgUpdateParams` changes it. Until a
-network applies it, earlier consensus-affecting releases shipped by resetting
+until an x/gov `MsgUpdateParams` changes it. Before that
+upgrade, consensus-affecting releases shipped by resetting
 the networks (or by swapping binaries at a `halt-height`, which works only
 when replaying old blocks on the new binary gives the same results). A reset
 needs no migrations: a fresh genesis starts every module at its current
@@ -89,11 +100,25 @@ else.
 3. **Halt.** At the plan height every node running the old binary stops with
    `UPGRADE "<name>" NEEDED at height: <h>` and writes
    `data/upgrade-info.json`. Nothing advances until the new binary starts.
-4. **Swap.** Restart every validator and sentry on the release image. The new
+4. **Copy.** Before starting the new binary, copy the data directory of each
+   validator, or at least of one full node per operator. Every node is
+   stopped at the same height here, so this copy is the state just before the
+   upgrade, and it is the only way back if the migration writes wrong state
+   ([When an upgrade goes wrong](#when-an-upgrade-goes-wrong), case 3). On a
+   fleet run by the launcher, its halt upgrade takes this copy by itself: it
+   holds one spare sentry back on the old image, copies its data directory
+   to the backup bucket as a kept backup while the other nodes upgrade, and
+   upgrades that sentry afterwards. This needs a backup bucket and a sentry
+   besides the serving one; without them the launcher says that no copy was
+   taken, and the copy is made by hand before the swap
+   ([DEPLOYMENT.md](../deploy/docs/DEPLOYMENT.md), "Launcher hold"). Keep the
+   copy and the old image until the new version has run for a few days; a
+   kept backup stays in the bucket until it is deleted in the launcher.
+5. **Swap.** Restart every validator and sentry on the release image. The new
    binary reads `upgrade-info.json`, applies any store upgrades, runs the
    handler in the plan-height block, and the chain resumes once two-thirds of
    voting power is back.
-5. **Check.** `GET /cosmos/upgrade/v1beta1/applied_plan/<name>` returns the
+6. **Check.** `GET /cosmos/upgrade/v1beta1/applied_plan/<name>` returns the
    height it ran at.
 
 A node that starts the new binary before the plan height panics with
@@ -108,6 +133,61 @@ call it off, an x/gov proposal carries `/cosmos.upgrade.v1beta1.MsgCancelUpgrade
 with `--unsafe-skip-upgrades <height>`; the handler then never runs, so only
 for a plan whose release changed nothing.
 
+## When an upgrade goes wrong
+
+A halted chain cannot pass a proposal, so none of these remedies goes
+through governance. The validators agree off chain, and a remedy works once
+two-thirds of the voting power has applied the same one. The remedy depends
+on where the upgrade failed.
+
+**1. The upgrade fails at the plan height.** The handler or a migration
+panics, on every node, in the plan-height block. That block is not
+committed, so every node still holds the state of the block before it.
+
+- Fix forward: release a patched binary that keeps the upgrade's name and
+  corrects the handler or migration, and start it on every node. The upgrade
+  runs again from the same state. This is the usual remedy.
+- Skip it: start the old binary on every node with
+  `--unsafe-skip-upgrades <height>`. The chain continues on the old code and
+  the plan is spent. The fix then ships as a later upgrade under a new name.
+
+**2. The upgrade applies and the new code halts the chain later.**
+
+- A panic every node hits at the same block: no node got past it, so a
+  patched binary started on every node resumes the chain. The patch must give
+  the same results as the released binary for every block already committed.
+- Nodes disagree on the app hash: the code is not deterministic, or some
+  nodes ran a different binary. After the patch, a node on the wrong side
+  runs `sparkdreamd rollback` (state goes back one block and the block is
+  executed again), or restores a snapshot and syncs.
+
+**3. The upgrade applies, blocks continue, and the migration wrote wrong
+state.** The chain cannot run a migration backwards.
+
+- Repair forward: a new upgrade whose migration corrects the state. Prefer
+  this whenever the wrong state can be told apart from the right one.
+- Roll the network back: every validator restores the data directory copied
+  at the halt (step 4 of "Running an upgrade") and starts the old binary with
+  `--unsafe-skip-upgrades <height>`. Every block produced after the upgrade
+  is discarded, with the transactions in it. This is a decision for the
+  community, not only for the validators, and it cannot be done without the
+  copies. It also makes every validator sign the discarded heights a second
+  time, with different blocks. Anyone holding the discarded blocks can submit
+  those two signatures as double-sign evidence on the restored chain while
+  the evidence is still within its age limit, and x/slashing would tombstone
+  the validator. Where that risk cannot be accepted, restart from the copy
+  as a new chain instead (`sparkdreamd export` and a new genesis with a new
+  chain id), which the old signatures do not apply to.
+
+If the copies are lost, the state can still be rebuilt by replaying the
+block archive ([archival-strategy.md](../deploy/docs/archival-strategy.md),
+[rebuild-from-arweave.md](rebuild-from-arweave.md)), but only through the end
+of the last complete range the archive holds. The archive is the fallback
+behind the validators' own copies, not a replacement for them.
+
+A plan that has not reached its height yet is simply replaced or cancelled
+(end of "Running an upgrade").
+
 ## Rehearsing an upgrade
 
 `go test ./app/ -run Upgrade` runs the handler against state the test writes
@@ -119,7 +199,8 @@ wrote. Do one before every release that carries an entry:
    `ignite chain init --build.tags testparams` there; this installs the old
    `sparkdreamd` and writes a fresh home. Start it.
 2. Write state the migrations touch (for `storage-pinned-index-rep-sessions`:
-   a pinned blog post).
+   a pinned blog post; for `forum-category-index`: a thread moved by a
+   council, appealed by its author, deleted, and the appeal overturned).
 3. Schedule the plan through the councils, as a network would:
    `UPGRADE_NAME=<name> UPGRADE_HEIGHT=<height> bash test/commons/tech_upgrade_golden_share.sh`.
    Pick a height about 120 blocks out.
@@ -140,3 +221,13 @@ Commons bodies held the storage council messages, and the x/storage suite
 passed on the upgraded chain. That rehearsal predates the x/commons v4 migration
 (treasury staking), which was folded in afterwards and is covered by
 `TestUpgradeGrantsTreasuryStakingMsgs` only.
+
+`forum-category-index` was rehearsed this way from v1.1.1: on the old node a
+council moved a thread, its author appealed and then deleted it, and the
+Operations Committee overturned the appeal, which left the deleted thread in
+the index. The old node halted at the plan height and repeated the message
+on restart; the new one logged `migrating module forum from version 1 to
+version 2` and `pruned stale category root index entries removed=1`, blocks
+continued, and `query upgrade applied` returned the plan height. The index
+has no query, so the log line and `TestForumCategoryIndexUpgradePrunes` are
+the evidence for the migrated state.

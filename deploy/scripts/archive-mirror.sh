@@ -21,6 +21,8 @@
 #   genesis.json                             fetched from the chain once
 #   SHA256SUMS                               one line per complete range
 #   status.json / rebuild-status.json        result of the last sync / rebuild
+#   VERSIONS                                 app versions the chain has run
+#   checkpoint/                              state of the last passed rebuild
 #   bin/sparkdreamd-<version>                binaries built for rebuild checks
 #   logs/                                    one log per rebuild check
 #   mirror.env                               configuration (see below)
@@ -33,10 +35,17 @@
 #   rebuild   Replay every archived block from genesis into a throwaway
 #             home with app-hash validation, then compare the final app hash
 #             with the live chain. Run from a timer, weekly by default.
+#             Blocks are replayed with the version that produced them: see
+#             "Chain upgrades" below. A check that passed leaves a checkpoint
+#             the next one starts from: see "Checkpoints" below.
+#             With --from-arweave the blocks replayed are not this vault's
+#             but the permanent copy's: see "The Arweave copy" below.
 #   status    Print the last sync and rebuild results.
 #
 # Usage:
 #   archive-mirror.sh <command> [-c <mirror.env>]
+#   archive-mirror.sh rebuild --full [-c <mirror.env>]   # ignore the checkpoint
+#   archive-mirror.sh rebuild --from-arweave [--full] [-c <mirror.env>]
 #
 # Configuration, from the environment or the env file (default:
 # $VAULT_DIR/mirror.env, or the path given with -c):
@@ -46,18 +55,75 @@
 #   NETWORK          - Build tag for the rebuild binary: testnet, mainnet,
 #                      devnet (default: testnet)
 #   SRC_REPO         - Chain repo clone holding the release tags; the rebuild
-#                      check builds the running version from it with
+#                      check builds each version in VERSIONS from it with
 #                      `git archive`, never touching the working tree
 #                      (default: $HOME/cosmos/sparkdream/sparkdream)
-#   SPARKDREAMD_BIN  - Use this binary for rebuild checks instead of building
+#   SPARKDREAMD_BIN  - Use this one binary for rebuild checks instead of
+#                      building (only for a chain that has never upgraded)
 #   TAIL             - "true" keeps a tail of the blocks after the last
 #                      complete range, so at most one sync interval of blocks
 #                      is ever unarchived (default: true)
 #   REBUILD_MAX_LAG  - Fail a rebuild check when the vault is more than this
 #                      many blocks behind the chain (default: 5000)
+#   REBUILD_FULL_DAYS - Shortest time between two replays from genesis, in
+#                      days (default: 90). The time grows with the chain,
+#                      see "Checkpoints" below.
+#   REBUILD_FULL_MAX_DAYS - Longest time between two replays from genesis, in
+#                      days (default: 365)
+#   ARWEAVE_OWNER    - Arweave wallet address of the chain's archiver; with
+#                      it, rebuild --from-arweave finds the copy through the
+#                      gateway's index and accepts only ranges that wallet
+#                      signed
+#   ARCHIVER_OPERATOR, LCD_URL - Instead of ARWEAVE_OWNER: the archiver's
+#                      operator address on the chain and a REST endpoint;
+#                      the copy is then found from the operator's checkpoint
+#                      and checked against the wallets in its metadata
+#   ARWEAVE_GATEWAY  - Arweave gateway (default: https://arweave.net)
+#   ARCHIVEWORKER_BIN - The archiveworker binary (default: bin/archiveworker
+#                      in the vault, else the one on PATH)
+#   ARWEAVE_MAX_LAG  - REBUILD_MAX_LAG for the Arweave copy, which holds only
+#                      complete ranges that are confirmed (default: 34560,
+#                      the lag at which the chain reports its archiver)
 #   NTFY_URL         - ntfy topic URL to POST failures to (optional)
 #   NTFY_TOKEN       - Bearer token for NTFY_URL (optional)
 #   NOTIFY_SUCCESS   - "true" also posts successful rebuild checks (default: false)
+#
+# Chain upgrades. A chain upgraded in place (x/upgrade) can only be replayed
+# with the binary that produced each stretch of blocks: the old binary up to
+# the upgrade height, the new one from there. VERSIONS lists the app versions
+# the chain has run, oldest first, one "<version> <height first seen>" line
+# each. sync appends a line whenever the endpoint reports a new version.
+# rebuild starts with the first version and moves to the next one each time
+# the replay halts at an upgrade height. Only the order of the lines matters.
+# A vault started after the chain's first upgrade never saw the earlier
+# versions: add them by hand above the first line (rebuild does not read the
+# height, write 0; archiveworker reads it to tag each range with the
+# versions that may have produced it, and takes 0 as unknown).
+#
+# Checkpoints. Replaying from genesis takes longer every week the chain
+# lives. A rebuild check that passes therefore keeps the home it rebuilt as
+# checkpoint/home, with its height and app hash in checkpoint/checkpoint.json,
+# and the next check copies it and replays only the blocks archived since.
+# The checkpoint is replaced only by a check that passed, so it always holds
+# state that every archived app hash agreed with. From time to time, and with
+# `rebuild --full`, the check replays from genesis again and writes a new
+# checkpoint. How often follows from how long the last replay from genesis
+# took, so the machine spends the same small share of its time on them however
+# long the chain gets: 180 times that duration (a 12 hour replay every 90
+# days, a 1 day replay every 180), never less than REBUILD_FULL_DAYS and
+# never more than REBUILD_FULL_MAX_DAYS. A replay from the checkpoint that fails is repeated from genesis
+# in the same run, so a damaged checkpoint is never reported as a damaged
+# archive. Deleting checkpoint/ is always safe: the next check starts from
+# genesis.
+#
+# The Arweave copy. The chain's archiver (cmd/archiveworker) posts every
+# complete range of a vault like this one to Arweave. rebuild --from-arweave
+# proves that copy, not this disk, can rebuild the chain: it downloads the
+# archiver's ranges, genesis and version list into arweave-copy/ (laid out as
+# a vault; files already there with the right hash are kept), checking every
+# signature, link and hash on the way, and then runs the ordinary rebuild
+# check on that directory. Its results, logs and checkpoint live in
+# arweave-copy/ and never mix with this vault's; the binaries are shared.
 #
 # A chain reset keeps the chain id but starts a different chain. sync notices
 # (the endpoint's block hash at the vault's last height no longer matches) and
@@ -75,10 +141,14 @@ usage() {
 }
 
 COMMAND=""
+FULL=false
+FROM_ARWEAVE=false
 CONFIG_FILE=""
 while [ $# -gt 0 ]; do
     case "$1" in
         sync|verify|rebuild|status) COMMAND="$1"; shift ;;
+        --full) FULL=true; shift ;;
+        --from-arweave) FROM_ARWEAVE=true; shift ;;
         -c) CONFIG_FILE="$2"; shift 2 ;;
         -h|--help) usage 0 ;;
         *) echo "ERROR: Unknown argument '$1' (try --help)." >&2; exit 1 ;;
@@ -99,7 +169,13 @@ NETWORK="${NETWORK:-testnet}"
 SRC_REPO="${SRC_REPO:-$HOME/cosmos/sparkdream/sparkdream}"
 TAIL="${TAIL:-true}"
 REBUILD_MAX_LAG="${REBUILD_MAX_LAG:-5000}"
+REBUILD_FULL_DAYS="${REBUILD_FULL_DAYS:-90}"
+REBUILD_FULL_MAX_DAYS="${REBUILD_FULL_MAX_DAYS:-365}"
+# Days between two replays from genesis, per day the last one took.
+FULL_REPLAY_RATIO=180
 NOTIFY_SUCCESS="${NOTIFY_SUCCESS:-false}"
+ARWEAVE_GATEWAY="${ARWEAVE_GATEWAY:-https://arweave.net}"
+ARWEAVE_MAX_LAG="${ARWEAVE_MAX_LAG:-34560}"
 
 for var in VAULT_DIR CHAIN_ID RPC_URLS; do
     if [ -z "${!var}" ]; then
@@ -121,6 +197,9 @@ ARCHIVER="$SCRIPT_DIR/block-archiver"
 SUMS_FILE="$VAULT_DIR/SHA256SUMS"
 STATUS_FILE="$VAULT_DIR/status.json"
 REBUILD_STATUS_FILE="$VAULT_DIR/rebuild-status.json"
+VERSIONS_FILE="$VAULT_DIR/VERSIONS"
+CHECKPOINT_DIR="$VAULT_DIR/checkpoint"
+CHECKPOINT_FILE="$CHECKPOINT_DIR/checkpoint.json"
 GENESIS_FILE="$VAULT_DIR/genesis.json"
 LOG_DIR="$VAULT_DIR/logs"
 BIN_DIR="$VAULT_DIR/bin"
@@ -332,6 +411,23 @@ fetch_genesis() {
     mv "$tmp" "$GENESIS_FILE"
 }
 
+# App versions the chain has run, oldest first, one per line.
+known_versions() {
+    [ -f "$VERSIONS_FILE" ] || return 0
+    awk '$1 != "" && $1 !~ /^#/ { print $1 }' "$VERSIONS_FILE"
+}
+
+# record_version <version> <height> — appends the version to VERSIONS unless
+# it is the last one listed already.
+record_version() {
+    local version="$1" height="$2" last
+    [ -n "$version" ] || return 0
+    last=$(known_versions | tail -n 1)
+    [ "$last" = "$version" ] && return 0
+    echo "$version ${height:-0}" >> "$VERSIONS_FILE"
+    echo "  Recorded app version $version in VERSIONS (seen at block ${height:-0})."
+}
+
 write_json() {
     # write_json <file> <jq args...> — atomic
     local file="$1"; shift
@@ -370,6 +466,7 @@ cmd_sync() {
         fail sync "No usable RPC endpoint among: $RPC_URLS"
     fi
     echo "  Using $RPC_URL (height $CHAIN_HEIGHT, app ${APP_VERSION:-unknown})"
+    record_version "$APP_VERSION" "$CHAIN_HEIGHT"
 
     if [ ! -f "$GENESIS_FILE" ]; then
         fetch_genesis || fail sync "Could not fetch genesis from $RPC_URL"
@@ -433,8 +530,8 @@ remove_work_dir() {
     esac
 }
 
-# Sets BINARY to a sparkdreamd of the version the chain runs, building it
-# from the release tag in SRC_REPO when the vault does not hold it yet.
+# Sets BINARY to a sparkdreamd of the given version, building it from the
+# release tag in SRC_REPO when the vault does not hold it yet.
 ensure_binary() {
     local version="$1" build commit
     if [ -n "$SPARKDREAMD_BIN" ]; then
@@ -442,7 +539,6 @@ ensure_binary() {
         [ -x "$BINARY" ] || fail rebuild "SPARKDREAMD_BIN '$BINARY' is not executable"
         return 0
     fi
-    [ -n "$version" ] || fail rebuild "The chain's app version is unknown (no endpoint reachable and no earlier sync status)"
     BINARY="$BIN_DIR/sparkdreamd-$version"
     [ -x "$BINARY" ] && return 0
 
@@ -465,6 +561,101 @@ ensure_binary() {
     echo "  Built $BINARY"
 }
 
+# full_interval_days <seconds the last replay from genesis took> — days to
+# wait before the next one (see "Checkpoints" in the header).
+full_interval_days() {
+    local days=$(( ${1:-0} * FULL_REPLAY_RATIO / 86400 ))
+    [ "$days" -gt "$REBUILD_FULL_MAX_DAYS" ] && days=$REBUILD_FULL_MAX_DAYS
+    [ "$days" -lt "$REBUILD_FULL_DAYS" ] && days=$REBUILD_FULL_DAYS
+    echo "$days"
+}
+
+# Reads the checkpoint a passed rebuild check left (see "Checkpoints" in the
+# header) into CP_HEIGHT, CP_HASH, CP_VERSION, CP_FULL_AT and CP_FULL_SECS
+# (when the last replay from genesis ran, and for how long). Returns 1, with
+# the reason in CP_SKIP, when there is none or it must not be used.
+load_checkpoint() {
+    local expected="$1" genesis age every
+    CP_HEIGHT=""; CP_HASH=""; CP_VERSION=""; CP_FULL_AT=""; CP_FULL_SECS=0; CP_SKIP=""
+    if [ ! -f "$CHECKPOINT_FILE" ] || [ ! -d "$CHECKPOINT_DIR/home/data" ]; then
+        CP_SKIP="there is no checkpoint yet"; return 1
+    fi
+    CP_HEIGHT=$(jq -r '.height // empty' "$CHECKPOINT_FILE" 2>/dev/null || true)
+    CP_HASH=$(jq -r '.app_hash // empty' "$CHECKPOINT_FILE" 2>/dev/null || true)
+    CP_VERSION=$(jq -r '.app_version // empty' "$CHECKPOINT_FILE" 2>/dev/null || true)
+    CP_FULL_AT=$(jq -r '.full_replay_at // empty' "$CHECKPOINT_FILE" 2>/dev/null || true)
+    CP_FULL_SECS=$(jq -r '.full_replay_seconds // 0' "$CHECKPOINT_FILE" 2>/dev/null || true)
+    case "$CP_FULL_SECS" in ''|*[!0-9]*) CP_FULL_SECS=0 ;; esac
+    genesis=$(jq -r '.genesis_sha256 // empty' "$CHECKPOINT_FILE" 2>/dev/null || true)
+    case "$CP_HEIGHT" in ''|*[!0-9]*) CP_SKIP="checkpoint.json is unreadable"; return 1 ;; esac
+    if [ -z "$CP_HASH" ] || [ -z "$CP_VERSION" ] || [ -z "$CP_FULL_AT" ]; then
+        CP_SKIP="checkpoint.json is incomplete"; return 1
+    fi
+    if [ "$genesis" != "$(sha256sum "$GENESIS_FILE" | cut -d' ' -f1)" ]; then
+        CP_SKIP="the checkpoint was taken on another genesis"; return 1
+    fi
+    if [ "$CP_HEIGHT" -gt "$expected" ]; then
+        CP_SKIP="the checkpoint (block $CP_HEIGHT) is ahead of the vault (block $expected)"; return 1
+    fi
+    age=$(( ( $(date +%s) - $(date -d "$CP_FULL_AT" +%s 2>/dev/null || echo 0) ) / 86400 ))
+    every=$(full_interval_days "$CP_FULL_SECS")
+    if [ "$age" -ge "$every" ]; then
+        CP_SKIP="the last replay from genesis was $age days ago (one is due every $every days)"; return 1
+    fi
+    return 0
+}
+
+# replay_blocks <home> <first version index> <from height> — replays the
+# snapshot into <home>, one run of the replay command per version. A binary
+# halts at the height of an upgrade it does not carry, after writing
+# data/upgrade-info.json, exactly as a node does; the replay command resumes
+# from the home's height, so the next version listed continues from there. A
+# halt anywhere else, or one that no listed version gets past, is a failure.
+# Uses cmd_rebuild's versions, snapshot, log and expected. Sets REPLAY_VERSION
+# (the last version run), REPLAY_SEGMENTS, and on failure (return 1)
+# REPLAY_ERROR and REPLAY_REACHED.
+#
+# The replay command logs every store write at debug level (gigabytes over a
+# full chain) and has no level switch, so only the other lines are kept. Its
+# exit status is read from the pipeline, not from grep.
+replay_blocks() {
+    local home="$1" idx="$2" from="$3" rc halt_height halt_name
+    REPLAY_ERROR=""; REPLAY_REACHED=$(( from - 1 ))
+    while :; do
+        REPLAY_VERSION="${versions[$idx]}"
+        ensure_binary "$REPLAY_VERSION"
+        REPLAY_SEGMENTS=$(jq -c --arg v "$REPLAY_VERSION" --argjson from "$from" \
+            '. + [{version: $v, from_height: $from}]' <<< "$REPLAY_SEGMENTS")
+        echo "  Replaying blocks $from to $expected with $("$BINARY" version 2>&1 | head -n 1) ..."
+        echo "=== replay from block $from with $REPLAY_VERSION ===" >> "$log"
+        rc=0
+        set +o pipefail
+        "$BINARY" replay-from-archive --home "$home" --archive-dir "$snapshot" --validate 2>&1 \
+            | { grep -a -v ' DBG ' || true; } >> "$log"
+        rc=${PIPESTATUS[0]}
+        set -o pipefail
+        [ "$rc" -eq 0 ] && return 0
+
+        REPLAY_ERROR="$(tail -n 1 "$log" | cut -c1-300)"
+        # The last block this run committed (none: it stopped where it began).
+        REPLAY_REACHED=$(sed -n '/^=== replay from block /h;//!H;${g;p}' "$log" | grep -a 'committed state' \
+            | tail -n 1 | sed -n 's/.*height=\([0-9]*\).*/\1/p')
+        REPLAY_REACHED="${REPLAY_REACHED:-$(( from - 1 ))}"
+        halt_height=$(jq -r '.height // empty' "$home/data/upgrade-info.json" 2>/dev/null || true)
+        halt_name=$(jq -r '.name // empty' "$home/data/upgrade-info.json" 2>/dev/null || true)
+        if [ -n "$halt_height" ] && [ "$REPLAY_REACHED" -eq $(( halt_height - 1 )) ]; then
+            if [ $(( idx + 1 )) -lt "${#versions[@]}" ]; then
+                echo "  Upgrade '$halt_name' at block $halt_height: $REPLAY_VERSION stops here."
+                idx=$(( idx + 1 ))
+                from=$halt_height
+                continue
+            fi
+            REPLAY_ERROR="The chain upgraded at block $halt_height ('$halt_name') and $VERSIONS_FILE lists no version after $REPLAY_VERSION that carries it"
+        fi
+        return 1
+    done
+}
+
 cmd_rebuild() {
     exec 8> "$VAULT_DIR/.rebuild.lock"
     flock -n 8 || { echo "Another rebuild check is running. Exiting."; exit 0; }
@@ -485,7 +676,7 @@ cmd_rebuild() {
     run="$WORK_ROOT/run-$stamp"
     home="$run/home"
     snapshot="$run/archives"
-    mkdir -p "$home" "$snapshot"
+    mkdir -p "$snapshot"
     exec 9> "$VAULT_DIR/.mirror.lock"
     flock -w 7200 9 || fail rebuild "Timed out waiting for a running sync"
     if ! run_verify; then
@@ -495,47 +686,110 @@ cmd_rebuild() {
     expected=$VAULT_TIP
     [ "$expected" -gt 0 ] || { remove_work_dir "$run"; fail rebuild "The vault holds no blocks"; }
     { complete_ranges; partial_ranges; } | while read -r _ _ path; do ln "$path" "$snapshot/"; done
-    flock -u 9
 
     RPC_URL=""; CHAIN_HEIGHT=""; APP_VERSION=""
     pick_rpc "$VAULT_COMPLETE_TO" "$(vault_last_hash)" || echo "  No endpoint reachable: rebuilding without the network comparison."
-    version="$APP_VERSION"
-    [ -n "$version" ] || version=$(jq -r '.app_version // empty' "$STATUS_FILE" 2>/dev/null || true)
-    ensure_binary "$version"
+    # Still under the sync lock: VERSIONS has one writer at a time.
+    record_version "$APP_VERSION" "$CHAIN_HEIGHT"
+    flock -u 9
+
+    # The versions to replay with, oldest first (see "Chain upgrades" in the
+    # header). A vault that predates VERSIONS falls back to the version of
+    # its last sync.
+    local -a versions=()
+    if [ -n "$SPARKDREAMD_BIN" ]; then
+        versions=("${APP_VERSION:-custom}")
+    else
+        mapfile -t versions < <(known_versions)
+        if [ "${#versions[@]}" -eq 0 ]; then
+            version=$(jq -r '.app_version // empty' "$STATUS_FILE" 2>/dev/null || true)
+            [ -n "$version" ] && versions=("$version")
+        fi
+    fi
+    if [ "${#versions[@]}" -eq 0 ]; then
+        remove_work_dir "$run"
+        fail rebuild "The chain's app version is unknown (no endpoint reachable, no VERSIONS file and no earlier sync status)"
+    fi
 
     if [ -n "$CHAIN_HEIGHT" ]; then
         lag=$(( CHAIN_HEIGHT - expected ))
     fi
 
-    echo "  Replaying blocks 1 to $expected with $("$BINARY" version 2>&1 | head -n 1) ..."
-    if ! "$BINARY" init rebuild-check --chain-id "$CHAIN_ID" --home "$home" > "$log" 2>&1; then
-        remove_work_dir "$run"
-        fail rebuild "sparkdreamd init failed, see $log"
+    # Where to start: the checkpoint of the last passed check, or genesis.
+    local mode="full" from=1 idx=0 i full_at="$started" full_secs=0
+    if [ "$FULL" = "true" ]; then
+        echo "  Replaying from genesis (--full)."
+    elif load_checkpoint "$expected"; then
+        idx=-1
+        for i in "${!versions[@]}"; do [ "${versions[$i]}" = "$CP_VERSION" ] && idx=$i; done
+        if [ "$idx" -ge 0 ]; then
+            mode="checkpoint"; from=$(( CP_HEIGHT + 1 )); full_at="$CP_FULL_AT"; full_secs="$CP_FULL_SECS"
+            echo "  Starting from the checkpoint at block $CP_HEIGHT (last replay from genesis: $CP_FULL_AT)."
+        else
+            idx=0
+            echo "  Replaying from genesis: the checkpoint's version $CP_VERSION is not in $VERSIONS_FILE."
+        fi
+    else
+        echo "  Replaying from genesis: $CP_SKIP."
     fi
-    cp "$GENESIS_FILE" "$home/config/genesis.json"
 
-    # The replay command logs every store write at debug level (gigabytes
-    # over a full chain) and has no level switch, so only the other lines are
-    # kept. Its exit status is read from the pipeline, not from grep.
-    local replay_rc=0
+    # A replay from the checkpoint that fails is repeated from genesis before
+    # anything is reported: the checkpoint is a copy of state on this
+    # machine's disk, and only the replay from genesis says whether the
+    # archive is at fault.
+    local replay_ok=true checkpoint_error=""
+    REPLAY_SEGMENTS="[]"; REPLAY_VERSION="${versions[$idx]}"
+    : > "$log"
     t0=$(date +%s)
-    set +o pipefail
-    "$BINARY" replay-from-archive --home "$home" --archive-dir "$snapshot" --validate 2>&1 \
-        | { grep -a -v ' DBG ' || true; } >> "$log"
-    replay_rc=${PIPESTATUS[0]}
-    set -o pipefail
-    if [ "$replay_rc" -ne 0 ]; then
-        write_json "$REBUILD_STATUS_FILE" --arg at "$(now_utc)" --arg started "$started" \
-            --arg version "$version" --arg log "$log" --arg err "$(tail -n 1 "$log")" \
-            --argjson expected "$expected" \
-            '{finished_at: $at, started_at: $started, ok: false, app_version: $version,
-              expected_height: $expected, error: $err, log: $log}'
-        fail rebuild "Replay failed (work dir kept at $run): $(tail -n 1 "$log" | cut -c1-300)"
-    fi
-    elapsed=$(( $(date +%s) - t0 ))
+    while :; do
+        if [ "$mode" = "checkpoint" ]; then
+            # The checkpoint itself is only ever replaced by a passed check.
+            cp -a "$CHECKPOINT_DIR/home" "$home"
+            if [ "$CP_HEIGHT" -eq "$expected" ]; then
+                echo "  The checkpoint already stands at block $expected: nothing to replay."
+                end_height=$CP_HEIGHT; final_hash=$CP_HASH
+                break
+            fi
+        else
+            ensure_binary "${versions[0]}"
+            if ! "$BINARY" init rebuild-check --chain-id "$CHAIN_ID" --home "$home" >> "$log" 2>&1; then
+                remove_work_dir "$run"
+                fail rebuild "sparkdreamd init failed, see $log"
+            fi
+            cp "$GENESIS_FILE" "$home/config/genesis.json"
+        fi
 
-    end_height=$(grep -a 'Replay complete' "$log" | tail -n 1 | sed -n 's/.*end_height=\([0-9]*\).*/\1/p')
-    final_hash=$(grep -a 'Replay complete' "$log" | tail -n 1 | sed -n 's/.*final_app_hash=\([0-9A-Fa-f]*\).*/\1/p')
+        if replay_blocks "$home" "$idx" "$from"; then
+            end_height=$(grep -a 'Replay complete' "$log" | tail -n 1 | sed -n 's/.*end_height=\([0-9]*\).*/\1/p')
+            final_hash=$(grep -a 'Replay complete' "$log" | tail -n 1 | sed -n 's/.*final_app_hash=\([0-9A-Fa-f]*\).*/\1/p')
+            break
+        fi
+        if [ "$mode" = "checkpoint" ]; then
+            checkpoint_error="replay from the checkpoint at block $CP_HEIGHT failed after block $REPLAY_REACHED: $REPLAY_ERROR"
+            echo "  WARNING: $checkpoint_error"
+            echo "  Repeating from genesis."
+            mv "$home" "$run/home-from-checkpoint"
+            mode="full"; from=1; idx=0; full_at="$started"; REPLAY_SEGMENTS="[]"
+            t0=$(date +%s)
+            continue
+        fi
+        replay_ok=false
+        break
+    done
+    version="$REPLAY_VERSION"
+    elapsed=$(( $(date +%s) - t0 ))
+    [ "$mode" = "full" ] && full_secs=$elapsed
+
+    if [ "$replay_ok" != true ]; then
+        write_json "$REBUILD_STATUS_FILE" --arg at "$(now_utc)" --arg started "$started" \
+            --arg version "$version" --arg log "$log" --arg err "$REPLAY_ERROR" \
+            --arg cperr "$checkpoint_error" \
+            --argjson expected "$expected" --argjson reached "$REPLAY_REACHED" --argjson versions "$REPLAY_SEGMENTS" \
+            '{finished_at: $at, started_at: $started, ok: false, mode: "full", app_version: $version,
+              versions: $versions, expected_height: $expected, rebuilt_height: $reached,
+              error: $err, checkpoint_error: $cperr, log: $log}'
+        fail rebuild "Replay failed after block $REPLAY_REACHED (work dir kept at $run): $REPLAY_ERROR"
+    fi
 
     local ok=true error=""
     if [ "$end_height" != "$expected" ]; then
@@ -558,21 +812,51 @@ cmd_rebuild() {
     if [ "$ok" = true ] && [ "$lag" != "null" ] && [ "$lag" -gt "$REBUILD_MAX_LAG" ]; then
         ok=false; error="Rebuild succeeded, but the vault is $lag blocks behind the chain (limit $REBUILD_MAX_LAG): sync is not keeping up"
     fi
+    # A checkpoint that failed is reported even when the replay from genesis
+    # then passed: the archive is sound, this machine's copy of state was not.
+    if [ "$ok" = true ] && [ -n "$checkpoint_error" ]; then
+        notify "$CHAIN_ID rebuild check: checkpoint discarded" "The $checkpoint_error. The replay from genesis passed, so the archive is sound; check this machine's disk."
+    fi
 
+    local genesis_sha
+    genesis_sha=$(sha256sum "$GENESIS_FILE" | cut -d' ' -f1)
     write_json "$REBUILD_STATUS_FILE" --arg at "$(now_utc)" --arg started "$started" \
         --arg version "$version" --arg log "$log" --arg err "$error" \
         --arg hash "$final_hash" --arg network "$network_check" \
-        --arg genesis "$(sha256sum "$GENESIS_FILE" | cut -d' ' -f1)" \
-        --argjson ok "$ok" --argjson expected "$expected" \
+        --arg genesis "$genesis_sha" --arg mode "$mode" --arg full_at "$full_at" \
+        --arg cperr "$checkpoint_error" \
+        --argjson ok "$ok" --argjson expected "$expected" --argjson versions "$REPLAY_SEGMENTS" \
+        --argjson from "$from" --argjson full_secs "$full_secs" \
+        --argjson full_every "$(full_interval_days "$full_secs")" \
         --argjson end "${end_height:-0}" --argjson elapsed "$elapsed" --argjson lag "$lag" \
-        '{finished_at: $at, started_at: $started, ok: $ok, app_version: $version,
-          expected_height: $expected, rebuilt_height: $end, final_app_hash: $hash,
+        '{finished_at: $at, started_at: $started, ok: $ok, mode: $mode, app_version: $version,
+          versions: $versions, replayed_from: $from, expected_height: $expected,
+          rebuilt_height: $end, final_app_hash: $hash,
           network_check: $network, lag_blocks: $lag, replay_seconds: $elapsed,
-          genesis_sha256: $genesis, error: $err, log: $log}'
+          full_replay_at: $full_at, full_replay_seconds: $full_secs,
+          full_replay_every_days: $full_every, genesis_sha256: $genesis, error: $err,
+          checkpoint_error: $cperr, log: $log}'
 
     if [ "$ok" != true ]; then
         fail rebuild "$error (work dir kept at $run)"
     fi
+
+    # The rebuilt home becomes the checkpoint the next check starts from. It
+    # is state every archived app hash agreed with; the last block's hash is
+    # the one the network comparison above covers.
+    mkdir -p "$run/checkpoint"
+    mv "$home" "$run/checkpoint/home"
+    write_json "$run/checkpoint/checkpoint.json" --arg at "$(now_utc)" --arg chain "$CHAIN_ID" \
+        --arg version "$version" --arg hash "$final_hash" --arg network "$network_check" \
+        --arg genesis "$genesis_sha" --arg full_at "$full_at" --argjson height "$end_height" \
+        --argjson full_secs "$full_secs" \
+        '{chain_id: $chain, height: $height, app_hash: $hash, app_version: $version,
+          network_check: $network, genesis_sha256: $genesis, saved_at: $at,
+          full_replay_at: $full_at, full_replay_seconds: $full_secs}'
+    if [ -e "$CHECKPOINT_DIR" ]; then
+        mv "$CHECKPOINT_DIR" "$run/checkpoint-old"
+    fi
+    mv "$run/checkpoint" "$CHECKPOINT_DIR"
     remove_work_dir "$run"
 
     # Keep the ten most recent rebuild logs, compressed.
@@ -581,10 +865,47 @@ cmd_rebuild() {
         && mv "$REBUILD_STATUS_FILE.tmp" "$REBUILD_STATUS_FILE"
     ls -1t "$LOG_DIR"/rebuild-*.log* 2>/dev/null | tail -n +11 | while read -r old; do rm -f "$old"; done
 
-    echo "  OK: rebuilt blocks 1 to $end_height in ${elapsed}s, app hash $final_hash (network check: $network_check)."
+    echo "  OK: rebuilt blocks $from to $end_height in ${elapsed}s, app hash $final_hash (network check: $network_check)."
+    echo "  Checkpoint saved at block $end_height (next replay from genesis: $(full_interval_days "$full_secs") days after $full_at)."
     if [ "$NOTIFY_SUCCESS" = "true" ]; then
-        notify "$CHAIN_ID rebuild check passed" "Blocks 1 to $end_height replayed in ${elapsed}s; network check: $network_check."
+        notify "$CHAIN_ID rebuild check passed" "Blocks $from to $end_height replayed in ${elapsed}s; network check: $network_check."
     fi
+}
+
+# ---------------------------------------------------------------------------
+# rebuild --from-arweave
+# ---------------------------------------------------------------------------
+cmd_rebuild_arweave() {
+    local copy="$VAULT_DIR/arweave-copy" worker="$ARCHIVEWORKER_BIN" out
+    local -a start=() args=()
+    if [ -z "$worker" ]; then
+        worker="$BIN_DIR/archiveworker"
+        [ -x "$worker" ] || worker=$(command -v archiveworker 2>/dev/null || true)
+    fi
+    [ -n "$worker" ] && [ -x "$worker" ] \
+        || fail rebuild "archiveworker not found: set ARCHIVEWORKER_BIN, or put the binary at $BIN_DIR/archiveworker"
+    if [ -n "$ARCHIVER_OPERATOR" ] && [ -n "$LCD_URL" ]; then
+        start=(-operator "$ARCHIVER_OPERATOR" -lcd "$LCD_URL")
+    elif [ -n "$ARWEAVE_OWNER" ]; then
+        start=(-owner "$ARWEAVE_OWNER")
+    else
+        fail rebuild "rebuild --from-arweave needs ARWEAVE_OWNER, or ARCHIVER_OPERATOR and LCD_URL"
+    fi
+
+    mkdir -p "$copy" "$BIN_DIR"
+    echo "[$(now_utc)] fetching the Arweave copy of $CHAIN_ID into $copy"
+    if ! out=$("$worker" fetch -chain-id "$CHAIN_ID" -gateway "$ARWEAVE_GATEWAY" "${start[@]}" -dir "$copy" 2>&1); then
+        echo "$out" | tail -n 20
+        fail rebuild "The Arweave copy could not be fetched and checked: $(echo "$out" | tail -n 1)"
+    fi
+    echo "$out" | tail -n 1 | sed 's/^/  /'
+
+    # The copy is a vault of its own. It shares this vault's binaries.
+    [ -e "$copy/bin" ] || ln -s "$BIN_DIR" "$copy/bin"
+    [ "$FULL" = "true" ] && args=(--full)
+    export CHAIN_ID RPC_URLS NETWORK SRC_REPO SPARKDREAMD_BIN TAIL REBUILD_FULL_DAYS REBUILD_FULL_MAX_DAYS \
+        NTFY_URL NTFY_TOKEN NOTIFY_SUCCESS
+    VAULT_DIR="$copy" REBUILD_MAX_LAG="$ARWEAVE_MAX_LAG" exec "$0" rebuild "${args[@]}"
 }
 
 # ---------------------------------------------------------------------------
@@ -598,11 +919,19 @@ cmd_status() {
     echo ""
     echo "Last rebuild check:"
     if [ -f "$REBUILD_STATUS_FILE" ]; then jq . "$REBUILD_STATUS_FILE"; else echo "  (never)"; fi
+    echo ""
+    echo "Checkpoint:"
+    if [ -f "$CHECKPOINT_FILE" ]; then jq . "$CHECKPOINT_FILE"; else echo "  (none)"; fi
+    if [ -f "$VAULT_DIR/arweave-copy/rebuild-status.json" ]; then
+        echo ""
+        echo "Last rebuild check of the Arweave copy:"
+        jq . "$VAULT_DIR/arweave-copy/rebuild-status.json"
+    fi
 }
 
 case "$COMMAND" in
     sync) cmd_sync ;;
     verify) cmd_verify ;;
-    rebuild) cmd_rebuild ;;
+    rebuild) if [ "$FROM_ARWEAVE" = "true" ]; then cmd_rebuild_arweave; else cmd_rebuild; fi ;;
     status) cmd_status ;;
 esac

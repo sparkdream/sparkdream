@@ -1,0 +1,53 @@
+package keeper
+
+import (
+	"context"
+	"errors"
+
+	"cosmossdk.io/collections"
+
+	"sparkdream/x/forum/types"
+)
+
+// staleCategoryRoot reports whether a RootsByCategory entry names something
+// other than a stored, non-deleted thread root of that category. This is the
+// rule InitGenesis indexes by, read the other way round.
+func (k Keeper) staleCategoryRoot(ctx context.Context, categoryID, postID uint64) (bool, error) {
+	post, err := k.Post.Get(ctx, postID)
+	if errors.Is(err, collections.ErrNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return post.ParentId != 0 ||
+		post.CategoryId != categoryID ||
+		post.Status == types.PostStatus_POST_STATUS_DELETED, nil
+}
+
+// PruneStaleCategoryRoots is the v1 -> v2 migration. Before v2 a reversed
+// thread move re-indexed its root under the original category even when the
+// root had been deleted in the meantime, so the deleted thread stayed in
+// RootsByCategory. It removes every such entry and returns how many.
+func (k Keeper) PruneStaleCategoryRoots(ctx context.Context) (int, error) {
+	var stale []collections.Pair[uint64, uint64]
+	err := k.RootsByCategory.Walk(ctx, nil, func(key collections.Pair[uint64, uint64]) (bool, error) {
+		bad, err := k.staleCategoryRoot(ctx, key.K1(), key.K2())
+		if err != nil {
+			return true, err
+		}
+		if bad {
+			stale = append(stale, key)
+		}
+		return false, nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	for _, key := range stale {
+		if err := k.RootsByCategory.Remove(ctx, key); err != nil {
+			return 0, err
+		}
+	}
+	return len(stale), nil
+}

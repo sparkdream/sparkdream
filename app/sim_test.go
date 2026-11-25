@@ -317,6 +317,13 @@ func TestAppImportExport(t *testing.T) {
 
 		t.Logf("compared %d different key/value pairs between %s and %s\n", len(failedKVAs), appKeyA, appKeyB)
 
+		// Modules without a store decoder give an empty simulation log, so
+		// print the raw pairs: the key prefix names the collection.
+		for i := range failedKVAs {
+			t.Logf("%s differs at key %x (%q)\n  exported: %x\n  imported: %x",
+				keyName, failedKVAs[i].Key, failedKVAs[i].Key, failedKVAs[i].Value, failedKVBs[i].Value)
+		}
+
 		require.Equal(t, 0, len(failedKVAs), simtestutil.GetSimulationLog(keyName, bApp.SimulationManager().StoreDecoders, failedKVAs, failedKVBs))
 	}
 }
