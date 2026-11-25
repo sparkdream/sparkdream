@@ -236,7 +236,8 @@ files already uploaded.
 ## Chain Archiver (the permanent copy, tracked on chain)
 
 The archiver is an x/service operator under the `chain-archiver`
-service type, controlled and paid by the Technical Council. It runs
+service type, controlled and paid by the Technical Operations
+Committee. It runs
 `archiveworker` (`cmd/archiveworker`) beside the mirror, on the
 machine that holds the vault. Uploads are ordinary Arweave
 transactions signed by the operator's own wallet and sent straight to
@@ -288,7 +289,33 @@ sparkdreamd query service checkpoints-by-service-type chain-archiver
 **When it stops.** The type's `checkpoint_max_lag_blocks` (34,560
 blocks, about two days) makes the chain file a report against an
 archiver whose checkpoint falls that far behind, once per window.
-The Technical Council resolves it.
+The Technical Operations Committee, its controller, resolves it: it
+dismisses the report, slashes up to the type's cap, or sends it to a
+jury.
+
+**Why that committee, and what it needs.** A controller answers a
+report through a proposal carrying `MsgResolveReport`, and decides a
+reduced slash or a dissolution after a jury's verdict through one
+carrying `MsgResolveReportByJury`. A group can only execute the
+messages on its list. The genesis bootstrap gives the Technical
+Operations Committee both, and the x/commons v5 migration adds them on
+a network that started without them; on such a network before the
+upgrade, an x/gov proposal adds them
+(`deploy/config/network/testnet/proposals/grant-service-controller-messages.json`,
+which does the same for the Ecosystem Operations Committee and gives
+the two councils the second message). Register an archiver under a
+group that lacks the first message and no report against it can ever
+be answered: each one only times out. The committee, not the Technical
+Council, because a council decision also needs the Commons Council to
+vote its seat, which is heavy for a routine lapse.
+
+After a jury's verdict, x/service asks the operator's own controller:
+a member of the Technical Operations Committee relays the verdict as
+the jury gave it, and only the committee by vote, the Technical
+Council, or governance can reduce the slash or dissolve the operator.
+No Commons body decides anything about the archiver. (A member of the
+Commons Operations Committee may still relay a verdict unchanged, for
+any operator, so that one never waits on a quiet controller.)
 
 **When it is wrong.** Anyone can check the copy (below) and report a
 failure with `MsgReportOperator`, citing the checkpoint and the
@@ -311,9 +338,10 @@ ARW_VAULT=/home/vega/sparkdream/testnet ARW_CHAIN_ID=sparkdream-test-1 \
 ARW_ARWEAVE_WALLET=~/archiver/arweave-wallet.json archiveworker run
 
 # 3. When it has caught up: register the operator, with the wallet in
-#    its metadata, controller = the Technical Council policy address.
+#    its metadata, controller = the Technical Operations Committee's
+#    policy address (sparkdreamd query commons get-group "Technical Operations Committee").
 META=$(printf '{"v":1,"backend":"arweave","wallets":["%s"]}' "$WALLET_ADDRESS" | base64 -w0)
-sparkdreamd tx service register-operator chain-archiver "$TECH_COUNCIL_POLICY" 100000000 "$META" --from archiver
+sparkdreamd tx service register-operator chain-archiver "$TECH_OPS_POLICY" 100000000 "$META" --from archiver
 
 # 4. A session key for the worker, so the operator's key stays off the
 #    machine. It covers one message.
@@ -356,7 +384,7 @@ sparkdreamd tx gov submit-proposal \
 
 ### Funding
 
-The Technical Council pays the operator in SPARK with a recurring
+The Technical Operations Committee pays the operator in SPARK with a recurring
 spend (`MsgScheduleRecurringSpend`). The operator buys AR by whatever
 route is open to it and keeps the wallet funded; the chain holds no AR
 and reads no price. The wallet's balance and everything it paid for

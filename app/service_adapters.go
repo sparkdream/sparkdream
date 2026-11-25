@@ -67,6 +67,11 @@ func (a *ServiceCommonsAdapter) IsCouncilOrCommitteePolicy(ctx context.Context, 
 	return a.keeper.IsCouncilOrCommitteePolicy(ctx, addr, council, committee)
 }
 
+// IsGroupPolicyOrParent delegates to x/commons.
+func (a *ServiceCommonsAdapter) IsGroupPolicyOrParent(ctx context.Context, policyAddr string, addr string) bool {
+	return a.keeper.IsGroupPolicyOrParent(ctx, policyAddr, addr)
+}
+
 // GroupPolicyMembers lists the members of the group behind policyAddr;
 // nil when the address is not a group policy.
 func (a *ServiceCommonsAdapter) GroupPolicyMembers(ctx context.Context, policyAddr string) ([]string, error) {

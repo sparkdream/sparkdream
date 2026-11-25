@@ -35,9 +35,17 @@ import (
 // here only once their controller approves them, which the approve ops do
 // through an executed x/commons proposal (council.go).
 
-// councilBodies are the x/commons bodies that hold the x/storage council
-// messages and so can be the controller of an operator or scanner here.
-var councilBodies = []string{"Commons Operations Committee", "Commons Council"}
+// councilBodies are the x/commons bodies that hold the scanner side of the
+// x/storage council messages and so can be the controller of a scanner
+// here. operatorBodies hold the operator side (approve an operator, void a
+// completion): the same two, and the Technical Operations Committee, which
+// is the storage operators' controller on a network and sets the prices.
+var (
+	councilBodies  = []string{"Commons Operations Committee", "Commons Council"}
+	operatorBodies = []string{storagePriceBody, "Commons Operations Committee", "Commons Council"}
+)
+
+const storagePriceBody = "Technical Operations Committee"
 
 // simEnv carries the arguments every operation needs.
 type simEnv struct {

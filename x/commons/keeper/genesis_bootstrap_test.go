@@ -1,6 +1,7 @@
 package keeper_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -291,4 +292,87 @@ func TestOpsCommitteesCanRunProjectLifecycle(t *testing.T) {
 			require.Contains(t, block, `"/sparkdream.rep.v1.`+msg+`"`, "%s cannot execute rep %s", name, msg)
 		}
 	}
+}
+
+// bootstrapMsgs returns the messages the genesis bootstrap gives a body on
+// its standard policy, read from its config block.
+func bootstrapMsgs(t *testing.T, group string) []string {
+	t.Helper()
+	bootstrap, err := os.ReadFile("genesis_bootstrap.go")
+	require.NoError(t, err)
+	src := string(bootstrap)
+	start := strings.Index(src, `Name:        "`+group+`"`)
+	require.NotEqual(t, -1, start, "%s block not found", group)
+	src = src[start:]
+	start = strings.Index(src, "StandardPermissions: []string{")
+	require.NotEqual(t, -1, start, "%s has no standard permissions", group)
+	end := strings.Index(src[start:], "\n\t\t},")
+	require.NotEqual(t, -1, end, "could not find the end of %s's permissions", group)
+	var out []string
+	for _, m := range regexp.MustCompile(`"(/[a-z]+\.[A-Za-z0-9_.]+)"`).FindAllStringSubmatch(src[start:start+end], -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// The Technical and Ecosystem Operations Committees can be controllers of
+// x/service operators (the Technical one is the chain archivers',
+// deploy/docs/archival-strategy.md). x/service lets any group policy be a
+// controller, but a controller answers a report through a proposal carrying
+// MsgResolveReport, and decides a REDUCE or a dissolve after a jury through
+// one carrying MsgResolveReportByJury, which a body can only execute with
+// these entries: without the first, every report against its operators
+// times out. The migration grants the same messages on a running chain, so
+// the two lists must agree.
+func TestServiceControllersHoldTheirMessages(t *testing.T) {
+	require.Len(t, keeper.ControllerGrants, 4)
+	// The storage price moved with the storage operators' controller: the
+	// Technical committee holds it (in its grant, checked below) and the
+	// Commons committee, whose bootstrap list had it, no longer does.
+	require.NotContains(t, bootstrapMsgs(t, "Commons Operations Committee"), keeper.StoragePriceMsg)
+	require.Contains(t, bootstrapMsgs(t, "Technical Operations Committee"), keeper.StoragePriceMsg)
+	// The scanner side of x/storage is a content decision and stays Commons.
+	for _, m := range []string{"/sparkdream.storage.v1.MsgApproveScanner", "/sparkdream.storage.v1.MsgRemoveScanner", "/sparkdream.storage.v1.MsgUnflagRemoved"} {
+		require.NotContains(t, bootstrapMsgs(t, "Technical Operations Committee"), m)
+		require.Contains(t, bootstrapMsgs(t, "Commons Operations Committee"), m)
+	}
+	for _, grant := range keeper.ControllerGrants {
+		msgs := bootstrapMsgs(t, grant.Group)
+		for _, m := range grant.Msgs {
+			require.Contains(t, msgs, m, "%s bootstrap list", grant.Group)
+		}
+	}
+	// what the Commons bodies already held, and the others now match
+	require.Contains(t, bootstrapMsgs(t, "Commons Operations Committee"), "/sparkdream.service.v1.MsgResolveReport")
+	require.Contains(t, bootstrapMsgs(t, "Commons Operations Committee"), "/sparkdream.service.v1.MsgResolveReportByJury")
+	require.Contains(t, bootstrapMsgs(t, "Commons Council"), "/sparkdream.service.v1.MsgResolveReportByJury")
+}
+
+// The testnet proposal that grants the messages ahead of the upgrade
+// replaces each body's whole list, so each of its messages must carry
+// exactly what the bootstrap gives that body: a message missing from it
+// would be taken away.
+func TestServiceControllerTestnetProposal(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "config", "network", "testnet", "proposals", "grant-service-controller-messages.json"))
+	require.NoError(t, err)
+	var prop struct {
+		Messages []struct {
+			Type            string   `json:"@type"`
+			Authority       string   `json:"authority"`
+			PolicyAddress   string   `json:"policy_address"`
+			AllowedMessages []string `json:"allowed_messages"`
+		} `json:"messages"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &prop))
+	require.Len(t, prop.Messages, len(keeper.ControllerGrants))
+	policies := map[string]bool{}
+	for i, grant := range keeper.ControllerGrants {
+		msg := prop.Messages[i]
+		require.Equal(t, "/sparkdream.commons.v1.MsgUpdatePolicyPermissions", msg.Type)
+		require.Equal(t, prop.Messages[0].Authority, msg.Authority)
+		require.NotEmpty(t, msg.PolicyAddress)
+		policies[msg.PolicyAddress] = true
+		require.ElementsMatch(t, bootstrapMsgs(t, grant.Group), msg.AllowedMessages, grant.Group)
+	}
+	require.Len(t, policies, len(prop.Messages), "each message must name a different body")
 }

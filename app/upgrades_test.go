@@ -228,7 +228,10 @@ func TestUpgradeBringsUpStorage(t *testing.T) {
 	require.Subset(t, sp.AllowedMsgTypes, sessiontypes.StorageWorkerMsgTypes)
 	require.ElementsMatch(t, sessiontypes.DefaultAllowedMsgTypes, sp.MaxAllowedMsgTypes)
 
-	// x/commons: the council messages for both bodies, prices for the committee.
+	// x/commons: the council messages for both bodies. The price message
+	// went to the committee with v3 and left it with v5, when prices moved
+	// to the storage operators' controller; this binary runs both in one
+	// pass (TestUpgradeGrantsServiceControllerMessages covers where it went).
 	for name, policy := range bodies {
 		perms, err := app.CommonsKeeper.PolicyPermissions.Get(ctx, policy)
 		require.NoError(t, err)
@@ -237,7 +240,7 @@ func TestUpgradeBringsUpStorage(t *testing.T) {
 	}
 	ops, err := app.CommonsKeeper.PolicyPermissions.Get(ctx, bodies["Commons Operations Committee"])
 	require.NoError(t, err)
-	require.Contains(t, ops.AllowedMessages, "/sparkdream.storage.v1.MsgUpdateOperationalParams")
+	require.NotContains(t, ops.AllowedMessages, "/sparkdream.storage.v1.MsgUpdateOperationalParams")
 	council, err := app.CommonsKeeper.PolicyPermissions.Get(ctx, bodies["Commons Council"])
 	require.NoError(t, err)
 	require.NotContains(t, council.AllowedMessages, "/sparkdream.storage.v1.MsgUpdateOperationalParams")
@@ -247,8 +250,10 @@ func TestUpgradeBringsUpStorage(t *testing.T) {
 	require.Equal(t, uint64(1), after[storagetypes.ModuleName])
 	require.Equal(t, uint64(2), after[servicetypes.ModuleName])
 	require.Equal(t, uint64(2), after[sessiontypes.ModuleName])
-	// v2 -> v3 and v3 -> v4 (treasury staking) run in the same pass.
-	require.Equal(t, uint64(4), after[commonstypes.ModuleName])
+	// v2 -> v3 and v3 -> v4 (treasury staking) run in the same pass, and so
+	// does every later migration this binary registers: RunMigrations takes
+	// each module to its current version.
+	require.Equal(t, app.ModuleManager.GetVersionMap()[commonstypes.ModuleName], after[commonstypes.ModuleName])
 
 	// The index and flag invariants hold on the upgraded state. (The escrow
 	// invariant reads the bond denom from x/identity, which this empty test
@@ -310,7 +315,8 @@ func TestUpgradeGrantsTreasuryStakingMsgs(t *testing.T) {
 
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
-	require.Equal(t, uint64(4), after[commonstypes.ModuleName])
+	// v4 at least; later migrations of this binary run in the same pass
+	require.Equal(t, app.ModuleManager.GetVersionMap()[commonstypes.ModuleName], after[commonstypes.ModuleName])
 }
 
 // forum-category-index on a chain still at x/forum v1 runs the v1 -> v2
@@ -352,4 +358,37 @@ func TestForumCategoryIndexUpgradePrunes(t *testing.T) {
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), after[forumtypes.ModuleName])
+}
+
+// forum-category-index on a chain at x/commons v4 runs the v4 -> v5
+// migration: the Technical and Ecosystem Operations Committees and their
+// councils gain the x/service controller messages and keep what they held.
+func TestUpgradeGrantsServiceControllerMessages(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
+		WithHeaderInfo(header.Info{Height: 10})
+
+	const held = "/sparkdream.commons.v1.MsgSpendFromCommons"
+	policyOf := func(name string) string { return authtypes.NewModuleAddress(name).String() }
+	for _, grant := range commonskeeper.ControllerGrants {
+		policy := policyOf(grant.Group)
+		require.NoError(t, app.CommonsKeeper.Groups.Set(ctx, grant.Group, commonstypes.Group{PolicyAddress: policy}))
+		require.NoError(t, app.CommonsKeeper.PolicyPermissions.Set(ctx, policy,
+			commonstypes.PolicyPermissions{PolicyAddress: policy, AllowedMessages: []string{held}}))
+	}
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[commonstypes.ModuleName] = 4
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "forum-category-index", Height: 10}))
+
+	for _, grant := range commonskeeper.ControllerGrants {
+		perms, err := app.CommonsKeeper.PolicyPermissions.Get(ctx, policyOf(grant.Group))
+		require.NoError(t, err)
+		require.Equal(t, append([]string{held}, grant.Msgs...), perms.AllowedMessages, grant.Group)
+	}
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(5), after[commonstypes.ModuleName])
 }

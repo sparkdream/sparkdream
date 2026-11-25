@@ -10,6 +10,21 @@ STORAGE_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 source "$STORAGE_DIR/../lib/denoms.sh"
 source "$STORAGE_DIR/../lib/ops_committee.sh"
 
+# The storage operators' controller is the Technical Operations Committee:
+# it approves them, voids a bad completion, is paid the copy fee and sets
+# the backend's prices. The scanners' controller stays the Commons
+# Operations Committee, which approves them and lifts their flags
+# (ops_committee_exec). Both committees seat alice alone in the e2e genesis.
+STORAGE_COMMITTEE="Technical Operations Committee"
+storage_committee_exec() {
+    local saved=$OPS_COMMITTEE_NAME rc
+    OPS_COMMITTEE_NAME=$STORAGE_COMMITTEE
+    ops_committee_exec "$@"
+    rc=$?
+    OPS_COMMITTEE_NAME=$saved
+    return $rc
+}
+
 BACKEND="arweave"
 TXFLAGS="--chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} --gas 600000 -y --output json"
 

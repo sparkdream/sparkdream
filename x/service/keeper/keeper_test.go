@@ -133,6 +133,7 @@ type mockCommonsKeeper struct {
 	IsGroupPolicyMemberFn        func(ctx context.Context, policyAddr string, memberAddr string) (bool, error)
 	GroupPolicyMemberCountFn     func(ctx context.Context, policyAddr string) (uint64, error)
 	IsCouncilAuthorizedFn        func(ctx context.Context, addr string, council string, committee string) bool
+	IsGroupPolicyOrParentFn      func(ctx context.Context, policyAddr string, addr string) bool
 	IsCouncilOrCommitteePolicyFn func(ctx context.Context, addr string, council string, committee string) bool
 	GroupPolicyMembersFn         func(ctx context.Context, policyAddr string) ([]string, error)
 }
@@ -140,6 +141,13 @@ type mockCommonsKeeper struct {
 func (m *mockCommonsKeeper) IsCouncilOrCommitteePolicy(ctx context.Context, addr string, council string, committee string) bool {
 	if m.IsCouncilOrCommitteePolicyFn != nil {
 		return m.IsCouncilOrCommitteePolicyFn(ctx, addr, council, committee)
+	}
+	return false
+}
+
+func (m *mockCommonsKeeper) IsGroupPolicyOrParent(ctx context.Context, policyAddr string, addr string) bool {
+	if m.IsGroupPolicyOrParentFn != nil {
+		return m.IsGroupPolicyOrParentFn(ctx, policyAddr, addr)
 	}
 	return false
 }

@@ -110,7 +110,7 @@ storage_tx storscan1 claim-request "$ID"
 expect_err "an address that is not an approved operator cannot claim" "not approved"
 storage_tx storop1 claim-request "$ID"
 expect_ok "storop1 claims"
-if [ "$(req_status "$ID")" == "REQUEST_STATUS_CLAIMED" ] && [ "$(req_field "$ID" controller)" == "$OPS_POLICY" ] &&
+if [ "$(req_status "$ID")" == "REQUEST_STATUS_CLAIMED" ] && [ "$(req_field "$ID" controller)" == "$STORAGE_POLICY" ] &&
    [ "$(req_field "$ID" required_attestations 0)" == "1" ]; then
     pass "claim fixed the controller and a quorum of 1"
 else
@@ -157,7 +157,7 @@ else
     fail "status after the first settle time: $(req_status "$ID")"
 fi
 
-if ops_committee_exec "$(jq -nc --arg id "$ID" '{"@type":"/sparkdream.storage.v1.MsgVoidCompletion",request_id:$id,reason:"locator serves nothing"}')"; then
+if storage_committee_exec "$(jq -nc --arg id "$ID" '{"@type":"/sparkdream.storage.v1.MsgVoidCompletion",request_id:$id,reason:"locator serves nothing"}')"; then
     pass "the controller voids the completion"
 else
     fail "void: $OPS_COMMITTEE_ERROR"
@@ -176,7 +176,7 @@ expect_err "the voided operator cannot claim again" "barred"
 # PART 6: second operator, settlement, payout
 # ========================================================================
 echo "--- PART 6: settlement ---"
-POLICY_BEFORE=$(balance "$OPS_POLICY")
+POLICY_BEFORE=$(balance "$STORAGE_POLICY")
 storage_tx storop2 claim-request "$ID"
 expect_ok "storop2 claims"
 complete storop2 "$ID"
@@ -188,10 +188,10 @@ if wait_status "$ID" REQUEST_STATUS_SETTLED 60; then
 else
     fail "status after settle_at: $(req_status "$ID")"
 fi
-POLICY_AFTER=$(balance "$OPS_POLICY")
-if [ "$(req_field "$ID" paid_to)" == "$OPS_POLICY" ] && [ "$(req_field "$ID" paid_amount 0)" == "$COPY_FEE" ] &&
+POLICY_AFTER=$(balance "$STORAGE_POLICY")
+if [ "$(req_field "$ID" paid_to)" == "$STORAGE_POLICY" ] && [ "$(req_field "$ID" paid_amount 0)" == "$COPY_FEE" ] &&
    [ "$((POLICY_AFTER - POLICY_BEFORE))" -ge "$COPY_FEE" ]; then
-    pass "the copy fee went to the controller council, not the operator"
+    pass "the copy fee went to the operator's controller (the $STORAGE_COMMITTEE), not the operator"
 else
     fail "payout: paid_to=$(req_field "$ID" paid_to) paid_amount=$(req_field "$ID" paid_amount 0) policy delta=$((POLICY_AFTER - POLICY_BEFORE))"
 fi
@@ -215,7 +215,7 @@ expect_err "a stored file is not requested again" "already has a permanent copy"
 # ========================================================================
 echo "--- PART 7: void of a settled copy ---"
 BOB_BEFORE=$(balance "$BOB_ADDR")
-if ops_committee_exec "$(jq -nc --arg id "$ID" '{"@type":"/sparkdream.storage.v1.MsgVoidCompletion",request_id:$id,reason:"copy never confirmed"}')"; then
+if storage_committee_exec "$(jq -nc --arg id "$ID" '{"@type":"/sparkdream.storage.v1.MsgVoidCompletion",request_id:$id,reason:"copy never confirmed"}')"; then
     pass "the paid council voids its settled copy"
 else
     fail "void of settled copy: $OPS_COMMITTEE_ERROR"

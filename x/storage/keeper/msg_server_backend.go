@@ -53,12 +53,16 @@ func (k msgServer) UpdateBackend(ctx context.Context, msg *types.MsgUpdateBacken
 }
 
 // UpdateOperationalParams sets one backend's prices inside its governance
-// bounds. Commons Operations Committee or governance.
+// bounds. Technical Operations Committee or governance: the committee that
+// is the storage operators' controller, and so is paid the copy fee, owns
+// the price of the service. (The scanners' controller, the Commons
+// Operations Committee, decides what content is flagged, not what a copy
+// costs.)
 func (k msgServer) UpdateOperationalParams(ctx context.Context, msg *types.MsgUpdateOperationalParams) (*types.MsgUpdateOperationalParamsResponse, error) {
 	if err := k.wired(); err != nil {
 		return nil, err
 	}
-	if !k.isGov(msg.Authority) && !k.late.commons.IsCouncilAuthorized(ctx, msg.Authority, "commons", "operations") {
+	if !k.isGov(msg.Authority) && !k.late.commons.IsCouncilAuthorized(ctx, msg.Authority, "technical", "operations") {
 		return nil, types.ErrInvalidSigner.Wrapf("address %s is not authorized to update operational params", msg.Authority)
 	}
 	b, err := k.Backends.Get(ctx, msg.Backend)

@@ -71,7 +71,7 @@ func SimulateMsgApproveOperator(ak types.AuthKeeper, bk types.BankKeeper, k keep
 		if err != nil {
 			return noOpErr(label, err)
 		}
-		return e.advance(label, councilBodies, decodeAs[types.MsgApproveOperator], func(policy string, taken []sdk.Msg) (sdk.Msg, string, error) {
+		return e.advance(label, operatorBodies, decodeAs[types.MsgApproveOperator], func(policy string, taken []sdk.Msg) (sdk.Msg, string, error) {
 			for _, i := range e.r.Perm(len(backends)) {
 				b := backends[i]
 				approved := map[string]bool{}
@@ -148,7 +148,7 @@ func SimulateMsgVoidCompletion(ak types.AuthKeeper, bk types.BankKeeper, k keepe
 		if err != nil {
 			return noOpErr(label, err)
 		}
-		return e.advance(label, councilBodies, decodeAs[types.MsgVoidCompletion], func(policy string, taken []sdk.Msg) (sdk.Msg, string, error) {
+		return e.advance(label, operatorBodies, decodeAs[types.MsgVoidCompletion], func(policy string, taken []sdk.Msg) (sdk.Msg, string, error) {
 			busy := map[uint64]bool{}
 			for _, m := range taken {
 				if t, ok := m.(*types.MsgVoidCompletion); ok {
@@ -209,7 +209,7 @@ func SimulateMsgUnflagRemoved(ak types.AuthKeeper, bk types.BankKeeper, k keeper
 	})
 }
 
-// SimulateMsgUpdateOperationalParams has the Commons Operations Committee
+// SimulateMsgUpdateOperationalParams has the Technical Operations Committee
 // move a backend's prices inside the governance bounds.
 func SimulateMsgUpdateOperationalParams(ak types.AuthKeeper, bk types.BankKeeper, k keeper.Keeper, txGen client.TxConfig) simtypes.Operation {
 	label := &types.MsgUpdateOperationalParams{}
@@ -218,7 +218,7 @@ func SimulateMsgUpdateOperationalParams(ak types.AuthKeeper, bk types.BankKeeper
 		if err != nil {
 			return noOpErr(label, err)
 		}
-		return e.advance(label, []string{"Commons Operations Committee"}, decodeAs[types.MsgUpdateOperationalParams], func(policy string, taken []sdk.Msg) (sdk.Msg, string, error) {
+		return e.advance(label, []string{storagePriceBody}, decodeAs[types.MsgUpdateOperationalParams], func(policy string, taken []sdk.Msg) (sdk.Msg, string, error) {
 			b, ok := pick(e.r, backends)
 			if !ok || len(taken) > 0 {
 				return nil, "no backend, or a price change is already open", nil

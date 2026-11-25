@@ -154,6 +154,30 @@ func (k Keeper) IsCouncilOrCommitteePolicy(ctx context.Context, addr string, cou
 	return false
 }
 
+// IsGroupPolicyOrParent reports whether addr is the gov authority, the group
+// policy policyAddr itself, or the policy of that group's parent: an executed
+// decision of the group or of the body above it, never one member's
+// signature. x/service uses it for what an operator's controller decides
+// (the controller is any registered group, so the check cannot name one).
+// False when policyAddr is not a registered group policy and addr is not
+// governance.
+func (k Keeper) IsGroupPolicyOrParent(ctx context.Context, policyAddr string, addr string) bool {
+	addrBytes, err := k.addressCodec.StringToBytes(addr)
+	if err != nil {
+		return false
+	}
+	if bytes.Equal(k.authority, addrBytes) {
+		return true
+	}
+	_, group, ok := k.GetGroupByPolicy(ctx, policyAddr)
+	if !ok {
+		return false
+	}
+	// policyAddr may be the group's veto policy; the group's decisions are
+	// its standard policy's.
+	return addr == group.PolicyAddress || (group.ParentPolicyAddress != "" && addr == group.ParentPolicyAddress)
+}
+
 // IsCouncilBodyPolicy reports whether addr is the gov authority or the
 // policy address of one of the three councils or one of their standing
 // (operations / governance) committees. Unlike IsGroupPolicyAddress it does

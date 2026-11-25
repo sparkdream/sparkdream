@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"sparkdream/x/commons/keeper"
 	"sparkdream/x/commons/types"
 )
 
@@ -94,4 +95,95 @@ func TestMigrateV2ToV3GrantsBoardSeatMessages(t *testing.T) {
 	perms, err := f.keeper.PolicyPermissions.Get(f.ctx, "commons-veto")
 	require.NoError(t, err)
 	require.Equal(t, []string{"/sparkdream.commons.v1.MsgVetoGroupProposals"}, perms.AllowedMessages)
+}
+
+// The v4 -> v5 migration gives the Technical and Ecosystem Operations
+// Committees the two x/service controller messages and their councils the
+// jury one, and the Technical committee the operator side of x/storage. It
+// keeps what each held, adds nothing twice (a network may have granted them
+// by proposal first), takes the storage price message off the Commons
+// Operations Committee, touches no other body, and does not fail on a chain
+// without them.
+func TestMigrateV4ToV5GrantsControllerMessages(t *testing.T) {
+	f := initFixture(t)
+	const resolve = "/sparkdream.service.v1.MsgResolveReport"
+	const byJury = "/sparkdream.service.v1.MsgResolveReportByJury"
+	const held = "/sparkdream.commons.v1.MsgSpendFromCommons"
+	storageOps := []string{
+		"/sparkdream.storage.v1.MsgApproveOperator",
+		"/sparkdream.storage.v1.MsgRemoveOperator",
+		"/sparkdream.storage.v1.MsgVoidCompletion",
+		"/sparkdream.storage.v1.MsgUpdateOperationalParams",
+	}
+	const scannerSide = "/sparkdream.storage.v1.MsgUnflagRemoved"
+
+	// None of the bodies yet.
+	require.NoError(t, f.keeper.MigrateV4ToV5(f.ctx))
+
+	const techOps, ecoOps, techCouncil, ecoCouncil, techGov, commonsOps = "Technical Operations Committee",
+		"Ecosystem Operations Committee", "Technical Council", "Ecosystem Council",
+		"Technical Governance Committee", "Commons Operations Committee"
+	policy := func(name string) string { return "policy of " + name }
+	set := func(name string, msgs ...string) {
+		require.NoError(t, f.keeper.Groups.Set(f.ctx, name, types.Group{PolicyAddress: policy(name)}))
+		require.NoError(t, f.keeper.PolicyPermissions.Set(f.ctx, policy(name),
+			types.PolicyPermissions{PolicyAddress: policy(name), AllowedMessages: msgs}))
+	}
+	// The Technical committee was granted the first message by proposal already.
+	set(techOps, held, resolve)
+	set(ecoOps, held)
+	set(techCouncil, held)
+	set(ecoCouncil, held)
+	set(techGov, held)
+	set(commonsOps, held, resolve, scannerSide, keeper.StoragePriceMsg, byJury)
+
+	want := map[string][]string{
+		techOps:     append([]string{held, resolve, byJury}, storageOps...),
+		ecoOps:      {held, resolve, byJury},
+		techCouncil: {held, byJury},
+		ecoCouncil:  {held, byJury},
+		techGov:     {held},
+		commonsOps:  {held, resolve, scannerSide, byJury},
+	}
+	for round := 0; round < 2; round++ { // running it again changes nothing
+		require.NoError(t, f.keeper.MigrateV4ToV5(f.ctx))
+		for name, msgs := range want {
+			perms, err := f.keeper.PolicyPermissions.Get(f.ctx, policy(name))
+			require.NoError(t, err)
+			require.Equal(t, msgs, perms.AllowedMessages, name)
+		}
+	}
+}
+
+// IsGroupPolicyOrParent accepts governance, the group's own standard policy
+// and its parent's, and nothing else: not a member, not a sibling, not the
+// parent's parent.
+func TestIsGroupPolicyOrParent(t *testing.T) {
+	f := initFixture(t)
+	addr := func(seed string) string {
+		s, err := f.addressCodec.BytesToString([]byte(seed + "____________________")[:20])
+		require.NoError(t, err)
+		return s
+	}
+	gov, err := f.addressCodec.BytesToString(f.keeper.GetAuthority())
+	require.NoError(t, err)
+	council, committee, sibling, grand, member := addr("council"), addr("committee"), addr("sibling"), addr("grand"), addr("member")
+	for name, g := range map[string]types.Group{
+		"phoenix council":   {PolicyAddress: council, ParentPolicyAddress: grand},
+		"phoenix committee": {PolicyAddress: committee, ParentPolicyAddress: council},
+		"aurora committee":  {PolicyAddress: sibling, ParentPolicyAddress: council},
+	} {
+		require.NoError(t, f.keeper.Groups.Set(f.ctx, name, g))
+		require.NoError(t, f.keeper.PolicyToName.Set(f.ctx, g.PolicyAddress, name))
+	}
+
+	for signer, want := range map[string]bool{
+		gov: true, committee: true, council: true,
+		sibling: false, grand: false, member: false, "not an address": false,
+	} {
+		require.Equal(t, want, f.keeper.IsGroupPolicyOrParent(f.ctx, committee, signer), signer)
+	}
+	// An address that is no group policy has no controller's decision to make.
+	require.False(t, f.keeper.IsGroupPolicyOrParent(f.ctx, member, member))
+	require.True(t, f.keeper.IsGroupPolicyOrParent(f.ctx, member, gov))
 }

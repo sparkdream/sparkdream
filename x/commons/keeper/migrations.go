@@ -126,6 +126,104 @@ func (k Keeper) MigrateV3ToV4(ctx context.Context) error {
 	return nil
 }
 
+// ControllerGrant is the messages one body gets so that it, or the committee
+// under it, can be the controller of off-chain operators.
+type ControllerGrant struct {
+	Group string
+	Msgs  []string
+}
+
+// StoragePriceMsg sets a storage backend's prices (x/storage
+// MsgUpdateOperationalParams).
+const StoragePriceMsg = "/sparkdream.storage.v1.MsgUpdateOperationalParams"
+
+// ControllerGrants gives the Technical and Ecosystem Operations Committees
+// what the Commons Operations Committee already holds to be a controller of
+// x/service operators: MsgResolveReport, to answer a report (dismiss, slash
+// up to the type's cap, send to a jury), and MsgResolveReportByJury, to
+// decide what departs from a jury's verdict (REDUCE, dissolve). Their
+// councils get the second, as the Commons Council holds it: x/service takes
+// that decision from a controller's parent too.
+//
+// The Technical Operations Committee also gets the operator side of
+// x/storage, whose operators it controls: approve and remove an operator,
+// void a completion, and set the backend's prices (the copy fee is paid to
+// it). The scanner side stays with the Commons bodies.
+var ControllerGrants = []ControllerGrant{
+	{"Technical Operations Committee", []string{
+		"/sparkdream.service.v1.MsgResolveReport",
+		"/sparkdream.service.v1.MsgResolveReportByJury",
+		"/sparkdream.storage.v1.MsgApproveOperator",
+		"/sparkdream.storage.v1.MsgRemoveOperator",
+		"/sparkdream.storage.v1.MsgVoidCompletion",
+		StoragePriceMsg,
+	}},
+	{"Ecosystem Operations Committee", []string{"/sparkdream.service.v1.MsgResolveReport", "/sparkdream.service.v1.MsgResolveReportByJury"}},
+	{"Technical Council", []string{"/sparkdream.service.v1.MsgResolveReportByJury"}},
+	{"Ecosystem Council", []string{"/sparkdream.service.v1.MsgResolveReportByJury"}},
+}
+
+// storagePriceFormerHolder held StoragePriceMsg until x/storage took the
+// price from the storage operators' controller instead.
+const storagePriceFormerHolder = "Commons Operations Committee"
+
+// MigrateV4ToV5 applies ControllerGrants. Before it only the Commons bodies
+// held these messages, so a report against an operator under any other
+// controller could only time out, and x/service asked the Commons
+// Operations Committee about every operator's jury verdict; with this
+// version it asks the operator's own controller
+// (x/service/keeper/msg_server_resolve_report_by_jury.go). The genesis
+// bootstrap seeds the same entries on a new chain. A body that does not
+// exist is skipped; an entry already there (granted by an x/gov proposal
+// ahead of the upgrade) is kept and not added twice.
+//
+// It also takes StoragePriceMsg off the Commons Operations Committee's
+// list: x/storage now refuses the message from that committee, and an entry
+// a body cannot use only misleads.
+func (k Keeper) MigrateV4ToV5(ctx context.Context) error {
+	for _, grant := range ControllerGrants {
+		group, err := k.Groups.Get(ctx, grant.Group)
+		if err != nil {
+			if errors.Is(err, collections.ErrNotFound) {
+				continue
+			}
+			return err
+		}
+		if group.PolicyAddress == "" {
+			continue
+		}
+		if err := k.grantMessages(ctx, group.PolicyAddress, grant.Msgs); err != nil {
+			return err
+		}
+	}
+	return k.revokeMessage(ctx, storagePriceFormerHolder, StoragePriceMsg)
+}
+
+// revokeMessage takes msg off the allowlist of the named body, if the body
+// and the entry exist.
+func (k Keeper) revokeMessage(ctx context.Context, groupName, msg string) error {
+	group, err := k.Groups.Get(ctx, groupName)
+	if err != nil {
+		if errors.Is(err, collections.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	perms, err := k.PolicyPermissions.Get(ctx, group.PolicyAddress)
+	if err != nil {
+		if errors.Is(err, collections.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	kept := slices.DeleteFunc(slices.Clone(perms.AllowedMessages), func(m string) bool { return m == msg })
+	if len(kept) == len(perms.AllowedMessages) {
+		return nil
+	}
+	perms.AllowedMessages = kept
+	return k.PolicyPermissions.Set(ctx, group.PolicyAddress, perms)
+}
+
 // stripForbiddenMessages removes every types.ForbiddenMessages entry from
 // every stored allowlist.
 func (k Keeper) stripForbiddenMessages(ctx context.Context) error {

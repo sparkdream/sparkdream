@@ -352,6 +352,11 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			// member proposes and votes by executing these (BoardSeatMsgs).
 			"/sparkdream.commons.v1.MsgSubmitProposal",
 			"/sparkdream.commons.v1.MsgVoteProposal",
+			// Parent of a controller of x/service operators (this council's
+			// Operations Committee): x/service also takes a REDUCE or a
+			// dissolve after a jury's verdict from the controller's parent,
+			// as it does from the Commons Council for its committee.
+			"/sparkdream.service.v1.MsgResolveReportByJury",
 		},
 		// The veto policy also holds the seat messages: it may cast the
 		// council's board seat on a pure veto (veto_seat.go).
@@ -398,6 +403,27 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.rep.v1.MsgApproveProjectBudget",
 			"/sparkdream.rep.v1.MsgCancelProject",
 			"/sparkdream.rep.v1.MsgCompleteProject",
+			// Controller of x/service operators (for the Technical
+			// committee, the chain archivers: deploy/docs/archival-strategy.md).
+			// A controller answers a report with MsgResolveReport (dismiss,
+			// slash up to the type's cap, or send to a jury) and decides
+			// what departs from a jury's verdict with MsgResolveReportByJury
+			// (REDUCE, dissolve): x/service takes both from the operator's
+			// own controller, so each pillar's committee answers for its
+			// operators without another pillar's. A controller without the
+			// first can never answer a report, which then only times out.
+			"/sparkdream.service.v1.MsgResolveReport",
+			"/sparkdream.service.v1.MsgResolveReportByJury",
+			// Controller of the x/storage operators (docs/x-storage-spec.md):
+			// approve and remove them, void a completion that was never
+			// made, and set the backend's prices inside the governance
+			// bounds. The copy fee is paid to this committee. The scanner
+			// side (approve a scanner, lift a flag) is a content decision
+			// and stays with the scanners' controller, a Commons body.
+			"/sparkdream.storage.v1.MsgApproveOperator",
+			"/sparkdream.storage.v1.MsgRemoveOperator",
+			"/sparkdream.storage.v1.MsgVoidCompletion",
+			"/sparkdream.storage.v1.MsgUpdateOperationalParams",
 		},
 		MaxSpendPerEpoch: math.NewInt(10000000000),
 		UpdateCooldown:   int64(CommitteeUpdateCooldown.Seconds()),
@@ -472,6 +498,11 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			// (BoardSeatMsgs).
 			"/sparkdream.commons.v1.MsgSubmitProposal",
 			"/sparkdream.commons.v1.MsgVoteProposal",
+			// Parent of a controller of x/service operators (this council's
+			// Operations Committee): x/service also takes a REDUCE or a
+			// dissolve after a jury's verdict from the controller's parent,
+			// as it does from the Commons Council for its committee.
+			"/sparkdream.service.v1.MsgResolveReportByJury",
 		},
 		// As on the Technical Council: the veto policy may cast the
 		// council's board seat on a pure veto (veto_seat.go).
@@ -516,6 +547,11 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.rep.v1.MsgApproveProjectBudget",
 			"/sparkdream.rep.v1.MsgCancelProject",
 			"/sparkdream.rep.v1.MsgCompleteProject",
+			// Controller of x/service operators of the Ecosystem pillar (none
+			// is registered under it yet): the two messages a controller
+			// needs, as on the Technical Operations Committee above.
+			"/sparkdream.service.v1.MsgResolveReport",
+			"/sparkdream.service.v1.MsgResolveReportByJury",
 		},
 		MaxSpendPerEpoch: math.NewInt(10000000000),
 		UpdateCooldown:   int64(CommitteeUpdateCooldown.Seconds()),
@@ -773,7 +809,6 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.storage.v1.MsgRemoveScanner",
 			"/sparkdream.storage.v1.MsgVoidCompletion",
 			"/sparkdream.storage.v1.MsgUnflagRemoved",
-			"/sparkdream.storage.v1.MsgUpdateOperationalParams",
 		},
 		MaxSpendPerEpoch: math.NewInt(10000000000),
 		UpdateCooldown:   int64(CommitteeUpdateCooldown.Seconds()),

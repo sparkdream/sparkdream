@@ -31,7 +31,7 @@ Terms. "Storage fee" already means the per-byte charge for onchain bytes in blog
 | `x/service` | Operator status, controller and service-type lookup for both roles; system reports |
 | `x/rep` | Membership, trust level, the alias contract for migrated members |
 | `x/identity` | The bond denom every fee is charged in |
-| `x/commons` | Whether an address is a council (payouts, approvals); the Operations Committee check for prices |
+| `x/commons` | Whether an address is a council (payouts, approvals); the Technical Operations Committee check for prices |
 | `x/session` | Operators and scanners sign with a session key |
 | `x/distribution` | Community pool, the fallback destination for a payout or refund that cannot be delivered |
 
@@ -63,7 +63,7 @@ Backend {
 
 `locator_format` is checked by code: an Arweave transaction id is 43 base64url characters. A data item inside a bundle (ANS-104) has the same shape and is accepted; what the operator waits for differs (§10).
 
-`price_per_byte` and `min_fee` are set by the Commons Operations Committee inside the governance bounds (§4.2). The floors matter as much as the ceilings: without them the committee could set both to zero and have the funding council pay for every copy.
+`price_per_byte` and `min_fee` are set by the Technical Operations Committee inside the governance bounds (§4.2). It is the committee meant to be the storage operators' controller (§8.2), so it is paid the copy fee and owns the price of the service; the scanners' controller, a Commons body, decides what is flagged, not what a copy costs. The floors matter as much as the ceilings: without them the committee could set both to zero and have the funding council pay for every copy.
 
 **Content types.** A type not listed is refused. The launch list is `image/png` and `image/jpeg`, both `scanned`, each with a `max_size` of 10 MiB, the most the reference operator worker posts in one Arweave transaction. Listing a type with `scanned = false` is an explicit governance decision to store it unchecked. A client converts any other image to one of the two before it computes the hash (§9).
 
@@ -321,7 +321,7 @@ Governance (`MsgUpdateParams`). The windows are long on a network and short in t
 
 `MsgUpdateBackend { authority, backend }` (governance) creates the backend when the name is new and otherwise replaces its mutable fields; a change to `name`, `service_type`, `kind` or `locator_format` is refused. Its own validation: floors not above ceilings, prices inside them, no type listed twice, `max_size > 0`, the service type exists. A backend is never deleted, only disabled.
 
-`MsgUpdateOperationalParams { authority, backend, price_per_byte, min_fee }` (Commons Operations Committee or governance) writes those two fields inside the governance bounds.
+`MsgUpdateOperationalParams { authority, backend, price_per_byte, min_fee }` (Technical Operations Committee or governance) writes those two fields inside the governance bounds.
 
 ---
 
@@ -396,7 +396,7 @@ The module's EndBlocker runs after `x/service`'s, so a slash applied in a block 
 
 - `x/service`: the `storage-arweave` `ServiceTypeConfig` (also added to the genesis seed), and `"storage"` in the compiled `allowedSystemCallers`.
 - `x/session`: the operator and scanner messages join `allowed_msg_types` and the compiled ceiling; every other message of the module joins `ForbiddenAllowlistMsgs`.
-- `x/commons`: `MsgApproveOperator`, `MsgRemoveOperator`, `MsgApproveScanner`, `MsgRemoveScanner`, `MsgVoidCompletion` and `MsgUnflagRemoved` join the `AllowedMessages` of the Commons Council and the Commons Operations Committee, the bodies that already act as controllers of `x/service` operators, and their standard sets. Other bodies do not receive them: granting them is the decision about which bodies may hire operators and scanners. `MsgUpdateOperationalParams` joins the Commons Operations Committee's list.
+- `x/commons`: `MsgApproveOperator`, `MsgRemoveOperator`, `MsgApproveScanner`, `MsgRemoveScanner`, `MsgVoidCompletion` and `MsgUnflagRemoved` join the `AllowedMessages` of the Commons Council and the Commons Operations Committee, the bodies that already act as controllers of `x/service` operators, and their standard sets. Other bodies do not receive them: granting them is the decision about which bodies may hire operators and scanners. The Technical Operations Committee holds the operator side only (`MsgApproveOperator`, `MsgRemoveOperator`, `MsgVoidCompletion`) and `MsgUpdateOperationalParams`, from the genesis bootstrap and from the x/commons v4 → v5 migration on a running chain, which also takes the price message off the Commons Operations Committee's list (it held it until prices moved with the operators' controller).
 
 No operator or scanner is approved by the handler.
 
@@ -430,7 +430,9 @@ Operator **metadata** is JSON: `{"v":1,"backend":"arweave","wallets":["<arweave 
 
 ### 8.2. x/commons, x/rep
 
-A council is the operator's controller and funds it with a recurring spend; copy fees return to it at settlement. `min_requester_trust_level` is checked through the rep keeper. Operators must be active members. The module registers no `MemberMigrationHooks`.
+A council is the operator's controller and funds it with a recurring spend; copy fees return to it at settlement.
+
+**Two controllers, on purpose.** The module takes every power from the controller of the party it concerns, so the two sides can sit under different bodies, and on a network they do. Storage operators go under the **Technical Operations Committee**: their work is mechanical (copy a file whose hash is fixed), and so is judging it (is the copy at the locator, does it hash to the request). That committee approves and removes them, voids a completion that was never made, is paid the copy fee, sets the prices, and answers `x/service` reports against them. Scanners stay under the **Commons Operations Committee**, which approves them and lifts their flags: those are decisions about content. The split also narrows threat 4 of the review ledger (one council holding a scanner and an operator completes falsely, flags, and keeps the fee): the council that is paid is no longer the one whose scanners flag. Nothing in the handlers names either committee except the price check; an operator registered under another body that holds the messages works the same way. `min_requester_trust_level` is checked through the rep keeper. Operators must be active members. The module registers no `MemberMigrationHooks`.
 
 ### 8.3. Content scanners
 
@@ -504,7 +506,7 @@ A CLI request starts from a local file with `sparkdreamd tx storage request-file
 
 ## 15. Launching with one party
 
-The founder can hold both roles: a member address registered as the `storage-arweave` operator, a `content-scanner` on another address, each approved by its controller council, and `declines_to_close = 1`. The operator and the requester must be different members (§3.5).
+The founder can hold both roles: a member address registered as the `storage-arweave` operator under the Technical Operations Committee, a `content-scanner` on another address under the Commons Operations Committee, each approved by its controller, and `declines_to_close = 1`. The operator and the requester must be different members (§3.5).
 
 What stays real with one party: hash checks by every client, scanning before copying, fee accounting, the dispute, and the per-window caps. What is nominal: the decline quorum, the independence of scanner and operator, the verdict quorum, and slashing, since reports are resolved by councils the founder sits on. Raise `declines_to_close` to 2 when a second independent operator is approved.
 

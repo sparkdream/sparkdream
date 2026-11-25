@@ -24,7 +24,7 @@ import (
 // policyGatedMessages lists every message type some keeper accepts from a
 // council or committee POLICY address (an executed x/commons proposal:
 // IsCouncilOrCommitteePolicy, IsCouncilBodyPolicy, federation's
-// isCouncilPolicy, service's assertCommitteePolicy), keyed by the body the
+// isCouncilPolicy, service's assertControllerDecision), keyed by the body the
 // gate names. The keeper check is only half of the grant: x/commons refuses
 // a proposal whose message is not in the policy's AllowedMessages, so a
 // gated message missing from the body's bootstrap allowlist is unexecutable
@@ -32,13 +32,13 @@ import (
 // cites the gate; add one whenever a keeper starts accepting a policy.
 var policyGatedMessages = map[string][]string{
 	"Commons Council": {
-		"/sparkdream.service.v1.MsgResolveReportByJury",   // service assertCommitteePolicy (REDUCE / dissolve)
+		"/sparkdream.service.v1.MsgResolveReportByJury",   // service assertControllerDecision (REDUCE / dissolve, as a controller's parent)
 		"/sparkdream.federation.v1.MsgResumePeer",         // federation ResumePeer
 		"/sparkdream.federation.v1.MsgRemovePeer",         // federation isCouncilPolicy
 		"/sparkdream.federation.v1.MsgRevokeIdentityLink", // federation isCouncilPolicy
 	},
 	"Commons Operations Committee": {
-		"/sparkdream.service.v1.MsgResolveReportByJury",          // service assertCommitteePolicy (REDUCE / dissolve)
+		"/sparkdream.service.v1.MsgResolveReportByJury",          // service assertControllerDecision (REDUCE / dissolve) + MsgResolveReport as controller
 		"/sparkdream.federation.v1.MsgResumePeer",                // federation ResumePeer
 		"/sparkdream.federation.v1.MsgRemovePeer",                // federation isCouncilPolicy
 		"/sparkdream.federation.v1.MsgSuspendPeer",               // spec §6.2 bundle with MsgRemovePeer
@@ -72,6 +72,26 @@ var policyGatedMessages = map[string][]string{
 		"/sparkdream.artifact.v1.MsgUpdateOperationalParams",     // artifact IsCouncilAuthorized / IsCouncilBodyPolicy
 		"/sparkdream.artifact.v1.MsgCreateClass",                 // artifact IsCouncilBodyPolicy
 	},
+	// A controller of x/service operators answers a report with
+	// MsgResolveReport (signer = Operator.controller) and decides a REDUCE or
+	// a dissolve with MsgResolveReportByJury (service
+	// assertControllerDecision: the controller's policy or its parent's).
+	// The Commons Operations Committee's entries are in its list above.
+	"Technical Operations Committee": {
+		"/sparkdream.service.v1.MsgResolveReport",
+		"/sparkdream.service.v1.MsgResolveReportByJury",
+		// x/storage: the controller of the storage operators.
+		"/sparkdream.storage.v1.MsgApproveOperator",         // storage mayApprove (signer == the operator's controller)
+		"/sparkdream.storage.v1.MsgRemoveOperator",          // storage mayApprove
+		"/sparkdream.storage.v1.MsgVoidCompletion",          // storage: the request's controller
+		"/sparkdream.storage.v1.MsgUpdateOperationalParams", // storage IsCouncilAuthorized(technical, operations)
+	},
+	"Ecosystem Operations Committee": {
+		"/sparkdream.service.v1.MsgResolveReport",
+		"/sparkdream.service.v1.MsgResolveReportByJury",
+	},
+	"Technical Council": {"/sparkdream.service.v1.MsgResolveReportByJury"},
+	"Ecosystem Council": {"/sparkdream.service.v1.MsgResolveReportByJury"},
 	"Commons Governance Committee": {
 		"/sparkdream.rep.v1.MsgForceMigration",  // rep IsCouncilOrCommitteePolicy(commons, hr)
 		"/sparkdream.rep.v1.MsgCancelMigration", // rep IsCouncilOrCommitteePolicy(commons, hr)
@@ -104,6 +124,52 @@ func TestPolicyGatedMessagesAreAllowlisted(t *testing.T) {
 					"so a passed proposal cannot execute it (x/commons/keeper/genesis_bootstrap.go)", m, body)
 		}
 	}
+}
+
+// TestServiceControllerDecisionThroughCommons checks the x/service controller
+// rule against the real x/commons keeper and the bootstrapped bodies, through
+// the adapter x/service is wired with (x/service's own tests mock it): the
+// Technical Operations Committee's policy and its parent, the Technical
+// Council's, decide for that committee's operators, with governance; no
+// Commons or Ecosystem body does, and no member's own signature. The
+// arguments are not symmetric, which a swapped adapter call would show.
+func TestServiceControllerDecisionThroughCommons(t *testing.T) {
+	app, ctx := newAppFromDefaultGenesis(t)
+	commons := NewServiceCommonsAdapter(app.CommonsKeeper)
+	policy := func(name string) string {
+		group, err := app.CommonsKeeper.Groups.Get(ctx, name)
+		require.NoError(t, err, name)
+		require.NotEmpty(t, group.PolicyAddress, name)
+		return group.PolicyAddress
+	}
+	techOps, techCouncil := policy("Technical Operations Committee"), policy("Technical Council")
+	gov := authtypes.NewModuleAddress("gov").String()
+
+	members, err := commons.GroupPolicyMembers(ctx, techOps)
+	require.NoError(t, err)
+	require.NotEmpty(t, members)
+
+	for signer, want := range map[string]bool{
+		techOps:                                  true,
+		techCouncil:                              true,
+		gov:                                      true,
+		policy("Commons Operations Committee"):   false,
+		policy("Commons Council"):                false,
+		policy("Ecosystem Operations Committee"): false,
+		policy("Technical Governance Committee"): false,
+		members[0]:                               false,
+	} {
+		require.Equal(t, want, commons.IsGroupPolicyOrParent(ctx, techOps, signer), signer)
+	}
+	// The council's own decisions are not its committee's to make.
+	require.False(t, commons.IsGroupPolicyOrParent(ctx, techCouncil, techOps))
+	// A member of the controller relays; that is the other half of the rule.
+	isMember, err := commons.IsGroupPolicyMember(ctx, techOps, members[0])
+	require.NoError(t, err)
+	require.True(t, isMember)
+	// What the Commons bodies keep: operators whose controller is gone.
+	require.True(t, commons.IsCouncilOrCommitteePolicy(ctx, policy("Commons Operations Committee"), "commons", "operations"))
+	require.False(t, commons.IsCouncilOrCommitteePolicy(ctx, techOps, "commons", "operations"))
 }
 
 // newAppFromDefaultGenesis runs InitChain with the app's default genesis

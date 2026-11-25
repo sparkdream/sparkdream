@@ -11,14 +11,31 @@ import (
 )
 
 // ResolveReportByJury applies a tier-2 jury verdict to an ESCALATED
-// report. See x-service-spec.md §5.2 + §6.2. Signer MUST be a member
-// of the Commons Council Operations Committee — same pattern as
-// `MsgResolveGovActionAppeal` and forum's appeal-resolve handlers.
-// The resolver acts as a low-trust relayer: the on-chain integrity
-// check is the verdict cross-check against x/rep's JuryReview, and the
-// two choices that depart from the jury's verdict need the committee
-// policy (SVC-101). An UPHOLD nobody relays is applied by the EndBlocker
-// at max_escalated_blocks (sweepEscalatedReports).
+// report. See x-service-spec.md §5.2 + §6.2.
+//
+// Who may send it follows the operator's own controller, so that each
+// pillar's committee answers for its operators without another pillar's:
+//
+//   - Relaying the verdict as the jury gave it (ACCEPT at the proposed
+//     slash, REJECT) takes a member of the operator's controller group,
+//     that group's policy or its parent's, or governance. The resolver is
+//     a low-trust relayer here: the on-chain integrity check is the
+//     verdict cross-check against x/rep's JuryReview. A member of the
+//     Commons Operations Committee may relay too, for any operator, as
+//     before: a relay decides nothing, and it keeps a verdict from waiting
+//     on a controller that has gone quiet.
+//   - The two choices that depart from the jury's verdict (REDUCE,
+//     dissolve) are a decision, not a relay: the controller's policy, its
+//     parent's policy, or governance (SVC-101). No other body has a say,
+//     unless the controller group has been deleted: then the Commons
+//     Operations Committee or Commons Council policy decides.
+//
+// The controller is the one on the operator's record when the message
+// arrives. After a controller transfer (itself a jury's decision), the new
+// controller answers for the operator, open reports included.
+//
+// An UPHOLD nobody relays is applied by the EndBlocker at
+// max_escalated_blocks (sweepEscalatedReports).
 //
 // Verdict semantics (mapping to x/rep verdicts in §6.2):
 //   - ACCEPT: requires JuryReview verdict == VERDICT_UPHOLD_CHALLENGE.
@@ -40,14 +57,17 @@ import (
 // scaffolded code; conceptually it means "the council member relaying
 // the jury verdict" rather than "the x/rep module account."
 func (k msgServer) ResolveReportByJury(ctx context.Context, msg *types.MsgResolveReportByJury) (*types.MsgResolveReportByJuryResponse, error) {
-	// Authority gate: Commons Operations Committee member (§5.2 + §6.2).
-	if err := k.assertCouncilResolver(ctx, msg.JuryAuthority); err != nil {
-		return nil, err
-	}
-
 	report, err := k.Reports.Get(ctx, msg.ReportId)
 	if err != nil {
 		return nil, types.ErrReportNotFound.Wrap(err.Error())
+	}
+	// Authority gate: the operator's controller, or a relaying Commons
+	// Operations Committee member (§5.2 + §6.2). An operator archived
+	// since the escalation has no controller to ask; applyJuryVerdict
+	// refuses the report below.
+	controller := k.reportController(ctx, report)
+	if err := k.assertVerdictRelayer(ctx, msg.JuryAuthority, controller); err != nil {
+		return nil, err
 	}
 	if report.Status != types.ReportStatus_REPORT_STATUS_ESCALATED {
 		return nil, types.ErrInvalidVerdict.Wrap("report is not ESCALATED")
@@ -86,12 +106,12 @@ func (k msgServer) ResolveReportByJury(ctx context.Context, msg *types.MsgResolv
 		return nil, types.ErrInvalidVerdict.Wrap(msg.Verdict.String())
 	}
 
-	// SVC-101: the jury decided UPHOLD or not; a single committee member
-	// only relays that. Departing from it (a REDUCE below the proposed
-	// slash, or dissolving the operator outright) is a committee decision:
-	// the Operations Committee or Commons Council policy, or governance.
+	// SVC-101: the jury decided UPHOLD or not; a single member only relays
+	// that. Departing from it (a REDUCE below the proposed slash, or
+	// dissolving the operator outright) is a decision of the operator's
+	// controller: its policy, its parent's policy, or governance.
 	if msg.Verdict == types.JuryVerdict_JURY_VERDICT_REDUCE || msg.Dissolve {
-		if err := k.assertCommitteePolicy(ctx, msg.JuryAuthority); err != nil {
+		if err := k.assertControllerDecision(ctx, msg.JuryAuthority, controller); err != nil {
 			return nil, err
 		}
 	}
@@ -347,10 +367,12 @@ func (k Keeper) applyJuryVerdict(ctx context.Context, report types.Report, verdi
 	return nil
 }
 
-// assertCouncilResolver gates jury-resolver msgs to members of the
-// Commons Council Operations Committee. Same pattern as
-// `MsgResolveGovActionAppeal` (x/rep) and forum's appeal-resolve
-// handlers. In standalone-mode (commonsKeeper not wired) the gate is
+// assertCouncilResolver gates a jury-resolver msg to members of the
+// Commons Council Operations Committee: a body that is no party to the
+// case. MsgFinalizeControllerTransfer uses it alone (the controller losing
+// or gaining the operator is a party there); for a report verdict it is the
+// fallback relayer behind the operator's own controller
+// (assertVerdictRelayer). In standalone-mode (commonsKeeper not wired) the gate is
 // skipped — production wiring always supplies the keeper.
 func (k Keeper) assertCouncilResolver(ctx context.Context, signer string) error {
 	if _, err := k.addrBytes(signer); err != nil {
@@ -368,17 +390,69 @@ func (k Keeper) assertCouncilResolver(ctx context.Context, signer string) error 
 	return nil
 }
 
-// assertCommitteePolicy gates the resolver choices that depart from the
-// jury's verdict (REDUCE, dissolve) to an executed committee decision: the
-// Commons Operations Committee or Commons Council policy address, or
-// governance. Skipped in standalone mode like assertCouncilResolver.
-func (k Keeper) assertCommitteePolicy(ctx context.Context, signer string) error {
+// reportController returns the controller of the operator a report is
+// against, or "" when the operator record is gone.
+func (k Keeper) reportController(ctx context.Context, report types.Report) string {
+	opBytes, err := k.addrBytes(report.OperatorAddress)
+	if err != nil {
+		return ""
+	}
+	op, exists := k.GetOperator(ctx, opBytes, report.ServiceType)
+	if !exists {
+		return ""
+	}
+	return op.Controller
+}
+
+// assertVerdictRelayer gates the relay of a jury's verdict as given
+// (ACCEPT at the proposed slash, REJECT): a member of the operator's
+// controller group, an executed decision of that group or its parent,
+// governance, or anyone assertCouncilResolver accepts (the Commons
+// Operations Committee and its members). Skipped in standalone mode.
+func (k Keeper) assertVerdictRelayer(ctx context.Context, signer, controller string) error {
+	if _, err := k.addrBytes(signer); err != nil {
+		return types.ErrUnauthorizedCouncilResolver.Wrap("invalid resolver address")
+	}
 	if k.commonsKeeper() == nil {
 		return nil
 	}
+	if controller != "" {
+		if k.commonsKeeper().IsGroupPolicyOrParent(ctx, controller, signer) {
+			return nil
+		}
+		if member, err := k.commonsKeeper().IsGroupPolicyMember(ctx, controller, signer); err == nil && member {
+			return nil
+		}
+	}
+	return k.assertCouncilResolver(ctx, signer)
+}
+
+// assertControllerDecision gates the resolver choices that depart from the
+// jury's verdict (REDUCE, dissolve) to an executed decision of the
+// operator's controller: its policy address, its parent's, or governance.
+// Never one member's signature, and never another pillar's body.
+//
+// A controller whose group has been deleted since can decide nothing, and
+// its parent is no longer on record. The Commons Operations Committee or
+// Commons Council policy decides for such an operator (or governance), as
+// they did for every operator before the rule followed the controller:
+// otherwise only a full governance proposal could reduce a slash or
+// dissolve an operator left without a controller. Skipped in standalone
+// mode like assertCouncilResolver.
+func (k Keeper) assertControllerDecision(ctx context.Context, signer, controller string) error {
+	if k.commonsKeeper() == nil {
+		return nil
+	}
+	if controller != "" && k.commonsKeeper().IsGroupPolicyAddress(ctx, controller) {
+		if k.commonsKeeper().IsGroupPolicyOrParent(ctx, controller, signer) {
+			return nil
+		}
+		return types.ErrUnauthorizedCouncilResolver.Wrapf(
+			"%s: REDUCE and dissolve need the policy of the operator's controller or of its parent, or governance", signer)
+	}
 	if !k.commonsKeeper().IsCouncilOrCommitteePolicy(ctx, signer, "commons", "operations") {
 		return types.ErrUnauthorizedCouncilResolver.Wrapf(
-			"%s: REDUCE and dissolve need the Operations Committee or Commons Council policy", signer)
+			"%s: the operator's controller is no longer a group, so REDUCE and dissolve need the Commons Operations Committee or Commons Council policy, or governance", signer)
 	}
 	return nil
 }

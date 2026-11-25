@@ -80,8 +80,27 @@ var All = []Upgrade{
 	// was deleted while the move appeal was open (setRootCategory), and the
 	// migration removes the entries that left in the per-category root index
 	// (RootsByCategory), where a deleted thread kept counting toward its
-	// category. Not yet applied by any network, so later consensus changes
-	// of the same release fold in here.
+	// category.
+	//
+	// x/commons v5 and the x/service controller rule: the Technical and
+	// Ecosystem Operations Committees get MsgResolveReport and
+	// MsgResolveReportByJury, and their councils the second, so that each
+	// can be the controller of service operators as the Commons Operations
+	// Committee is (the Technical one is the chain archivers'). The release
+	// also makes x/service ask an operator's own controller about a jury's
+	// verdict instead of the Commons Operations Committee
+	// (x/service/keeper/msg_server_resolve_report_by_jury.go; no stored
+	// state). A network that granted the messages by an x/gov proposal
+	// ahead of the upgrade keeps its entries.
+	//
+	// The same migration makes the Technical Operations Committee the body
+	// that can control x/storage operators (approve, remove, void a
+	// completion) and moves the storage price message to it from the
+	// Commons Operations Committee; x/storage takes MsgUpdateOperationalParams
+	// from the Technical committee with this release (no stored state).
+	//
+	// Not yet applied by any network, so later consensus changes of the
+	// same release fold in here.
 	{
 		Name:    "forum-category-index",
 		Handler: RunMigrations,

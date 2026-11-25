@@ -70,11 +70,18 @@ type CommonsKeeper interface {
 	// forum's appeal-resolve handlers, etc.).
 	IsCouncilAuthorized(ctx context.Context, addr string, council string, committee string) bool
 
+	// IsGroupPolicyOrParent reports whether `addr` is governance, the
+	// group policy `policyAddr` itself, or the policy of that group's
+	// parent: an executed decision of an operator's controller or of the
+	// body above it. Gates the MsgResolveReportByJury choices that depart
+	// from the jury verdict (REDUCE, dissolve).
+	IsGroupPolicyOrParent(ctx context.Context, policyAddr string, addr string) bool
+
 	// IsCouncilOrCommitteePolicy reports whether `addr` is governance or
-	// the (council, committee) policy address, i.e. an executed
-	// committee decision rather than one member's signature. Gates the
-	// MsgResolveReportByJury choices that depart from the jury verdict
-	// (REDUCE, dissolve).
+	// the (council, committee) policy address, i.e. an executed decision
+	// rather than one member's signature. x/service uses
+	// ("commons", "operations") for the REDUCE and dissolve choices on an
+	// operator whose controller group no longer exists.
 	IsCouncilOrCommitteePolicy(ctx context.Context, addr string, council string, committee string) bool
 
 	// GroupPolicyMembers returns the member addresses of the group whose

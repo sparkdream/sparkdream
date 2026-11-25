@@ -13,11 +13,15 @@ import (
 
 // SimulateMsgResolveReportByJury applies an x/rep jury verdict to an
 // ESCALATED report. While the jury is undecided its seated live sim jurors
-// vote first (real MsgSubmitJurorVote txs); once it has decided, a Commons
-// Operations Committee member relays the matching verdict: ACCEPT (the
-// proposed slash, rarely dissolving the operator) or REDUCE after an
-// upheld challenge, REJECT after a rejected or inconclusive one. Reports
-// reach ESCALATED through MsgResolveReport or MsgContestSlash.
+// vote first (real MsgSubmitJurorVote txs); once it has decided, a member
+// of the operator's controller group or of the Commons Operations Committee
+// relays the matching verdict: ACCEPT at the proposed slash after an upheld
+// challenge, REJECT after a rejected or inconclusive one. The two choices
+// that depart from the verdict (REDUCE, dissolve) take the controller's
+// policy, an executed proposal, and are not simulated: sending them as a
+// member was refused every time and left half the upheld verdicts
+// unrelayed. Reports reach ESCALATED through MsgResolveReport or
+// MsgContestSlash.
 func SimulateMsgResolveReportByJury(ak types.AuthKeeper, bk types.BankKeeper, k keeper.Keeper, txGen client.TxConfig) simtypes.Operation {
 	label := &types.MsgResolveReportByJury{}
 	return operation(ak, bk, k, txGen, label, func(e *simEnv) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
@@ -39,21 +43,20 @@ func SimulateMsgResolveReportByJury(ak types.AuthKeeper, bk types.BankKeeper, k 
 			}
 			return noOp(label, "jury undecided: "+why)
 		}
-		relayer, ok := pick(e.r, e.verdictRelayers())
+		controller := ""
+		if op, found := e.operator(rep.OperatorAddress, rep.ServiceType); found {
+			controller = op.Controller
+		}
+		relayer, ok := pick(e.r, e.verdictRelayers(controller))
 		if !ok {
-			return noOp(label, "no live Commons Operations Committee member to relay the verdict")
+			return noOp(label, "no live member of the controller or of the Commons Operations Committee to relay the verdict")
 		}
 		msg := &types.MsgResolveReportByJury{JuryAuthority: relayer.Address.String(), ReportId: rep.ReportId}
-		switch {
-		case verdict != reptypes.Verdict_VERDICT_UPHOLD_CHALLENGE:
+		if verdict != reptypes.Verdict_VERDICT_UPHOLD_CHALLENGE {
 			msg.Verdict = types.JuryVerdict_JURY_VERDICT_REJECT
-		case rep.ProposedSlashBps > 1 && e.r.Intn(2) == 0:
-			msg.Verdict = types.JuryVerdict_JURY_VERDICT_REDUCE
-			msg.SlashBps = 1 + e.r.Uint32()%(rep.ProposedSlashBps-1)
-		default:
+		} else {
 			msg.Verdict = types.JuryVerdict_JURY_VERDICT_ACCEPT
 			msg.SlashBps = rep.ProposedSlashBps
-			msg.Dissolve = e.r.Intn(10) == 0
 		}
 		return e.submit(relayer, msg, math.ZeroInt())
 	})

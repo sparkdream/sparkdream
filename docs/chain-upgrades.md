@@ -8,8 +8,19 @@ The second, `forum-category-index`, is listed for the next release and no
 network has applied it yet. It carries x/forum v2: a reversed thread move no
 longer puts a root that was deleted while the move appeal was open back into
 the per-category root index, and the migration removes the entries that
-left behind (a deleted thread that kept counting toward its category). No
-store is added. The release needs this upgrade because the fix changes what
+left behind (a deleted thread that kept counting toward its category). It
+also carries x/commons v5, which gives the Technical and Ecosystem
+Operations Committees x/service's `MsgResolveReport` and
+`MsgResolveReportByJury`, and their councils the second, so that each can be
+the controller of service operators (the Technical one is the chain
+archivers'); a network that granted them by an x/gov proposal first keeps
+its entries. With it, x/service asks an operator's own controller about a
+jury's verdict instead of the Commons Operations Committee, a change with no
+stored state. The same migration gives the Technical Operations Committee
+the operator side of x/storage (approve, remove, void a completion) and the
+storage price message, which it takes off the Commons Operations Committee's
+list: x/storage accepts a price change from the Technical committee with
+this release. No store is added. The release needs this upgrade because the fix changes what
 the chain writes: a node on the new binary would otherwise diverge from one
 on the old binary the first time such a move is reversed.
 

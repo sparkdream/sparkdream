@@ -1,0 +1,94 @@
+{
+  "messages": [
+    {
+      "@type": "/sparkdream.commons.v1.MsgUpdatePolicyPermissions",
+      "authority": "sprkdrm10d07y265gmmuvt4z0w9aw880jnsr700j865qcw",
+      "policy_address": "sprkdrm1k7ay9qllgs08wqa0qf0u7udsrklxxks9d9ts488wxw0v4npq50gsg3tuw7",
+      "allowed_messages": [
+        "/sparkdream.commons.v1.MsgSpendFromCommons",
+        "/sparkdream.commons.v1.MsgScheduleRecurringSpend",
+        "/sparkdream.commons.v1.MsgCancelRecurringSpend",
+        "/sparkdream.commons.v1.MsgVoteProposal",
+        "/sparkdream.commons.v1.MsgUpdateGroupMembers",
+        "/sparkdream.rep.v1.MsgApproveProjectBudget",
+        "/sparkdream.rep.v1.MsgCancelProject",
+        "/sparkdream.rep.v1.MsgCompleteProject",
+        "/sparkdream.commons.v1.MsgDelegateTreasury",
+        "/sparkdream.commons.v1.MsgUndelegateTreasury",
+        "/sparkdream.commons.v1.MsgRedelegateTreasury",
+        "/sparkdream.service.v1.MsgResolveReport",
+        "/sparkdream.service.v1.MsgResolveReportByJury",
+        "/sparkdream.storage.v1.MsgApproveOperator",
+        "/sparkdream.storage.v1.MsgRemoveOperator",
+        "/sparkdream.storage.v1.MsgVoidCompletion",
+        "/sparkdream.storage.v1.MsgUpdateOperationalParams"
+      ]
+    },
+    {
+      "@type": "/sparkdream.commons.v1.MsgUpdatePolicyPermissions",
+      "authority": "sprkdrm10d07y265gmmuvt4z0w9aw880jnsr700j865qcw",
+      "policy_address": "sprkdrm1d07py6xq4gumr5hyuhckx6pgc8effhecy3cs2jshk5v0edvaw7jq0mdne0",
+      "allowed_messages": [
+        "/sparkdream.commons.v1.MsgSpendFromCommons",
+        "/sparkdream.commons.v1.MsgScheduleRecurringSpend",
+        "/sparkdream.commons.v1.MsgCancelRecurringSpend",
+        "/sparkdream.commons.v1.MsgUpdateGroupConfig",
+        "/sparkdream.commons.v1.MsgUpdateGroupMembers",
+        "/sparkdream.rep.v1.MsgApproveProjectBudget",
+        "/sparkdream.rep.v1.MsgCancelProject",
+        "/sparkdream.rep.v1.MsgCompleteProject",
+        "/sparkdream.commons.v1.MsgDelegateTreasury",
+        "/sparkdream.commons.v1.MsgUndelegateTreasury",
+        "/sparkdream.commons.v1.MsgRedelegateTreasury",
+        "/sparkdream.service.v1.MsgResolveReport",
+        "/sparkdream.service.v1.MsgResolveReportByJury"
+      ]
+    },
+    {
+      "@type": "/sparkdream.commons.v1.MsgUpdatePolicyPermissions",
+      "authority": "sprkdrm10d07y265gmmuvt4z0w9aw880jnsr700j865qcw",
+      "policy_address": "sprkdrm12f29txdljms4vez45fclye8w5yaypls586txmf74xv696zgv4hmsmsxurq",
+      "allowed_messages": [
+        "/sparkdream.commons.v1.MsgDeleteGroup",
+        "/sparkdream.commons.v1.MsgRenewGroup",
+        "/sparkdream.commons.v1.MsgSpendFromCommons",
+        "/sparkdream.commons.v1.MsgScheduleRecurringSpend",
+        "/sparkdream.commons.v1.MsgCancelRecurringSpend",
+        "/sparkdream.commons.v1.MsgUpdateGroupConfig",
+        "/sparkdream.commons.v1.MsgUpdateGroupMembers",
+        "/sparkdream.commons.v1.MsgUpdatePolicyPermissions",
+        "/sparkdream.commons.v1.MsgForceUpgrade",
+        "/sparkdream.commons.v1.MsgSubmitProposal",
+        "/sparkdream.commons.v1.MsgVoteProposal",
+        "/sparkdream.commons.v1.MsgDelegateTreasury",
+        "/sparkdream.commons.v1.MsgUndelegateTreasury",
+        "/sparkdream.commons.v1.MsgRedelegateTreasury",
+        "/sparkdream.service.v1.MsgResolveReportByJury"
+      ]
+    },
+    {
+      "@type": "/sparkdream.commons.v1.MsgUpdatePolicyPermissions",
+      "authority": "sprkdrm10d07y265gmmuvt4z0w9aw880jnsr700j865qcw",
+      "policy_address": "sprkdrm1zsjnqd4kdf788r9kx0qjtyn47uycd7s4fkxp5sknar7sul40z4asdeu5nk",
+      "allowed_messages": [
+        "/sparkdream.commons.v1.MsgDeleteGroup",
+        "/sparkdream.commons.v1.MsgRenewGroup",
+        "/sparkdream.commons.v1.MsgSpendFromCommons",
+        "/sparkdream.commons.v1.MsgScheduleRecurringSpend",
+        "/sparkdream.commons.v1.MsgCancelRecurringSpend",
+        "/sparkdream.commons.v1.MsgUpdateGroupConfig",
+        "/sparkdream.commons.v1.MsgUpdateGroupMembers",
+        "/sparkdream.commons.v1.MsgUpdatePolicyPermissions",
+        "/sparkdream.commons.v1.MsgSubmitProposal",
+        "/sparkdream.commons.v1.MsgVoteProposal",
+        "/sparkdream.commons.v1.MsgDelegateTreasury",
+        "/sparkdream.commons.v1.MsgUndelegateTreasury",
+        "/sparkdream.commons.v1.MsgRedelegateTreasury",
+        "/sparkdream.service.v1.MsgResolveReportByJury"
+      ]
+    }
+  ],
+  "deposit": "50000000uspark.sparkdreamtest",
+  "title": "Let the Technical and Ecosystem committees be controllers of off-chain operators",
+  "summary": "Gives the Technical Operations Committee and the Ecosystem Operations Committee the two x/service messages a controller of service operators needs: MsgResolveReport, to answer a report against one of its operators (dismiss it, slash up to the service type's cap, or send it to a jury), and MsgResolveReportByJury, to decide what departs from a jury's verdict (a reduced slash, or dissolving the operator). Gives the Technical Council and the Ecosystem Council the second message, as the parent of their committee, the way the Commons Council holds it for the Commons Operations Committee.\n\nGives the Technical Operations Committee the operator side of x/storage as well: MsgApproveOperator, MsgRemoveOperator, MsgVoidCompletion and MsgUpdateOperationalParams (the backend's prices, inside the governance bounds). It is to be the controller of the storage operators, whose work is mechanical: copying a file whose hash is fixed. The scanner side of x/storage (approving scanners, lifting flags) is a content decision and stays with the Commons bodies.\n\nToday only the Commons bodies hold these messages, so a report against an operator under any other controller could only time out. The Technical Operations Committee is also to be the controller of the chain archiver, the operator that keeps the permanent copy of the block history on Arweave.\n\nEach of the four messages in this proposal replaces one body's list with the messages it holds now plus the new ones; nothing is removed. Only a governance proposal can add a message to a group's list. MsgResolveReportByJury and the storage price message take effect for these bodies with the next chain upgrade, which makes x/service ask an operator's own controller instead of the Commons Operations Committee and x/storage take prices from the Technical Operations Committee; until then they are inert for them. No chain upgrade is part of this proposal."
+}

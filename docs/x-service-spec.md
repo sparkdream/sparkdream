@@ -623,7 +623,7 @@ All signer Msgs MUST carry `option (amino.name) = "sparkdream/x/service/Msg<Name
 
   On `ESCALATE_TO_JURY`: the proposed `slash_bps` is stored on the report as `proposed_slash_bps`, the report transitions to `ESCALATED`, and an x/rep jury case is opened with the proposed slash as the upper bound (§6.2). On `T1_SLASH`: slash amount moved to `Tier1Escrow` (§3.4.7), pending the contest window.
 - `MsgContestSlash { operator, report_id }` — signer = operator. Valid only on a `RESOLVED_T1` report whose resolution is within `report_contest_window_blocks` (`ErrContestWindowExpired` otherwise). On success: the corresponding `Tier1Escrow` entry is released back to `bond`, `tier1_slashed_in_window` is decremented, status is reverted to its pre-slash value, and the report transitions to `ESCALATED` (jury case opened with `proposed_slash_bps` set to the original slash_bps). The operator pays no deposit to contest (already bonded).
-- `MsgResolveReportByJury { resolver, report_id, verdict, slash_bps, dissolve }` — signer = a member of the **Commons Council Operations Committee** (matches the existing project-wide jury-resolver pattern; see [`MsgResolveGovActionAppeal`](x/rep/keeper/msg_server_resolve_gov_action_appeal.go) for the canonical example). x/service additionally cross-checks the resolver's verdict against the underlying x/rep `JuryReview` row to ensure they're proposing a verdict consistent with the jury's actual tally (see §6.2). `verdict` ∈ `{ACCEPT, REDUCE, REJECT}`. Verdict-to-slash_bps relationship:
+- `MsgResolveReportByJury { resolver, report_id, verdict, slash_bps, dissolve }` — signer follows the **operator's own controller**, so each pillar's committee answers for its operators without another pillar's. To relay the verdict as the jury gave it (`ACCEPT` at the proposed slash, `REJECT`): a member of the controller group, the controller's policy or its parent's, governance, or (for any operator) a member of the Commons Operations Committee, who decides nothing by relaying and keeps a verdict from waiting on a controller that has gone quiet. To depart from the verdict (`REDUCE`, `dissolve`): the controller's policy, its parent's policy, or governance, and no other body (`commonsKeeper.IsGroupPolicyOrParent`). Two edges: the controller is the one on the operator's record when the message arrives, so after a controller transfer (§5.4, itself a jury's decision) the new controller answers for the operator, open reports included; and when the controller's group has been deleted, the Commons Operations Committee or Commons Council policy decides in its place, so that an operator left without a controller does not need a full governance proposal to be dissolved. x/service additionally cross-checks the resolver's verdict against the underlying x/rep `JuryReview` row to ensure they're proposing a verdict consistent with the jury's actual tally (see §6.2). `verdict` ∈ `{ACCEPT, REDUCE, REJECT}`. Verdict-to-slash_bps relationship:
 
   | Verdict  | `slash_bps` constraint                                                     | Effect                                                          |
   |----------|----------------------------------------------------------------------------|-----------------------------------------------------------------|
@@ -681,10 +681,11 @@ The case-opening surface is intentionally narrow (operator + ESTABLISHED members
 | Controller            | `Operator.controller` field (typically a council group address) | `MsgResolveReport`                            |
 | Reporter              | Any address meeting `min_reporter_trust_level`                  | `MsgReportOperator`                           |
 | x/gov module          | `authtypes.NewModuleAddress("gov")`                             | `MsgUpdateServiceTypeConfig`                  |
-| Commons Ops Committee | Member of `commons/operations` committee                         | `MsgResolveReportByJury` (ACCEPT at the proposed slash, REJECT), `MsgFinalizeControllerTransfer` |
-| Commons Ops Committee / Commons Council policy | Policy address (an executed proposal; both bootstrap allowlists carry the message) | `MsgResolveReportByJury` with `REDUCE` or `dissolve = true` |
+| Controller member     | Member of the group behind `Operator.controller`                 | `MsgResolveReportByJury` (ACCEPT at the proposed slash, REJECT) |
+| Commons Ops Committee | Member of `commons/operations` committee                         | the same relay, for any operator; `MsgFinalizeControllerTransfer` (the controller is a party to a transfer, so a body outside it relays that verdict) |
+| Controller policy / its parent's policy | Policy address (an executed proposal; the bootstrap allowlists of the three Operations Committees and the three councils carry the message) | `MsgResolveReportByJury` with `REDUCE` or `dissolve = true` |
 
-The "jury resolver" is a **Commons Council Operations Committee member**, not the x/rep module account. (x/rep's own `MsgResolveGovActionAppeal` and `MsgResolveMemberReport` now take the committee *policy* address, an executed proposal, because they slash bonds and zero members without a jury cross-check.) The committee member observes the jury's verdict off-chain (or via x/rep's `Query/JuryReview` RPC) and submits a matching verdict on the originating module. The on-chain integrity guarantee is the cross-check against `repKeeper.GetJuryReview(...)` — a resolver cannot forge a verdict the jurors didn't actually reach. The committee acts as a low-trust relayer, not the verdict source.
+The "jury resolver" is a **member of the operator's controller group** (or of the Commons Operations Committee), not the x/rep module account. (x/rep's own `MsgResolveGovActionAppeal` and `MsgResolveMemberReport` now take the committee *policy* address, an executed proposal, because they slash bonds and zero members without a jury cross-check.) The committee member observes the jury's verdict off-chain (or via x/rep's `Query/JuryReview` RPC) and submits a matching verdict on the originating module. The on-chain integrity guarantee is the cross-check against `repKeeper.GetJuryReview(...)` — a resolver cannot forge a verdict the jurors didn't actually reach. The committee acts as a low-trust relayer, not the verdict source.
 
 ---
 
@@ -807,19 +808,24 @@ for the canonical example).
 
 x/service's resolver-side handlers enforce two integrity gates:
 
-1. **Authority gate.** `commonsKeeper.IsCouncilAuthorized(resolver,
-   "commons", "operations")` must return true; otherwise
-   `ErrUnauthorizedCouncilResolver`.
+1. **Authority gate.** For `MsgResolveReportByJury` the resolver must
+   be a member of the operator's controller group, an executed decision
+   of that group or its parent (`commonsKeeper.IsGroupPolicyOrParent`),
+   or pass `commonsKeeper.IsCouncilAuthorized(resolver, "commons",
+   "operations")`. `MsgFinalizeControllerTransfer` takes the last only.
+   Otherwise `ErrUnauthorizedCouncilResolver`.
 2. **Verdict cross-check.** `repKeeper.GetJuryReview(jury_case_id)`
    must return a `JuryReview` whose `Verdict` is consistent with the
    resolver's submitted verdict per the table above; otherwise
    `ErrJuryVerdictMismatch`.
 
-Together these two gates mean a single rogue Operations Committee
-member cannot forge a verdict the jurors didn't actually reach. The
-committee acts as a low-trust relayer, not the verdict source: a member
-relays ACCEPT (at the proposed slash) or REJECT; REDUCE and
-`dissolve = true` need the committee policy (SVC-101).
+Together these two gates mean a single rogue member cannot forge a
+verdict the jurors didn't actually reach. The relayer is low-trust, not
+the verdict source: a member relays ACCEPT (at the proposed slash) or
+REJECT; REDUCE and `dissolve = true` need the policy of the operator's
+controller or of its parent, or governance (SVC-101). Until x/commons
+v5 and this rule, the Commons Operations Committee was named for every
+operator, whatever its controller.
 
 **Timeout handling.** A jury that does not reach quorum tallies
 INCONCLUSIVE at its voting deadline (half of `max_escalated_blocks`),

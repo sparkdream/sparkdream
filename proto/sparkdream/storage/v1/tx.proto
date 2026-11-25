@@ -67,7 +67,7 @@ service Msg {
   // UpdateBackend creates a backend when the name is new, and otherwise replaces its mutable fields. Governance only.
   rpc UpdateBackend(MsgUpdateBackend) returns (MsgUpdateBackendResponse);
 
-  // UpdateOperationalParams sets one backend's prices inside its governance bounds. Commons Operations Committee or governance.
+  // UpdateOperationalParams sets one backend's prices inside its governance bounds. Technical Operations Committee or governance.
   rpc UpdateOperationalParams(MsgUpdateOperationalParams) returns (MsgUpdateOperationalParamsResponse);
 }
 
@@ -331,7 +331,7 @@ message MsgUpdateBackend {
 // MsgUpdateBackendResponse defines the MsgUpdateBackendResponse message.
 message MsgUpdateBackendResponse {}
 
-// MsgUpdateOperationalParams sets one backend's prices inside its governance bounds. Commons Operations Committee or governance.
+// MsgUpdateOperationalParams sets one backend's prices inside its governance bounds. Technical Operations Committee or governance.
 message MsgUpdateOperationalParams {
   option (cosmos.msg.v1.signer) = "authority";
   option (amino.name) = "sparkdream/x/storage/MsgUpdateOperationalParams";

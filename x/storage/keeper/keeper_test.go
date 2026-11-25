@@ -199,7 +199,7 @@ type mockCommons struct {
 
 func (m *mockCommons) IsGroupPolicyAddress(_ context.Context, a string) bool { return m.groups[a] }
 func (m *mockCommons) IsCouncilAuthorized(_ context.Context, a, council, committee string) bool {
-	return council == "commons" && committee == "operations" && m.ops[a]
+	return council == "technical" && committee == "operations" && m.ops[a]
 }
 
 type mockDistr struct {

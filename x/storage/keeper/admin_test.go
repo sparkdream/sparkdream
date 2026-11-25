@@ -169,8 +169,9 @@ func TestUpdateParamsAgainstState(t *testing.T) {
 	require.NoError(t, try(func(p *types.Params) { p.MaxBarredPerRequest = 4 }))
 }
 
-// Prices are set by the Operations Committee inside the governance bounds,
-// for one backend, and nothing else.
+// Prices are set by the Technical Operations Committee (the storage
+// operators' controller) inside the governance bounds, for one backend, and
+// nothing else.
 func TestUpdateOperationalParams(t *testing.T) {
 	f := initFixture(t)
 	ops := addr("ops-committee")

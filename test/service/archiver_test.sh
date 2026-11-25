@@ -10,6 +10,11 @@ echo "--- TESTING: CHAIN ARCHIVER (chain-archiver type, cmd/archiveworker agains
 # of every range with the chain's.
 # The liveness report needs checkpoint_max_lag_blocks (~2 days) to elapse; it
 # is covered by x/service/keeper/checkpoints_test.go.
+#
+# The archiver's controller is the Technical Operations Committee. The last
+# part files a report against the archiver and has that committee answer it
+# by proposal, which it can only do with MsgResolveReport on its list: before
+# the committee held the message, such a report could only time out.
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_ROOT="$( cd "$SCRIPT_DIR/../.." && pwd )"
@@ -21,8 +26,10 @@ if [ ! -f "$SCRIPT_DIR/.test_env" ]; then
     exit 1
 fi
 source "$SCRIPT_DIR/.test_env"
+source "$SCRIPT_DIR/../lib/ops_committee.sh"
 
 SERVICE_TYPE="chain-archiver"
+CONTROLLER_NAME="Technical Operations Committee"
 TXFLAGS="--chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y --output json"
 
 wait_for_tx() {
@@ -144,8 +151,23 @@ $BINARY keys add "$OP_NAME" --keyring-backend test --output json > /dev/null 2>&
 OP_ADDR=$($BINARY keys show "$OP_NAME" -a --keyring-backend test)
 submit_and_wait "$($BINARY tx bank send alice "$OP_ADDR" $(( MIN_BOND + 10000000 ))${BOND_DENOM} $TXFLAGS 2>&1)"
 
+# The controller: the committee that answers for the chain's own
+# infrastructure operators.
+CONTROLLER=$($BINARY query commons get-group "$CONTROLLER_NAME" --output json 2>/dev/null | jq -r '.group.policy_address // empty')
+if [ -z "$CONTROLLER" ]; then
+    fail "no $CONTROLLER_NAME on this chain"
+    finish
+fi
+CONTROLLER_MSGS=$($BINARY query commons get-policy-permissions "$CONTROLLER" --output json 2>/dev/null | jq -r '.policy_permissions.allowed_messages[]?')
+if echo "$CONTROLLER_MSGS" | grep -qx "/sparkdream.service.v1.MsgResolveReport" &&
+   echo "$CONTROLLER_MSGS" | grep -qx "/sparkdream.service.v1.MsgResolveReportByJury"; then
+    pass "the $CONTROLLER_NAME holds the two messages a controller needs"
+else
+    fail "the $CONTROLLER_NAME lacks MsgResolveReport or MsgResolveReportByJury (a snapshot taken before they were granted needs /save-setup)"
+fi
+
 META=$(printf '{"v":1,"backend":"arweave","wallets":["%s"]}' "$WALLET_ADDR" | base64 -w0)
-submit_and_wait "$($BINARY tx service register-operator "$SERVICE_TYPE" "$COMMONS_POLICY" "$MIN_BOND" "$META" --from "$OP_NAME" $TXFLAGS 2>&1)"
+submit_and_wait "$($BINARY tx service register-operator "$SERVICE_TYPE" "$CONTROLLER" "$MIN_BOND" "$META" --from "$OP_NAME" $TXFLAGS 2>&1)"
 if [ "$(tx_code "$TX_RESULT")" == "0" ]; then
     pass "archiver registered under $SERVICE_TYPE with its Arweave wallet in the metadata"
 else
@@ -209,6 +231,73 @@ if echo "$LIST" | jq -e --arg op "$OP_ADDR" '.checkpoints[] | select(.operator =
     pass "checkpoints-by-service-type lists the archiver"
 else
     fail "checkpoints-by-service-type: $(echo "$LIST" | head -c 300)"
+fi
+
+# ========================================================================
+# PART 5: the controller answers a report against the archiver
+# ========================================================================
+echo "--- PART 5: the $CONTROLLER_NAME answers a report ---"
+REGISTERED=$($BINARY query service operator "$OP_ADDR" "$SERVICE_TYPE" --output json 2>/dev/null | jq -r '.operator.controller // empty')
+if [ "$REGISTERED" == "$CONTROLLER" ]; then
+    pass "the archiver's controller is the $CONTROLLER_NAME"
+else
+    fail "the archiver's controller is $REGISTERED, want $CONTROLLER"
+fi
+
+# reporter1 is a member outside the controller group (a member of it may
+# not report its operators). The report costs a refundable deposit.
+DEPOSIT=$($BINARY query service params --output json 2>/dev/null | jq -r '.params.report_deposit_amount // "0"')
+submit_and_wait "$($BINARY tx bank send alice "$REPORTER1_ADDR" $(( DEPOSIT + 1000000 ))${BOND_DENOM} $TXFLAGS 2>&1)"
+submit_and_wait "$($BINARY tx service report-operator "$OP_ADDR" "$SERVICE_TYPE" "e2e: a range does not verify" --from reporter1 $TXFLAGS 2>&1)"
+REPORT_ID=$(echo "$TX_RESULT" | jq -r '.events[]? | select(.type=="service.report_filed").attributes[]? | select(.key=="report_id").value' 2>/dev/null | tr -d '"' | head -1)
+if [ "$(tx_code "$TX_RESULT")" == "0" ] && [ -n "$REPORT_ID" ]; then
+    pass "report $REPORT_ID filed against the archiver"
+else
+    fail "report-operator: $(raw_log "$TX_RESULT")"
+    finish
+fi
+
+# The committee dismisses it by proposal (alice is its one e2e member). The
+# proposal is refused at submission unless MsgResolveReport is on the
+# committee's list, and the handler takes it only from the operator's
+# controller.
+SAVED_COMMITTEE=$OPS_COMMITTEE_NAME
+OPS_COMMITTEE_NAME=$CONTROLLER_NAME
+if ops_committee_exec "$(jq -nc --arg id "$REPORT_ID" \
+    '{"@type":"/sparkdream.service.v1.MsgResolveReport",report_id:$id,verdict:"RESOLVE_VERDICT_T1_DISMISS",slash_bps:0}')" controller; then
+    STATUS=$($BINARY query service report "$REPORT_ID" --output json 2>/dev/null | jq -r '.report.status // empty')
+    BOND=$($BINARY query service operator "$OP_ADDR" "$SERVICE_TYPE" --output json 2>/dev/null | jq -r '.operator.bond_amount // "0"')
+    if [ "$STATUS" == "REPORT_STATUS_RESOLVED_T1" ] && [ "$BOND" == "$MIN_BOND" ]; then
+        pass "the committee dismissed the report by proposal: status $STATUS, bond untouched"
+    else
+        fail "after the committee's proposal: status=$STATUS bond=$BOND (want RESOLVED_T1, $MIN_BOND)"
+    fi
+else
+    fail "the $CONTROLLER_NAME could not resolve the report: $OPS_COMMITTEE_ERROR"
+fi
+OPS_COMMITTEE_NAME=$SAVED_COMMITTEE
+
+# Another group cannot answer for it: the Commons Operations Committee holds
+# the message too, but it is not this operator's controller.
+submit_and_wait "$($BINARY tx service report-operator "$OP_ADDR" "$SERVICE_TYPE" "e2e: second report" --from reporter1 $TXFLAGS 2>&1)"
+REPORT2=$(echo "$TX_RESULT" | jq -r '.events[]? | select(.type=="service.report_filed").attributes[]? | select(.key=="report_id").value' 2>/dev/null | tr -d '"' | head -1)
+if [ -n "$REPORT2" ]; then
+    if ops_committee_exec "$(jq -nc --arg id "$REPORT2" \
+        '{"@type":"/sparkdream.service.v1.MsgResolveReport",report_id:$id,verdict:"RESOLVE_VERDICT_T1_DISMISS",slash_bps:0}')" controller; then
+        fail "the Commons Operations Committee resolved a report against an operator it does not control"
+    else
+        # The refusal must be the service handler's, at execution: a proposal
+        # that never got that far (fee, vote, a changed list) proves nothing.
+        STATUS2=$($BINARY query service report "$REPORT2" --output json 2>/dev/null | jq -r '.report.status // empty')
+        if [ "$STATUS2" == "REPORT_STATUS_PENDING" ] && [ -n "$OPS_COMMITTEE_PROPOSAL_ID" ] &&
+           echo "$OPS_COMMITTEE_ERROR" | grep -qi "controller"; then
+            pass "another committee's proposal is refused by the handler and the report stays pending"
+        else
+            fail "second report: status=$STATUS2 proposal=${OPS_COMMITTEE_PROPOSAL_ID:-none} error=$OPS_COMMITTEE_ERROR (want PENDING and the handler's not-the-controller refusal)"
+        fi
+    fi
+else
+    echo "  [WARN] a second report could not be filed (refile limits): $(raw_log "$TX_RESULT")"
 fi
 
 finish

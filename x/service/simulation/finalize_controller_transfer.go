@@ -38,7 +38,9 @@ func SimulateMsgFinalizeControllerTransfer(ak types.AuthKeeper, bk types.BankKee
 			}
 			return noOp(label, "jury undecided: "+why)
 		}
-		relayer, ok := pick(e.r, e.verdictRelayers())
+		// A transfer verdict is relayed by the Commons Operations Committee
+		// only: the controller is a party to it.
+		relayer, ok := pick(e.r, e.verdictRelayers(""))
 		if !ok {
 			return noOp(label, "no live Commons Operations Committee member to relay the verdict")
 		}

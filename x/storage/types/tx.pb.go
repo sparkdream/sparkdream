@@ -1697,7 +1697,7 @@ func (m *MsgUpdateBackendResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgUpdateBackendResponse proto.InternalMessageInfo
 
-// MsgUpdateOperationalParams sets one backend's prices inside its governance bounds. Commons Operations Committee or governance.
+// MsgUpdateOperationalParams sets one backend's prices inside its governance bounds. Technical Operations Committee or governance.
 type MsgUpdateOperationalParams struct {
 	Authority    string                `protobuf:"bytes,1,opt,name=authority,proto3" json:"authority,omitempty"`
 	Backend      string                `protobuf:"bytes,2,opt,name=backend,proto3" json:"backend,omitempty"`
@@ -1978,7 +1978,7 @@ type MsgClient interface {
 	RemoveScanner(ctx context.Context, in *MsgRemoveScanner, opts ...grpc.CallOption) (*MsgRemoveScannerResponse, error)
 	// UpdateBackend creates a backend when the name is new, and otherwise replaces its mutable fields. Governance only.
 	UpdateBackend(ctx context.Context, in *MsgUpdateBackend, opts ...grpc.CallOption) (*MsgUpdateBackendResponse, error)
-	// UpdateOperationalParams sets one backend's prices inside its governance bounds. Commons Operations Committee or governance.
+	// UpdateOperationalParams sets one backend's prices inside its governance bounds. Technical Operations Committee or governance.
 	UpdateOperationalParams(ctx context.Context, in *MsgUpdateOperationalParams, opts ...grpc.CallOption) (*MsgUpdateOperationalParamsResponse, error)
 }
 
@@ -2189,7 +2189,7 @@ type MsgServer interface {
 	RemoveScanner(context.Context, *MsgRemoveScanner) (*MsgRemoveScannerResponse, error)
 	// UpdateBackend creates a backend when the name is new, and otherwise replaces its mutable fields. Governance only.
 	UpdateBackend(context.Context, *MsgUpdateBackend) (*MsgUpdateBackendResponse, error)
-	// UpdateOperationalParams sets one backend's prices inside its governance bounds. Commons Operations Committee or governance.
+	// UpdateOperationalParams sets one backend's prices inside its governance bounds. Technical Operations Committee or governance.
 	UpdateOperationalParams(context.Context, *MsgUpdateOperationalParams) (*MsgUpdateOperationalParamsResponse, error)
 }
 

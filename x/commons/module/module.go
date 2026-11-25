@@ -95,6 +95,15 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		}); err != nil {
 			return err
 		}
+		// v4 -> v5: the controller messages for the Technical and Ecosystem
+		// Operations Committees and their councils (x/service reports and
+		// jury verdicts; for the Technical committee, x/storage operators
+		// and prices too).
+		if err := cfg.RegisterMigration(types.ModuleName, 4, func(ctx sdk.Context) error {
+			return am.keeper.MigrateV4ToV5(ctx)
+		}); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -149,7 +158,7 @@ func (am AppModule) RegisterInvariants(ir sdk.InvariantRegistry) {
 }
 
 // ConsensusVersion is a sequence number for state-breaking change of the module.
-func (AppModule) ConsensusVersion() uint64 { return 4 }
+func (AppModule) ConsensusVersion() uint64 { return 5 }
 
 // BeginBlock contains the logic that is automatically triggered at the beginning of each block.
 func (am AppModule) BeginBlock(_ context.Context) error {

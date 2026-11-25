@@ -474,13 +474,16 @@ func (e *simEnv) groupsAllowing(typeURL string) []string {
 	return out
 }
 
-// opsCommittee is the body whose allowlist carries MsgResolveReport and
-// whose members relay jury verdicts (IsCouncilAuthorized commons/operations).
+// opsCommittee is the body whose members may relay a jury verdict for any
+// operator (IsCouncilAuthorized commons/operations), beside the members of
+// the operator's own controller.
 const opsCommittee = "Commons Operations Committee"
 
 // controllerPolicy picks a controller for a new operator: usually the
-// Commons Operations Committee (the body that can resolve reports through a
-// proposal), sometimes another group with members.
+// Commons Operations Committee, sometimes another group with members. The
+// three Operations Committees can resolve reports through a proposal (their
+// allowlists carry MsgResolveReport); an operator under any other group
+// exercises the reports nobody can answer.
 func (e *simEnv) controllerPolicy() (string, bool) {
 	var ops string
 	var others []string
@@ -501,14 +504,27 @@ func (e *simEnv) controllerPolicy() (string, bool) {
 }
 
 // verdictRelayers returns the live sim accounts allowed to relay a jury
-// verdict: members of the Commons Operations Committee.
-func (e *simEnv) verdictRelayers() []simtypes.Account {
+// verdict on a report against an operator under controller: the members of
+// the controller group itself, and those of the Commons Operations
+// Committee, who may relay for any operator.
+func (e *simEnv) verdictRelayers(controller string) []simtypes.Account {
 	var out []simtypes.Account
-	for _, addr := range e.groupMembers(opsCommittee) {
-		if acc, ok := e.account(addr); ok && e.spendable(acc).IsPositive() {
-			out = append(out, acc)
+	seen := map[string]bool{}
+	add := func(addrs []string) {
+		for _, addr := range addrs {
+			if seen[addr] {
+				continue
+			}
+			seen[addr] = true
+			if acc, ok := e.account(addr); ok && e.spendable(acc).IsPositive() {
+				out = append(out, acc)
+			}
 		}
 	}
+	if g, ok := e.groupByPolicy(controller); ok {
+		add(e.groupMembers(g.Index))
+	}
+	add(e.groupMembers(opsCommittee))
 	return out
 }
 

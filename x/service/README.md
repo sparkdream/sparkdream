@@ -16,7 +16,7 @@ Operator key = (address, service_type)
 ```
 
 - **`service_type`** — free-form `[a-z0-9-]{1,64}` string gated by a gov-managed `ServiceTypeConfig` allowlist. Any new module can propose a new service type without a proto bump.
-- **`controller`** — the x/commons `Group` that owns tier-1 reports against this operator. Per-peer for federation bridges; typically Operations Committee otherwise.
+- **`controller`** — the x/commons `Group` that answers for this operator: it resolves tier-1 reports against it and decides what departs from a jury's verdict. Per-peer for federation bridges; otherwise the Operations Committee of the pillar the service belongs to (Commons for scanners and bridges, Technical for chain archivers). The group must hold `MsgResolveReport` and `MsgResolveReportByJury` in its x/commons permissions, which the three Operations Committees do; under a group without the first, a report can only time out.
 - **`status`** — state machine: `ACTIVE → UNDERFUNDED → UNBONDING → RETIRED` (voluntary) or `SLASHED` (terminal).
 
 ### Service Type Registry
@@ -91,7 +91,7 @@ Stranded operators (controller Group dissolved or empty) recover via `MsgOpenCon
 | `MsgReportOperator` | anyone (with deposit) | Open a tier-1 report |
 | `MsgResolveReport` | operator's controller | Tier-1 resolve (slash / accept / reduce / reject) within caps |
 | `MsgContestSlash` | operator | Escalate T1 slash to jury within contest window |
-| `MsgResolveReportByJury` | Ops Committee on commons council | Tier-2 verdict |
+| `MsgResolveReportByJury` | relay (ACCEPT at the proposed slash, REJECT): a member of the operator's controller group, or of the Commons Operations Committee; REDUCE or dissolve: the controller's policy, its parent's, or governance | Tier-2 verdict, checked against the jury's tally |
 
 ### Service Type Registry (gov-authority)
 

@@ -118,7 +118,7 @@ if [ -n "$(echo "$LOC" | jq -r '.locator // empty')" ] && [ "$(echo "$LOC" | jq 
 else
     fail "request-location: $(echo "$LOC" | head -c 300)"
 fi
-if ops_committee_exec "$(jq -nc --arg id "$B" '{"@type":"/sparkdream.storage.v1.MsgVoidCompletion",request_id:$id,reason:"x"}')"; then
+if storage_committee_exec "$(jq -nc --arg id "$B" '{"@type":"/sparkdream.storage.v1.MsgVoidCompletion",request_id:$id,reason:"x"}')"; then
     fail "a flagged settled copy was voided"
 elif echo "$OPS_COMMITTEE_ERROR" | grep -q "flagged as removed"; then
     pass "a flagged hash is never voided back to life"
@@ -182,7 +182,7 @@ echo "--- PART 6: operational params ---"
 B_JSON=$($BINARY query storage backend "$BACKEND" --output json)
 PRICE=$(echo "$B_JSON" | jq -r '.backend.price_per_byte')
 MIN_FEE=$(echo "$B_JSON" | jq -r '.backend.min_fee')
-if ops_committee_exec "$(jq -nc --arg p "$PRICE" '{"@type":"/sparkdream.storage.v1.MsgUpdateOperationalParams",backend:"arweave",price_per_byte:$p,min_fee:"1"}')"; then
+if storage_committee_exec "$(jq -nc --arg p "$PRICE" '{"@type":"/sparkdream.storage.v1.MsgUpdateOperationalParams",backend:"arweave",price_per_byte:$p,min_fee:"1"}')"; then
     fail "a min_fee below the governance floor was accepted"
 elif echo "$OPS_COMMITTEE_ERROR" | grep -q "outside the governance bounds"; then
     pass "a price below the governance floor is refused"
@@ -190,14 +190,26 @@ else
     fail "price below the floor failed for another reason: $OPS_COMMITTEE_ERROR"
 fi
 NEW_MIN_FEE=$((MIN_FEE * 2))
-if ops_committee_exec "$(jq -nc --arg p "$PRICE" --arg m "$NEW_MIN_FEE" '{"@type":"/sparkdream.storage.v1.MsgUpdateOperationalParams",backend:"arweave",price_per_byte:$p,min_fee:$m}')" &&
+if storage_committee_exec "$(jq -nc --arg p "$PRICE" --arg m "$NEW_MIN_FEE" '{"@type":"/sparkdream.storage.v1.MsgUpdateOperationalParams",backend:"arweave",price_per_byte:$p,min_fee:$m}')" &&
    [ "$($BINARY query storage quote-fee "$BACKEND" image/png 2048 --output json | jq -r '.copy_fee')" == "$NEW_MIN_FEE" ]; then
-    pass "the Operations Committee raised min_fee to $NEW_MIN_FEE"
+    pass "the $STORAGE_COMMITTEE raised min_fee to $NEW_MIN_FEE"
 else
     fail "price update: $OPS_COMMITTEE_ERROR"
 fi
+# The scanners' committee does not set the price of a service another
+# committee is paid for. It is refused twice over: the message is not on its
+# list (a chain started on this release; x/commons refuses the proposal),
+# and the handler takes it from the storage committee or governance only (a
+# chain upgraded with the message still on the list).
+if ops_committee_exec "$(jq -nc --arg p "$PRICE" --arg m "$NEW_MIN_FEE" '{"@type":"/sparkdream.storage.v1.MsgUpdateOperationalParams",backend:"arweave",price_per_byte:$p,min_fee:$m}')"; then
+    fail "the Commons Operations Committee changed the storage price"
+elif echo "$OPS_COMMITTEE_ERROR" | grep -q "not authorized to update operational params\|MsgUpdateOperationalParams not allowed for policy"; then
+    pass "the Commons Operations Committee cannot set storage prices"
+else
+    fail "a price change by the Commons Operations Committee failed for another reason: $OPS_COMMITTEE_ERROR"
+fi
 # Put it back for whatever runs next.
-ops_committee_exec "$(jq -nc --arg p "$PRICE" --arg m "$MIN_FEE" '{"@type":"/sparkdream.storage.v1.MsgUpdateOperationalParams",backend:"arweave",price_per_byte:$p,min_fee:$m}')" > /dev/null
+storage_committee_exec "$(jq -nc --arg p "$PRICE" --arg m "$MIN_FEE" '{"@type":"/sparkdream.storage.v1.MsgUpdateOperationalParams",backend:"arweave",price_per_byte:$p,min_fee:$m}')" > /dev/null
 
 # ========================================================================
 # PART 7: a lift does not restore the completion of an unbonding operator

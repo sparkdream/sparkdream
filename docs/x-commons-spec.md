@@ -528,7 +528,7 @@ The chain ships **ten** governance bodies (`Group` records) post-bootstrap:
 4. **Commons Supervisory Board** (parent: gov) — meta-governance over
    commons committees. Its two members are the Technical and Ecosystem
    Council policies (absolute threshold 2); how they act is §6.2a.
-5. **Technical Operations Committee** (parent: Technical Council).
+5. **Technical Operations Committee** (parent: Technical Council). Its bootstrap permissions include x/service's `MsgResolveReport` and `MsgResolveReportByJury`: it is the controller of the chain's own infrastructure operators (the chain archivers). A controller answers a report through a proposal carrying the first and decides a reduced slash or a dissolution after a jury's verdict through one carrying the second; x/service takes both from the operator's own controller. It is also the controller of the x/storage operators and holds the operator side of that module's council messages (`MsgApproveOperator`, `MsgRemoveOperator`, `MsgVoidCompletion`) and its price message (`MsgUpdateOperationalParams`), which the same migration takes off the Commons Operations Committee's list; the scanner side stays with the Commons bodies. The Ecosystem Operations Committee holds the two x/service messages, and the Technical and Ecosystem Councils the second, as a controller's parent. The v4 → v5 migration (part of upgrade `forum-category-index`) adds them on a chain that started without them.
 6. **Technical Governance Committee** (parent: Technical Council).
 7. **Ecosystem Operations Committee** (parent: Ecosystem Council).
 8. **Ecosystem Governance Committee** (parent: Ecosystem Council).
