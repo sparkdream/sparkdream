@@ -110,6 +110,11 @@ SRC_REPO="${SRC_REPO:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 # Failure notifications (optional): an ntfy topic URL, and a token if needed
 #NTFY_URL=""
 #NTFY_TOKEN=""
+# Publish the sync and rebuild results for a status page (all four, or none):
+#STATUS_S3_ENDPOINT=""
+#STATUS_S3_BUCKET=""
+#STATUS_S3_ACCESS_KEY=""
+#STATUS_S3_SECRET_KEY=""
 EOF
     chmod 600 "$ENV_FILE"
     echo "Wrote $ENV_FILE"

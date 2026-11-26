@@ -192,6 +192,19 @@ endpoint, so a redeployed, replaced or renamed node changes nothing:
   `checkpoint/` is always safe.
 - A failed sync, vault check or rebuild exits non-zero (the systemd
   unit shows as failed) and is posted to `NTFY_URL` when that is set.
+- With `STATUS_S3_BUCKET`, `STATUS_S3_ENDPOINT`, `STATUS_S3_ACCESS_KEY`
+  and `STATUS_S3_SECRET_KEY` set in `mirror.env`, every sync and
+  rebuild check uploads its result to the bucket as
+  `mirror/<chain id>/status.json` and `rebuild-status.json`
+  (`STATUS_S3_PREFIX` changes the path, `STATUS_S3_REGION` the signing
+  region, default `us-west-2`). Only a fixed list of fields is
+  published, so the endpoint used, error text and log paths stay on
+  the machine. A run that fails before it has a result republishes the
+  last one with `last_failed_at` added. The bucket must serve these
+  objects publicly, and the access key should be allowed to write
+  that prefix and nothing else. The UI's status page shows the mirror
+  from them (`ARCHIVE_MIRROR_STATUS_URL`, the public address of
+  `status.json`). The upload never fails a run.
 
 The vault holds everything a rebuild needs: the block ranges, the
 genesis (fetched from the chain on the first sync), the list of

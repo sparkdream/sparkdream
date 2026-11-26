@@ -87,6 +87,13 @@
 #   NTFY_URL         - ntfy topic URL to POST failures to (optional)
 #   NTFY_TOKEN       - Bearer token for NTFY_URL (optional)
 #   NOTIFY_SUCCESS   - "true" also posts successful rebuild checks (default: false)
+#   STATUS_S3_BUCKET, STATUS_S3_ENDPOINT, STATUS_S3_ACCESS_KEY,
+#   STATUS_S3_SECRET_KEY - Publish status.json and rebuild-status.json to
+#                      this S3-compatible bucket after every sync and rebuild
+#                      check, so a status page can show the mirror: see
+#                      "Publishing the status" below (optional; all four)
+#   STATUS_S3_PREFIX - Key prefix for the two files (default: mirror/$CHAIN_ID)
+#   STATUS_S3_REGION - Signing region (default: us-west-2)
 #
 # Chain upgrades. A chain upgraded in place (x/upgrade) can only be replayed
 # with the binary that produced each stretch of blocks: the old binary up to
@@ -124,6 +131,23 @@
 # signature, link and hash on the way, and then runs the ordinary rebuild
 # check on that directory. Its results, logs and checkpoint live in
 # arweave-copy/ and never mix with this vault's; the binaries are shared.
+#
+# Publishing the status. This machine is outside the fleet and nothing can
+# look in, so with STATUS_S3_BUCKET set the script uploads the result of each
+# sync and rebuild check to <endpoint>/<bucket>/<prefix>/status.json and
+# .../rebuild-status.json (a signed PUT with curl, no other tool; tested with curl 8.5, and an older
+# curl may sign the request in a way the bucket refuses). The bucket
+# must serve its objects publicly; the UI reads the first address
+# (ARCHIVE_MIRROR_STATUS_URL) and finds the second beside it. Only the fields
+# listed in publish_status are published, so what this machine alone should
+# know stays here: the endpoint used, error text and log paths. A run that
+# fails before it has a result (no endpoint, a failed build, a vault that
+# does not verify) republishes the last result with last_failed_at added.
+# Give the access key write access to that prefix and nothing else. The
+# secret is passed to curl on its standard input, never on its command line.
+# Publishing is best effort and never fails a run: a status that stops
+# arriving shows as stale on the page. The check of the Arweave copy is not
+# published.
 #
 # A chain reset keeps the chain id but starts a different chain. sync notices
 # (the endpoint's block hash at the vault's last height no longer matches) and
@@ -176,6 +200,8 @@ FULL_REPLAY_RATIO=180
 NOTIFY_SUCCESS="${NOTIFY_SUCCESS:-false}"
 ARWEAVE_GATEWAY="${ARWEAVE_GATEWAY:-https://arweave.net}"
 ARWEAVE_MAX_LAG="${ARWEAVE_MAX_LAG:-34560}"
+STATUS_S3_PREFIX="${STATUS_S3_PREFIX:-mirror/$CHAIN_ID}"
+STATUS_S3_REGION="${STATUS_S3_REGION:-us-west-2}"
 
 for var in VAULT_DIR CHAIN_ID RPC_URLS; do
     if [ -z "${!var}" ]; then
@@ -222,9 +248,59 @@ notify() {
     curl -s --max-time 20 "${auth[@]}" -H "Title: $1" -d "$2" "$NTFY_URL" >/dev/null 2>&1 || true
 }
 
+# Fields of status.json and rebuild-status.json that are published. A field
+# added to either file stays on this machine until it is listed here.
+STATUS_PUBLIC_FIELDS='["finished_at","started_at","chain_id","app_version","chain_height",
+  "complete_to","tip","lag_blocks","archiver_ok","vault_ok","genesis_sha256","ok","mode",
+  "versions","replayed_from","expected_height","rebuilt_height","final_app_hash",
+  "network_check","replay_seconds","full_replay_at","full_replay_seconds",
+  "full_replay_every_days"]'
+# The file a failure must still publish: set while a sync or rebuild check
+# has no result of its own yet (see fail).
+PUBLISH_ON_FAIL=""
+
+publish_status() {
+    # publish_status <file> <name> [failed_at] — upload the public fields of
+    # a status file, with last_failed_at when given. Best effort, never fails
+    # the run.
+    [ -n "$STATUS_S3_BUCKET" ] || return 0
+    if [ -z "$STATUS_S3_ENDPOINT" ] || [ -z "$STATUS_S3_ACCESS_KEY" ] || [ -z "$STATUS_S3_SECRET_KEY" ]; then
+        echo "  Status not published: STATUS_S3_ENDPOINT, STATUS_S3_ACCESS_KEY and STATUS_S3_SECRET_KEY must all be set." >&2
+        return 0
+    fi
+    local body url code cred
+    if ! body=$(jq -c --argjson keep "$STATUS_PUBLIC_FIELDS" --arg failed "${3:-}" \
+        'with_entries(select(.key as $k | $keep | index($k)))
+         + (if $failed != "" then {last_failed_at: $failed} else {} end)' "$1" 2>/dev/null); then
+        echo "  Status not published: $1 could not be read." >&2
+        return 0
+    fi
+    url="${STATUS_S3_ENDPOINT%/}/$STATUS_S3_BUCKET/${STATUS_S3_PREFIX#/}"
+    url="${url%/}/$2"
+    # The credentials go to curl as a config line on stdin, so they never
+    # show in the process list.
+    cred="$STATUS_S3_ACCESS_KEY:$STATUS_S3_SECRET_KEY"
+    cred="${cred//\\/\\\\}"
+    cred="${cred//\"/\\\"}"
+    code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 30 \
+        --aws-sigv4 "aws:amz:$STATUS_S3_REGION:s3" -K - \
+        -X PUT -H "Content-Type: application/json" -H "Cache-Control: no-cache" \
+        --data-binary "$body" "$url" 2>/dev/null <<< "user = \"$cred\"") || code="000"
+    case "$code" in
+        2*) ;;
+        *) echo "  Status not published: $2 got HTTP $code from the bucket." >&2 ;;
+    esac
+    return 0
+}
+
 fail() {
     # fail <what> <message> — record, notify, exit non-zero
     echo "ERROR: $2" >&2
+    # A run that failed before it had a result of its own: the page still
+    # learns of it, on top of the last result.
+    if [ -n "$PUBLISH_ON_FAIL" ] && [ -f "$VAULT_DIR/$PUBLISH_ON_FAIL" ]; then
+        publish_status "$VAULT_DIR/$PUBLISH_ON_FAIL" "$PUBLISH_ON_FAIL" "$(now_utc)"
+    fi
     notify "$CHAIN_ID archive $1 FAILED" "$2"
     exit 1
 }
@@ -443,6 +519,7 @@ cmd_sync() {
 
     local started hash archiver_ok=true vault_ok=true lag
     started=$(now_utc)
+    PUBLISH_ON_FAIL="status.json"
     echo "[$started] sync $CHAIN_ID -> $VAULT_DIR"
 
     # The archiver resumes from its state file; rebuild it from the files if
@@ -497,6 +574,8 @@ cmd_sync() {
           app_version: $app, chain_height: $height, complete_to: $complete,
           tip: $tip, lag_blocks: $lag, archiver_ok: $archiver_ok,
           vault_ok: $vault_ok, genesis_sha256: $genesis}'
+    publish_status "$STATUS_FILE" status.json
+    PUBLISH_ON_FAIL=""
 
     [ "$vault_ok" = true ] || fail sync "Vault check failed: $(verify_summary)"
     [ "$archiver_ok" = true ] || fail sync "Archiver failed against $RPC_URL: $(tail -n 2 "$VAULT_DIR/.last-archiver.log" | tr '\n' ' ')"
@@ -664,6 +743,7 @@ cmd_rebuild() {
     local started stamp run home snapshot log version expected
     local end_height final_hash elapsed chain_hash network_check="skipped" lag="null" t0
     started=$(now_utc)
+    PUBLISH_ON_FAIL="rebuild-status.json"
     stamp=$(date -u +%Y%m%dT%H%M%SZ)
     log="$LOG_DIR/rebuild-$stamp.log"
     echo "[$started] rebuild check $CHAIN_ID from $VAULT_DIR"
@@ -788,6 +868,8 @@ cmd_rebuild() {
             '{finished_at: $at, started_at: $started, ok: false, mode: "full", app_version: $version,
               versions: $versions, expected_height: $expected, rebuilt_height: $reached,
               error: $err, checkpoint_error: $cperr, log: $log}'
+        publish_status "$REBUILD_STATUS_FILE" rebuild-status.json
+        PUBLISH_ON_FAIL=""
         fail rebuild "Replay failed after block $REPLAY_REACHED (work dir kept at $run): $REPLAY_ERROR"
     fi
 
@@ -836,6 +918,8 @@ cmd_rebuild() {
           full_replay_at: $full_at, full_replay_seconds: $full_secs,
           full_replay_every_days: $full_every, genesis_sha256: $genesis, error: $err,
           checkpoint_error: $cperr, log: $log}'
+    publish_status "$REBUILD_STATUS_FILE" rebuild-status.json
+    PUBLISH_ON_FAIL=""
 
     if [ "$ok" != true ]; then
         fail rebuild "$error (work dir kept at $run)"
@@ -905,7 +989,8 @@ cmd_rebuild_arweave() {
     [ "$FULL" = "true" ] && args=(--full)
     export CHAIN_ID RPC_URLS NETWORK SRC_REPO SPARKDREAMD_BIN TAIL REBUILD_FULL_DAYS REBUILD_FULL_MAX_DAYS \
         NTFY_URL NTFY_TOKEN NOTIFY_SUCCESS
-    VAULT_DIR="$copy" REBUILD_MAX_LAG="$ARWEAVE_MAX_LAG" exec "$0" rebuild "${args[@]}"
+    # The copy's result is its own: it must not replace the vault's published one.
+    VAULT_DIR="$copy" REBUILD_MAX_LAG="$ARWEAVE_MAX_LAG" STATUS_S3_BUCKET="" exec "$0" rebuild "${args[@]}"
 }
 
 # ---------------------------------------------------------------------------
