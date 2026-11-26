@@ -42,6 +42,7 @@ type Worker struct {
 	// waiting holds the last reason logged for each request the worker is
 	// leaving alone, so that a reason is logged once and not on every pass.
 	waiting map[int64]string
+	cp      checkpointing
 }
 
 // waits logs why a request is left alone, once per reason.
@@ -198,6 +199,8 @@ func (w *Worker) pass(ctx context.Context) error {
 		}
 		b = out.Backend
 	}
+	// What a checkpoint after this pass will say (checkpoint.go).
+	w.cp.passHeight, w.cp.serviceType = height, b.ServiceType
 	var params storageParams
 	{
 		var out struct {

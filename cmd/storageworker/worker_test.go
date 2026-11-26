@@ -24,6 +24,7 @@ import (
 
 	"sparkdream/tools/arweave"
 	"sparkdream/tools/contentscan"
+	servicetypes "sparkdream/x/service/types"
 	storagetypes "sparkdream/x/storage/types"
 )
 
@@ -83,6 +84,10 @@ type fakeChain struct {
 	// behind makes the node answer as one that has not caught up: requests
 	// are read from here when present, and the operator's list is empty.
 	behind map[int64]*request
+	// The operator's own x/service record and latest checkpoint. An empty
+	// status is an operator that is not registered.
+	opStatus, opMeta string
+	checkpoint       int64
 }
 
 func (f *fakeChain) reqJSON(r *request) map[string]any {
@@ -168,6 +173,16 @@ func (f *fakeChain) GetJSON(_ context.Context, path string, out any) error {
 		}})
 	case base == "/sparkdream/service/v1/operator/"+testScanner+"/content-scanner":
 		return reply(map[string]any{"operator": map[string]any{"status": "OPERATOR_STATUS_ACTIVE", "metadata": f.scanMeta}})
+	case base == "/sparkdream/service/v1/operator/"+testOperator+"/storage-arweave":
+		if f.opStatus == "" {
+			return fmt.Errorf("sdaptx: get %s: status 404: operator not found", path)
+		}
+		return reply(map[string]any{"operator": map[string]any{"status": f.opStatus, "metadata": f.opMeta}})
+	case base == "/sparkdream/service/v1/checkpoint/"+testOperator+"/storage-arweave":
+		if f.checkpoint == 0 {
+			return fmt.Errorf("sdaptx: get %s: status 404: no checkpoint", path)
+		}
+		return reply(map[string]any{"checkpoint": map[string]any{"height": fmt.Sprint(f.checkpoint)}})
 	case base == "/sparkdream/service/v1/service_type/content-scanner":
 		return reply(map[string]any{"config": map[string]any{"attestation_quorum": f.quorum, "elevated_attestation_quorum": 0}})
 	}
@@ -204,6 +219,12 @@ func (f *fakeChain) send(_ context.Context, msg sdk.Msg) error {
 	case *storagetypes.MsgDeclineRequest:
 		r := f.requests[int64(m.RequestId)]
 		r.Status, r.Operator = "REQUEST_STATUS_REJECTED", ""
+	case *servicetypes.MsgSubmitCheckpoint:
+		if m.Height <= f.checkpoint || m.Height > f.height || len(m.Root) != 32 {
+			f.sent = f.sent[:len(f.sent)-1]
+			return fmt.Errorf("invalid checkpoint")
+		}
+		f.checkpoint = m.Height
 	}
 	return nil
 }
@@ -894,7 +915,7 @@ func TestLoadConfig(t *testing.T) {
 	if float64(cfg.Fee)/float64(cfg.Gas) < 0.025 {
 		t.Fatalf("default fee %d for %d gas is below the minimum gas price", cfg.Fee, cfg.Gas)
 	}
-	if cfg.MinConfirmations != 10 || cfg.Backend != "arweave" || cfg.DeclineUnreachable {
+	if cfg.MinConfirmations != 10 || cfg.Backend != "arweave" || cfg.DeclineUnreachable || cfg.CheckpointBlocks != 600 {
 		t.Fatalf("defaults: %+v", cfg)
 	}
 	t.Setenv("STW_MNEMONIC", "words")

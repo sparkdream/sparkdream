@@ -13,7 +13,8 @@
 // storage-arweave service type, have its controller approve it for the
 // backend (MsgApproveOperator), fund an Arweave wallet, and, to keep the
 // operator's own key off this machine, grant a session key covering
-// MsgClaimRequest, MsgExtendClaim, MsgCompleteRequest and MsgDeclineRequest.
+// MsgClaimRequest, MsgExtendClaim, MsgCompleteRequest, MsgDeclineRequest
+// and x/service's MsgSubmitCheckpoint.
 //
 // Environment:
 //
@@ -37,6 +38,9 @@
 //	                      stops a restart from paying for an upload twice
 //	STW_POLL              time between passes (default 60s)
 //	STW_MAX_PER_PASS      most requests claimed in one pass (default 5)
+//	STW_CHECKPOINT_BLOCKS blocks between two checkpoints saying the worker
+//	                      is running (default 600, about an hour; 0 = none).
+//	                      Each costs one transaction fee
 //	STW_DECLINE_UNREACHABLE  "true" to decline requests whose sources serve
 //	                      nothing (default: leave them to expire and refund)
 //	STW_PROXY             proxy for fetching sources and feeds
@@ -80,6 +84,9 @@ type Config struct {
 	StateFile        string
 	Poll             time.Duration
 	MaxPerPass       int
+	// CheckpointBlocks is how many blocks pass between two checkpoints
+	// (checkpoint.go). 0 turns them off.
+	CheckpointBlocks int64
 	// ResendAfter is how long a posted transaction the gateway does not know
 	// is left alone before it is sent again.
 	ResendAfter time.Duration
@@ -137,6 +144,7 @@ func loadConfig() (Config, error) {
 		StateFile:              env("STW_STATE_FILE", "storageworker-state.json"),
 		Poll:                   envDuration("STW_POLL", 60*time.Second),
 		MaxPerPass:             int(envInt("STW_MAX_PER_PASS", 5)),
+		CheckpointBlocks:       envInt("STW_CHECKPOINT_BLOCKS", 600),
 		ResendAfter:            envDuration("STW_RESEND_AFTER", 20*time.Minute),
 		DeclineUnreachable:     env("STW_DECLINE_UNREACHABLE", "") == "true",
 		UnreachableGraceBlocks: envInt("STW_UNREACHABLE_GRACE_BLOCKS", 0),
@@ -298,7 +306,12 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	for {
-		if err := w.pass(ctx); err != nil && ctx.Err() == nil {
+		err := w.pass(ctx)
+		if err == nil {
+			// Only a pass that read the chain through says the worker runs.
+			err = w.checkpoint(ctx)
+		}
+		if err != nil && ctx.Err() == nil {
 			log.Printf("storageworker: %v", err)
 		}
 		select {
