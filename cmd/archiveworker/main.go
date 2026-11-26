@@ -17,9 +17,10 @@
 // account in x/service under chain-archiver with the wallet's address in
 // its metadata, {"v":1,"backend":"arweave","wallets":["<address>"]}, and, to
 // keep the operator's own key off this machine, grant a session key covering
-// MsgSubmitCheckpoint. A new operator has one lag window from registration
-// to make its first checkpoint, so a long history is uploaded before
-// registering.
+// MsgSubmitCheckpoint. The chain-archiver type sets no liveness limit, so
+// no clock starts at registration; should governance give it one, a new
+// operator has one lag window from registration to make its first
+// checkpoint, and a long history is then uploaded before registering.
 //
 // Commands:
 //

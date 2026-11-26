@@ -8,8 +8,9 @@ echo "--- TESTING: CHAIN ARCHIVER (chain-archiver type, cmd/archiveworker agains
 # Arweave gateway (no AR is spent). The worker's test then reads the archive
 # back starting from the checkpoint on the chain and compares the last block
 # of every range with the chain's.
-# The liveness report needs checkpoint_max_lag_blocks (~2 days) to elapse; it
-# is covered by x/service/keeper/checkpoints_test.go.
+# The type sets no checkpoint_max_lag_blocks (archiving is best effort), so
+# no liveness report is filed; the liveness mechanism itself is covered by
+# x/service/keeper/checkpoints_test.go.
 #
 # The archiver's controller is the Technical Operations Committee. The last
 # part files a report against the archiver and has that committee answer it
@@ -96,9 +97,9 @@ ENABLED=$(echo "$CFG" | jq -r '.config.enabled // false' 2>/dev/null)
 QUORUM=$(echo "$CFG" | jq -r '.config.attestation_quorum // "0"' 2>/dev/null)
 ACTION=$(echo "$CFG" | jq -r '.config.report_timeout_action // "REPORT_TIMEOUT_ACTION_DISMISS"' 2>/dev/null)
 MIN_BOND=$(echo "$CFG" | jq -r '.config.min_bond_amount // empty' 2>/dev/null)
-if [ "$ENABLED" == "true" ] && [ "${LAG:-0}" -gt 20000 ] && [ "$QUORUM" == "0" ] &&
+if [ "$ENABLED" == "true" ] && [ "${LAG:-0}" == "0" ] && [ "$QUORUM" == "0" ] &&
    [ "$ACTION" == "REPORT_TIMEOUT_ACTION_DISMISS" ] && [ "$MIN_BOND" == "100000000" ]; then
-    pass "chain-archiver enabled: checkpoint_max_lag_blocks=$LAG, min_bond=$MIN_BOND, no attestations, reports dismiss"
+    pass "chain-archiver enabled: no liveness limit, min_bond=$MIN_BOND, no attestations, reports dismiss"
 else
     fail "chain-archiver config (a snapshot taken before the type existed needs /save-setup): $(echo "$CFG" | head -c 400)"
     finish

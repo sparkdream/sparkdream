@@ -1,0 +1,28 @@
+{
+  "messages": [
+    {
+      "@type": "/sparkdream.service.v1.MsgUpdateServiceTypeConfig",
+      "authority": "sprkdrm10d07y265gmmuvt4z0w9aw880jnsr700j865qcw",
+      "config": {
+        "service_type": "chain-archiver",
+        "description": "Off-chain operator keeping the permanent copy of the block history on Arweave (deploy/docs/archival-strategy.md)",
+        "min_bond_amount": "100000000",
+        "unbonding_period_blocks": "241920",
+        "unilateral_slash_cap_bps": 500,
+        "tier1_window_blocks": "1555200",
+        "tier1_aggregate_cap_bps": 1500,
+        "tier1_cooldown_blocks": "120960",
+        "underfunded_grace_blocks": "120960",
+        "enabled": true,
+        "report_timeout_action": "REPORT_TIMEOUT_ACTION_DISMISS",
+        "challenge_default_slash_bps": 100,
+        "attestation_quorum": 0,
+        "elevated_attestation_quorum": 0,
+        "checkpoint_max_lag_blocks": "0"
+      }
+    }
+  ],
+  "deposit": "50000000uspark.sparkdreamtest",
+  "title": "Stop reporting a chain archiver that falls behind",
+  "summary": "Sets checkpoint_max_lag_blocks of the chain-archiver service type from 34,560 to 0. Every other value of the type is unchanged.\n\nToday the chain files a report against an archiver whose checkpoint falls 34,560 blocks (about two days) behind, once per window, and the archiver cannot withdraw or exit while a report is open. Archiving is voluntary and best effort: the operator pays for the uploads in AR, and an archiver that is offline or out of AR has done nothing wrong. With no limit the chain files no such report.\n\nWhat does not change: an archiver still checkpoints, so anyone can see how far the permanent copy reaches (the status page marks a copy that trails the chain). A false checkpoint, a range that does not verify or one signed by a wallet the operator does not list is still grounds for a report by any member, resolved by the Technical Operations Committee. The committee still decides what it pays an archiver.\n\nNo chain upgrade is involved. New networks get the same config from genesis."
+}

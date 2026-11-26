@@ -299,12 +299,17 @@ signed by a wallet listed in the operator's metadata.
 sparkdreamd query service checkpoints-by-service-type chain-archiver
 ```
 
-**When it stops.** The type's `checkpoint_max_lag_blocks` (34,560
-blocks, about two days) makes the chain file a report against an
-archiver whose checkpoint falls that far behind, once per window.
-The Technical Operations Committee, its controller, resolves it: it
-dismisses the report, slashes up to the type's cap, or sends it to a
-jury.
+**When it stops.** Nothing is filed against it. Archiving is voluntary
+and best effort: the operator pays for the uploads in AR, so the type
+sets no `checkpoint_max_lag_blocks` and the chain does not report an
+archiver for falling behind. The checkpoint shows how far the copy
+reaches, and the UI's status page marks one that trails the chain by
+more than 34,560 blocks (about two days: a range is 10,000 blocks, so
+that is a late range with a full range of slack). What an absence is
+worth is for the Technical Operations Committee, which pays the
+operator, to decide. A report of a wrong copy (below) still goes to
+that committee, its controller: it dismisses the report, slashes up
+to the type's cap, or sends it to a jury.
 
 **Why that committee, and what it needs.** A controller answers a
 report through a proposal carrying `MsgResolveReport`, and decides a
@@ -368,13 +373,14 @@ sparkdreamd tx session create-session "$WORKER_KEY_ADDR" \
 Set `ARW_SRC_REPO` and `ARW_BUILD_TAGS` (for example `testnet`) from
 the start, so the source releases go up with the blocks.
 
-**Upload first, register second.** A new operator has one lag window
-(about two days) from its registration to make its first checkpoint,
-and a checkpoint further behind the chain than the lag does not stop
-the report. Uploading a long history can take longer than that, and
-until it is done the operator's bond is at stake for nothing. The
-worker does not checkpoint while its copy is further behind than the
-lag. For a short history either order works.
+**Upload and register in either order.** No clock starts at
+registration: the type sets no liveness limit, so an operator that
+registers before its upload has caught up is not reported. Uploading
+first still makes sense for a long history, since the bond is locked
+from registration and the first checkpoint only comes once a range is
+confirmed. Should governance give the type a limit, a new operator
+would have one window from registration to make its first checkpoint,
+and the worker would not checkpoint a copy further behind than that.
 
 The worker keeps its notes in `archiveworker-state.json` in the vault:
 the signed transactions, without their data. A restart, or a gateway
@@ -385,12 +391,15 @@ it, since their links name its id.
 
 On a running network the `chain-archiver` type is created by a
 governance `MsgUpdateServiceTypeConfig`; new networks have it from
-genesis. No chain upgrade is involved. The testnet's proposal is
-`deploy/config/network/testnet/proposals/add-chain-archiver.json`:
+genesis. No chain upgrade is involved. The testnet's proposal was
+`deploy/config/network/testnet/proposals/add-chain-archiver.json`,
+which set a liveness limit of 34,560 blocks;
+`chain-archiver-best-effort.json` beside it removes the limit and
+leaves the testnet with the config new networks get from genesis:
 
 ```bash
 sparkdreamd tx gov submit-proposal \
-  deploy/config/network/testnet/proposals/add-chain-archiver.json \
+  deploy/config/network/testnet/proposals/chain-archiver-best-effort.json \
   --from <proposer> --chain-id sparkdream-test-1 \
   --node https://rpc-test.sparkdream.io:443 --fees 5000uspark.sparkdreamtest
 ```

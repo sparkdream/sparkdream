@@ -41,9 +41,12 @@ const StorageArweaveServiceType = "storage-arweave"
 // unbonding period is about four times the default (x/storage refuses
 // windows that would overtake it). A report nobody resolves escalates: the
 // controller that would resolve it is the council the operator's completions
-// pay. Storage operators attest to nothing and submit no checkpoints; every
-// unit of their work is already a transaction. Exported for the x/service
-// v1 -> v2 migration, which writes it on a running chain.
+// pay. Storage operators attest to nothing. Their worker checkpoints to say
+// it is running (cmd/storageworker), but the type sets no
+// checkpoint_max_lag_blocks: the role is voluntary and costs its operator AR,
+// so a worker that is down is something to see, not to report, and under
+// ESCALATE a liveness report nobody answered would end in a slash. Exported
+// for the x/service v1 -> v2 migration, which writes it on a running chain.
 func DefaultStorageArweaveServiceType(params Params) ServiceTypeConfig {
 	// 1000 SPARK, as the federation bridges: the operator's word moves
 	// other people's fees.
@@ -78,18 +81,18 @@ const ChainArchiverRangeBlocks = 10_000
 // wallet and submits a checkpoint: the range's last height and the 32-byte
 // id of its Arweave transaction, from which every earlier range is reached.
 // It is hired by a council and paid by recurring spend, and it holds nobody
-// else's funds, so the bond is the content scanner's. The liveness report
-// fires about two days behind the chain: a range is ChainArchiverRangeBlocks
-// (some 14 hours), so that leaves a late range a full range of slack and the
-// time Arweave takes to confirm. Lapses are routine, council-judged matters,
-// so stalled reports DISMISS. Archivers attest to nothing: an archive is
+// else's funds, so the bond is the content scanner's. The type sets no
+// checkpoint_max_lag_blocks: archiving is voluntary and best effort, paid for
+// in AR by the operator, so an archiver that falls behind is not reported by
+// the chain. Its checkpoint still shows how far the copy reaches, a false
+// one is still grounds for a report by anyone, and the council that pays it
+// decides what an absence is worth. Reports nobody resolves DISMISS.
+// Archivers attest to nothing: an archive is
 // checked against the chain, not against another archiver. A running network
 // gets the type by a governance MsgUpdateServiceTypeConfig; exported so that
 // proposal and the tests build the same config.
 func DefaultChainArchiverServiceType(params Params) ServiceTypeConfig {
 	const minBondUspark = int64(100_000_000)
-	// Roughly two days: the default unbonding period is ~14 days.
-	lag := max(params.DefaultUnbondingPeriodBlocks/7, 2*ChainArchiverRangeBlocks+1)
 	return ServiceTypeConfig{
 		ServiceType:              ChainArchiverServiceType,
 		Description:              "Off-chain operator keeping the permanent copy of the block history on Arweave (deploy/docs/archival-strategy.md)",
@@ -103,7 +106,6 @@ func DefaultChainArchiverServiceType(params Params) ServiceTypeConfig {
 		Enabled:                  true,
 		ReportTimeoutAction:      ReportTimeoutAction_REPORT_TIMEOUT_ACTION_DISMISS,
 		ChallengeDefaultSlashBps: 100,
-		CheckpointMaxLagBlocks:   lag,
 	}
 }
 

@@ -210,8 +210,8 @@ func TestContentScannerSeed(t *testing.T) {
 	require.NoError(t, found.Validate())
 }
 
-// The chain-archiver type: an archiver is reported when it falls more than
-// two ranges behind, never while it is within one, and it attests to nothing.
+// The chain-archiver type: archiving is best effort, so the chain reports no
+// archiver for falling behind, and it attests to nothing.
 func TestChainArchiverSeed(t *testing.T) {
 	gen := types.DefaultGenesis()
 	require.NoError(t, gen.Validate())
@@ -224,8 +224,7 @@ func TestChainArchiverSeed(t *testing.T) {
 	require.NotNil(t, found)
 	require.NoError(t, found.Validate())
 	require.True(t, found.Enabled)
-	require.Greater(t, found.CheckpointMaxLagBlocks, int64(2*types.ChainArchiverRangeBlocks))
-	require.Less(t, found.CheckpointMaxLagBlocks, found.UnbondingPeriodBlocks)
+	require.Zero(t, found.CheckpointMaxLagBlocks)
 	require.Positive(t, found.ChallengeDefaultSlashBps)
 	require.Zero(t, found.AttestationQuorum)
 	require.Equal(t, types.ReportTimeoutAction_REPORT_TIMEOUT_ACTION_DISMISS, found.ReportTimeoutAction)
@@ -286,10 +285,21 @@ func TestSubmitCheckpointAppliesRaisedMinBond(t *testing.T) {
 	require.Len(t, f.hooks.Underfunded, 1)
 }
 
-// The testnet proposal that creates the chain-archiver type carries exactly
-// the config new networks get from genesis.
+// The testnet's chain-archiver proposals. The one that created the type set
+// a liveness limit; the one that follows it removes the limit and leaves the
+// testnet with exactly the config new networks get from genesis.
 func TestChainArchiverTestnetProposal(t *testing.T) {
-	raw, err := os.ReadFile("../../../deploy/config/network/testnet/proposals/add-chain-archiver.json")
+	want := types.DefaultChainArchiverServiceType(types.DefaultParams())
+	created := chainArchiverProposalConfig(t, "add-chain-archiver.json")
+	require.Positive(t, created.CheckpointMaxLagBlocks)
+	created.CheckpointMaxLagBlocks = 0
+	require.Equal(t, want, created)
+	require.Equal(t, want, chainArchiverProposalConfig(t, "chain-archiver-best-effort.json"))
+}
+
+func chainArchiverProposalConfig(t *testing.T, file string) types.ServiceTypeConfig {
+	t.Helper()
+	raw, err := os.ReadFile("../../../deploy/config/network/testnet/proposals/" + file)
 	require.NoError(t, err)
 	var proposal struct {
 		Messages []json.RawMessage `json:"messages"`
@@ -309,5 +319,5 @@ func TestChainArchiverTestnetProposal(t *testing.T) {
 	require.NoError(t, cdc.UnmarshalJSON(msg.Config, &cfg))
 	require.NoError(t, cfg.Validate())
 	require.NoError(t, cfg.ValidateAgainstParams(types.DefaultParams()))
-	require.Equal(t, types.DefaultChainArchiverServiceType(types.DefaultParams()), cfg)
+	return cfg
 }

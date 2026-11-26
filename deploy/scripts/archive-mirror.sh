@@ -83,7 +83,7 @@
 #                      in the vault, else the one on PATH)
 #   ARWEAVE_MAX_LAG  - REBUILD_MAX_LAG for the Arweave copy, which holds only
 #                      complete ranges that are confirmed (default: 34560,
-#                      the lag at which the chain reports its archiver)
+#                      about two days: a late range with a range of slack)
 #   NTFY_URL         - ntfy topic URL to POST failures to (optional)
 #   NTFY_TOKEN       - Bearer token for NTFY_URL (optional)
 #   NOTIFY_SUCCESS   - "true" also posts successful rebuild checks (default: false)

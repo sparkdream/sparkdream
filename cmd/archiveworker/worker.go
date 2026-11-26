@@ -614,8 +614,9 @@ func (w *Worker) checkpoint(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read height: %w", err)
 	}
-	// A checkpoint already further behind than the type allows changes
-	// nothing: the liveness report is filed all the same. A new archiver
+	// Only when the type sets a liveness limit (it sets none by default):
+	// a checkpoint already further behind than the limit changes nothing,
+	// the liveness report is filed all the same. A new archiver then
 	// uploads the history first and makes its first checkpoint when it has
 	// caught up.
 	if lag > 0 && top.To+lag <= height {
