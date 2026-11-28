@@ -333,8 +333,8 @@ message Params {
   //   cap = staking_pool_cap_base * (season + 1) * staking_pool_cap_rate
   //
   // The base is the chain's initial DREAM supply (25,000 DREAM at genesis) and
-  // the rate defaults to 0.05, so the ceiling opens at 1,250 DREAM in season 0
-  // and widens by that much each season. It backstops the mint-share term above
+  // the rate defaults to 0.05, so the ceiling is 2,500 DREAM in season 1 (the
+  // first season) and widens by 1,250 each season. It backstops the mint-share term above
   // on a chain whose mint volume spikes; max_staking_rewards_per_season remains
   // the absolute ceiling over both.
   string staking_pool_cap_base = 131 [
@@ -347,7 +347,7 @@ message Params {
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
   ];
-  string staked_decay_rate = 57 [ // Per-epoch decay on staked DREAM (default 0.05% = 0.0005)
+  string staked_decay_rate = 57 [ // Per-epoch decay on staked DREAM (default 0.025% = 0.00025)
     (cosmos_proto.scalar) = "cosmos.Dec",
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
@@ -666,11 +666,11 @@ message Params {
   // conviction stakes (blog, forum, collection — every item combined), on top
   // of the per-item max_content_stake_per_member.
   //
-  // Content stakes neither decay (decayStakes skips them) nor earn, so without
-  // an aggregate bound they are an unbounded decay-free store of value: DREAM
-  // parked there escapes the unstaked decay nudge entirely while a reward-
-  // bearing stake pays for itself in yield only when the seasonal pool is not
-  // calendar-bound. The per-item cap alone does not bound the park — one
+  // Content stakes earn nothing and are charged staked_decay_rate like every
+  // other stake record, so parking DREAM there is not free. The charge is an
+  // eighth of unstaked decay, though, so without an aggregate bound a member
+  // could hold any amount at that discount with a conviction benefit
+  // attached. The per-item cap alone does not bound the park — one
   // member can hold max_content_stake_per_member on every item ever created.
   // Must be >= max_content_stake_per_member. Default 20,000 DREAM (2x the
   // per-item cap). Author bonds are not counted; they are slashable escrow

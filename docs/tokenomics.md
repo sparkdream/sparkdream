@@ -127,10 +127,12 @@ Supply Dynamics:
    └── Treasury share: Budget × 10% (recycled, not minted — see Treasury Recycling)
 
 2. SEASONAL STAKING REWARD POOL
-   ├── Pool: 25,000 DREAM minted at season start
-   ├── Distributed pro-rata each epoch: pool / remaining_epochs
-   ├── Effective APY: pool / total_staked (self-adjusting)
-   ├── More staked → lower yield; less staked → higher yield
+   ├── Budget per season: the smallest of 5% of last season's non-staking mints,
+   │   1,250 DREAM × (season + 1), and 25,000 DREAM; season 1 opens at 2,500
+   ├── Unspent budget carries into the next season (total still ≤ 25,000)
+   ├── Each epoch pays min(remaining pool / remaining epochs,
+   │   0.05% × total staked), pro-rata
+   ├── Small staked base → flat 0.05%/epoch; large staked base → diluted yield
    └── Pool exhaustion = zero rewards until next season
 
 3. COMMITTEE WORK (Interim Compensation)
@@ -198,8 +200,8 @@ Supply Dynamics:
    └── Applied to unstaked DREAM only
 
 5. STAKED DECAY (NEW)
-   ├── Rate: 0.05% per epoch (~18% annualized)
-   ├── Applied to all staked DREAM
+   ├── Rate: 0.025% per epoch (~8.7% annualized)
+   ├── Applied to stake records (not bonds or escrow)
    ├── Active stakers outpace decay with seasonal rewards
    └── Abandoned/idle stakes erode over time
 
@@ -286,13 +288,13 @@ func ApplyDREAMDecay(member) {
     
 }
 
-// Staked decay: 0.05% per epoch (~18% annualized), once per epoch on each
-// reward-bearing stake record (initiative, project, member, tag), never on
+// Staked decay: 0.025% per epoch (~8.7% annualized), once per epoch on each
+// stake record (initiative, project, member, tag, content), never on
 // the StakedDREAM aggregate: the record, its pool totals and the member's
 // aggregate shrink together. Escrow does not erode, so role bonds,
 // invitation and challenge locks, bounties and author bonds are exempt.
 func DecayStakes() {
-    for stake := range RewardBearingStakes() {
+    for stake := range StakeRecords() {
         stakedDecay := stake.Amount * StakedDecayRate
         stake.Amount -= stakedDecay
         stake.Staker.StakedDREAM -= stakedDecay
@@ -303,10 +305,10 @@ func DecayStakes() {
 
 Purpose of decay:
 - **Unstaked decay** (0.2%/epoch): Gentle inactivity tax — nudges members to stake without
-  forcing panic-staking that would dilute conviction signals. 4:1 ratio vs staked decay
+  forcing panic-staking that would dilute conviction signals. 8:1 ratio vs staked decay
   is enough to incentivize staking without distorting it
-- **Staked decay** (0.05%/epoch): Prevents infinite compounding — active stakers earning
-  seasonal rewards easily outpace it, but idle/abandoned stakes erode over time. Applies
+- **Staked decay** (0.025%/epoch): Prevents infinite compounding — stakers earning the
+  full 0.05%/epoch seasonal yield outpace it, but idle/abandoned stakes erode over time. Applies
   to stake records only: bonds and escrow (bonded roles, invitations, challenges,
   bounties) keep their face value and shrink only when slashed
 - **Grace period** (30 epochs): Gives new members time to earn and stake DREAM before
@@ -420,34 +422,40 @@ bounds the total minted either way.
 ### Staker Reward Calculation
 
 ```
-Seasonal Pool: P (25,000 DREAM per season)
+Season Budget: B = min(5% × last season's non-staking mints,
+                       1,250 DREAM × (season + 1),
+                       25,000 DREAM)
+                   + unspent budget carried over (total ≤ 25,000)
 Epochs Per Season: N (150)
-Epoch Reward Slice: R = P / N (~166.7 DREAM per epoch)
+Yield Cap: Y (0.05% per epoch)
 Staker's Stake: S (DREAM)
 Total Staked (all stakers): T (DREAM)
 
+Epoch Reward Slice: R = min(remaining pool / remaining epochs, Y × T)
 Staker Epoch Reward = R × (S / T)
-Effective APY = (P / T) annualized
+Crossover: the yield cap binds while T < B / (N × Y)
 
-Example (Season 1, total staked = 200,000 DREAM):
-├── Seasonal pool: 25,000 DREAM
-├── Epoch slice: 25,000 / 150 = 166.7 DREAM
+Example (Season 1, budget 2,500 DREAM, total staked = 20,000 DREAM):
+├── Crossover: 2,500 / (150 × 0.0005) = 33,333 DREAM, so the yield cap binds
+├── Epoch slice: 0.05% × 20,000 = 10 DREAM
 ├── Your stake: 1,000 DREAM
-├── Your share: 1,000 / 200,000 = 0.5%
-├── Your epoch reward: 166.7 × 0.005 = 0.83 DREAM
-├── Your season reward: 0.83 × 150 = 125 DREAM
-├── Effective APY: 125 / 1,000 × (365/150) = ~30%
+├── Your epoch reward: 10 × (1,000 / 20,000) = 0.5 DREAM
+├── Your season reward: 0.5 × 150 = 75 DREAM (7.5%)
+├── Staked decay over the season: ~37 DREAM
+├── Net: about +3.8% for the season
 
-Example (Season 3, total staked = 500,000 DREAM):
-├── Same pool: 25,000 DREAM
+Example (Season 1, budget 2,500 DREAM, total staked = 100,000 DREAM):
+├── Above the crossover, so the pool is divided
+├── Epoch slice: 2,500 / 150 = 16.7 DREAM
 ├── Your stake: 1,000 DREAM
-├── Your share: 1,000 / 500,000 = 0.2%
-├── Your season reward: 25,000 × 0.002 = 50 DREAM
-├── Effective APY: 50 / 1,000 × (365/150) = ~12%
+├── Your season reward: 2,500 × (1,000 / 100,000) = 25 DREAM (2.5%)
+├── Staked decay over the season: ~37 DREAM
+├── Net: about -1.2% for the season, before any completion bonus
 
-Note: As more DREAM enters the system and gets staked, effective
-APY naturally decreases. This prevents runaway compounding while
-still rewarding early and active participants.
+Note: Below the crossover every stake earns the same flat rate. Above
+it, yield falls as the staked base grows and drops below staked decay
+at twice the crossover. The completion bonus, paid only when the work
+ships, is then what makes a stake worth holding.
 ```
 
 ### Conviction Calculation
@@ -505,10 +513,10 @@ Season 1 Projection (conservative, 200 initiatives, avg 300 DREAM):
 GROSS MINTING:
 ├── Initiative completion (completer share): 54,000 DREAM
 ├── Initiative treasury share (recycled):     6,000 DREAM → treasury
-├── Seasonal staking pool:                   25,000 DREAM (capped)
+├── Seasonal staking pool:                    2,500 DREAM (season 1 budget)
 ├── Committee work:                           5,000 DREAM
 ├── Retroactive public goods:                15,000 DREAM (25% of 60K)
-├── Gross total:                            ~99,000 DREAM
+├── Gross total:                            ~76,500 DREAM
 
 TREASURY RECYCLING OFFSET:
 ├── Treasury receives: 6,000 DREAM (initiative shares)
@@ -516,25 +524,25 @@ TREASURY RECYCLING OFFSET:
 ├── Treasury funds retro PGF: -1,000 DREAM (partial cover)
 ├── Net treasury change: 0 DREAM
 ├── Net minting avoided: -6,000 DREAM (interims + partial retro funded by treasury)
-├── Actual new DREAM minted: ~93,000 DREAM
+├── Actual new DREAM minted: ~70,500 DREAM
 
 BURNS:
 ├── Unstaked decay (0.2%/epoch on ~50K avg):  ~3,000 DREAM
-├── Staked decay (0.05%/epoch on ~200K):     ~15,000 DREAM
+├── Staked decay (0.025%/epoch on ~200K):     ~7,500 DREAM
 ├── Failed challenges:                        ~2,000 DREAM
 ├── Transfer tax:                             ~1,000 DREAM
 ├── Slashing:                                 ~2,000 DREAM
-├── Total burned:                            ~23,000 DREAM
+├── Total burned:                            ~15,500 DREAM
 
-NET: +70,000 DREAM circulating
+NET: +55,000 DREAM circulating
 
 Key differences from original model:
-├── Staking rewards capped at 25K (was uncapped ~10K but would grow)
-├── Staked decay adds ~15K burn (was zero) — primary burn mechanism
+├── Staking rewards bounded by the season budget, 2.5K in season 1 (was uncapped ~10K but would grow)
+├── Staked decay adds ~7.5K burn (was zero) — primary burn mechanism
 ├── Unstaked decay reduced to ~3K (was ~20K) — conviction signal quality > burn volume
 ├── Treasury recycling offsets ~6K minting (was zero)
 ├── Retro PGF reduced to 15K (was fixed 50K)
-├── Mint/burn ratio: 4:1 (was 5:1, improves as supply grows due to proportional burn)
+├── Mint/burn ratio: about 4.5:1 (was 5:1, improves as supply grows due to proportional burn)
 ```
 
 ### Long-term Sustainability
@@ -630,7 +638,7 @@ Conclusion: Not profitable at scale
 Economic:
 ├── MaxStakingRewardsPerSeason: Currently 25,000 DREAM (seasonal pool cap)
 ├── UnstakedDecayRate: Currently 0.2%/epoch
-├── StakedDecayRate: Currently 0.05%/epoch
+├── StakedDecayRate: Currently 0.025%/epoch
 ├── NewMemberDecayGraceEpochs: Currently 30 (~1 month)
 ├── TransferTaxRate: Currently 3%
 ├── CompleterShare: Currently 90%

@@ -1010,22 +1010,26 @@ The counters hold the outgoing season's totals when `InitSeasonalPool` runs, so 
 Each epoch distributes `min(pool / remaining_epochs, staking_reward_yield_per_epoch * total_staked)` pro-rata to initiative and project stakers. **Both halves of that minimum are load-bearing.** Per-unit yield is `pool / total_staked`, which does not self-adjust downward as the staked base shrinks — it diverges. A devnet running 1.47 DREAM as its entire staked base handed the whole season budget to three dust stakes; `acc_per_share` climbed until settling any one of them exceeded `max_dream_mint_per_epoch`, at which point every path that settles a stake reverted — claim, unstake, and initiative completion alike, stranding an initiative in `IN_REVIEW` past its challenge window. The per-epoch yield cap is what bounds that. What it withholds stays in `SeasonalPoolRemaining` rather than being distributed or dropped, so a season that opens quiet can still pay out in full if staking picks up before it closes. Likewise, an epoch with nothing staked leaves its slice in the pool rather than spending it into a void.
 
 **Which half of that minimum binds, and what follows.** The two terms cross at
-`total_staked = budget / (season_duration_epochs * staking_reward_yield_per_epoch)`
-— with the default 25,000 DREAM budget over 150 epochs at 0.05%/epoch, that is
-**333,333 DREAM staked**, roughly 13x the genesis DREAM supply. Below it the
-yield cap binds and emission is simply `staking_reward_yield_per_epoch *
-total_staked`: a flat interest rate, not a divided pool, with no dilution
-between stakers and no competition for a fixed budget. `seasonalPoolBudget`'s
-three sizing terms (`max_staking_rewards_per_season`, `staking_pool_mint_share`,
-`staking_pool_cap_base`/`_rate`) therefore do not affect the outcome at any
-staked base this chain will see soon. What they withhold now carries over:
-`InitSeasonalPool` adds the outgoing season's unspent `SeasonalPoolRemaining`
-to the incoming budget and re-caps the total at `max_staking_rewards_per_season`,
-so a season that opened quiet pays out what was withheld once staking picks up,
-in that season or the next, instead of the budget being discarded at the
-rollover. They are a ceiling held in reserve for a chain
-whose staked base has grown past the crossover; until then
-`staking_reward_yield_per_epoch` is the only live knob. Net of
+`total_staked = budget / (season_duration_epochs * staking_reward_yield_per_epoch)`.
+With a budget at the 25,000 DREAM ceiling over 150 epochs at 0.05%/epoch, that
+is **333,333 DREAM staked**. Early budgets sit far below the ceiling, because
+the schedule term bounds them: season 1 (the first season, opened at genesis)
+has 2,500 DREAM, so its crossover is **33,333 DREAM staked**, about 1.3x the
+genesis DREAM supply, and the schedule raises it by 16,667 per season. Below
+the crossover the yield cap binds and emission is simply
+`staking_reward_yield_per_epoch * total_staked`: a flat interest rate, not a
+divided pool, with no dilution between stakers and no competition for a fixed
+budget. Above it the slice is the divided pool, yield per staked DREAM falls as
+the base grows, and at twice the crossover (66,667 DREAM staked in season 1) it
+equals `staked_decay_rate`, so a stake nets zero before the completion bonus.
+`seasonalPoolBudget`'s three sizing terms (`max_staking_rewards_per_season`,
+`staking_pool_mint_share`, `staking_pool_cap_base`/`_rate`) therefore decide
+the outcome as soon as the staked base passes the season's crossover. What
+they withhold carries over: `InitSeasonalPool` adds the outgoing season's
+unspent `SeasonalPoolRemaining` to the incoming budget and re-caps the total at
+`max_staking_rewards_per_season`, so a season that opened quiet pays out what
+was withheld once staking picks up, in that season or the next, instead of the
+budget being discarded at the rollover. While the yield cap binds, net of
 `staked_decay_rate` (0.025%/epoch) the real yield is ~0.025%/epoch — 3.75% over
 a 150-epoch season.
 
@@ -5538,7 +5542,7 @@ func (k Keeper) EndBlocker(ctx context.Context) error {
     // pass completes. The pass cursor is not exported at genesis: an export
     // mid-pass restarts it (idempotent for members; stakes already visited
     // in that pass decay once more).
-    // Unstaked decay: 0.2%/epoch, per member. Staked decay: 0.05%/epoch,
+    // Unstaked decay: 0.2%/epoch, per member. Staked decay: 0.025%/epoch,
     // per reward-bearing stake record (decayStakes), moving the stake, its
     // pool denominators, its reward debt, and the member aggregates in
     // lockstep. New members (joined < NewMemberDecayGraceEpochs ago) are

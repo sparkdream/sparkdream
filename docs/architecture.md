@@ -1035,7 +1035,7 @@ approves project DREAM budget
     └── Display name appeal stakes (burned on loss)
 
 Additional DREAM minting sources:
-    ├── Seasonal staking pool (25,000 DREAM/season, pro-rata, self-adjusting APY)
+    ├── Seasonal staking pool (budget sized from last season's mints, at most 25,000 DREAM/season; yield capped at 0.05%/epoch)
     ├── Interim compensation (50-1000 DREAM, treasury-funded first)
     ├── Retroactive public goods funding (25% of initiative minting, 10K-75K, treasury-funded first)
     └── x/reveal tranche payouts (minus 20% holdback)

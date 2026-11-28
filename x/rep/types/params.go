@@ -236,7 +236,7 @@ func DefaultParams() Params {
 		// content stakes, not the total, so this is what actually bounds it.
 		// (Content stakes earn no DREAM but are charged StakedDecayRate like
 		// any other staked position — see decayStakes.) Default 2x the
-		// per-item cap; see params.proto field 142.
+		// per-item cap; see params.proto field 135.
 		MaxTotalContentStakePerMember: math.NewInt(20000000000), // 20,000 DREAM across all content stakes
 		MaxAuthorBondPerContent:       math.NewInt(1000000000),  // 1,000 DREAM max author bond per content item
 		AuthorBondSlashOnModeration:   true,                     // Slash author bonds when content is moderated
