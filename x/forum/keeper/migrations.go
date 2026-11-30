@@ -7,6 +7,7 @@ import (
 	"cosmossdk.io/collections"
 
 	"sparkdream/x/forum/types"
+	reptypes "sparkdream/x/rep/types"
 )
 
 // staleCategoryRoot reports whether a RootsByCategory entry names something
@@ -50,4 +51,31 @@ func (k Keeper) PruneStaleCategoryRoots(ctx context.Context) (int, error) {
 		}
 	}
 	return len(stale), nil
+}
+
+// MigrateSentinelBondLimits is part of the v1 -> v2 migration.
+// max_sentinel_bond and sentinel_inactivity_unbond_epochs are new params,
+// which decode as unset on a running network; it sets them to this build's
+// defaults and writes the sentinel's BondedRoleConfig through to x/rep again.
+// Bonds already above the cap are left to x/rep's per-epoch sweep, which
+// queues the excess for unbonding.
+func (k Keeper) MigrateSentinelBondLimits(ctx context.Context) error {
+	params, err := k.Params.Get(ctx)
+	if errors.Is(err, collections.ErrNotFound) {
+		// No stored params: nothing to migrate.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defaults := types.DefaultParams()
+	params.MaxSentinelBond = reptypes.MigratedMaxRoleBond(defaults.MaxSentinelBond, params.MinSentinelBondInt())
+	params.SentinelInactivityUnbondEpochs = defaults.SentinelInactivityUnbondEpochs
+	params.CurationReciprocalCooldownEpochs = defaults.CurationReciprocalCooldownEpochs
+	params.MaxRewardedCurationsPerEpoch = defaults.MaxRewardedCurationsPerEpoch
+	params.MaxRewardedCurationsPerSeason = defaults.MaxRewardedCurationsPerSeason
+	if err := k.Params.Set(ctx, params); err != nil {
+		return err
+	}
+	return k.SyncSentinelBondedRoleConfig(ctx, params)
 }

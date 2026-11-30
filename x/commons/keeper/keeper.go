@@ -120,6 +120,10 @@ type Keeper struct {
 	// from x/staking.
 	TreasuryStakers collections.KeySet[string]
 
+	// GroupsByParent indexes direct child groups by their parent policy address:
+	// (parent_policy_address, child_group_name) -> empty.
+	GroupsByParent collections.KeySet[collections.Pair[string, string]]
+
 	// Recurring-spend storage moved to session.Grants as RECURRING_PULL
 	// variants; queries project on-the-fly. See query_recurring_spend.go.
 }
@@ -275,6 +279,10 @@ func NewKeeper(
 			collections.StringValue,
 		),
 		TreasuryStakers: collections.NewKeySet(sb, types.TreasuryStakersKey, "treasuryStakers", collections.StringKey),
+		GroupsByParent: collections.NewKeySet(
+			sb, types.GroupsByParentKey, "groupsByParent",
+			collections.PairKeyCodec(collections.StringKey, collections.StringKey),
+		),
 
 		// Recurring Spend collections were removed by the M10 migration.
 		// Schedules live in session.Grants as RECURRING_PULL variants.

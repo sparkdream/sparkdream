@@ -48,6 +48,9 @@ func (k Keeper) terminateEscrowsForZeroing(ctx context.Context, member string) e
 	if err := k.forfeitPendingInvitationsForZeroing(ctx, addrs); err != nil {
 		return err
 	}
+	if err := k.settleHeldInvitationStakesForZeroing(ctx, addrs); err != nil {
+		return err
+	}
 	if err := k.dropReviewBountyContributions(ctx, addrs); err != nil {
 		return err
 	}

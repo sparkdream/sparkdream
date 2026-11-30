@@ -899,6 +899,14 @@ message Params {
   uint32 media_min_trust_level = 57;
   string media_author_bond_min = 58;  // math.Int
   string media_scan_fee = 59;  // math.Int
+  // Idle-bond limits for the sentinel role, governance only, projected into
+  // x/rep's BondedRoleConfig (x-rep-spec.md "Idle-bond limits").
+  string max_sentinel_bond = 60;                 // math.Int string; "" or "0" = no cap (default 2,500 DREAM)
+  uint64 sentinel_inactivity_unbond_epochs = 61; // x/rep epochs; 0 = never (default 30)
+  // Curation DREAM anti-farming caps (enforced in confirmCurationProposal).
+  uint64 curation_reciprocal_cooldown_epochs = 62; // min epochs between rewarded curations for same (sentinel, author) pair (default 7)
+  uint64 max_rewarded_curations_per_epoch = 63;    // max rewarded curations per sentinel per epoch (default 5; 0 = unlimited)
+  uint64 max_rewarded_curations_per_season = 64;   // max rewarded curations per sentinel per season (default 100; 0 = unlimited)
 }
 ```
 
@@ -1062,7 +1070,7 @@ The following genesis fields from the original design are **not in the current i
 | Field | Reason |
 |-------|--------|
 | `reward_pool` | Sentinel reward pool accumulation not yet implemented |
-| `jury_pool` | Removed — jurors compensated via x/rep DREAM minting; appeal fee remainder burned |
+| `jury_pool` | Removed — jurors compensated via x/rep DREAM minting; forum appeals post the x/rep appeal bond (no separate appeal fee) |
 | `total_tags` | Tracked implicitly via tag collection |
 | `current_reward_epoch` | Reward epoch system not yet implemented |
 | `last_gc_block` | GC uses simpler expiration queue approach |
@@ -4187,6 +4195,8 @@ Sentinel withdraws bonded DREAM (exits the sentinel role or reduces bond at loss
 | `role_type` | `RoleType` | `ROLE_TYPE_CONTENT_SENTINEL` |
 | `amount` | `string` | DREAM amount to unbond |
 
+**Idle-bond limits.** A sentinel bond is capped at `max_sentinel_bond`, and a sentinel who takes no moderation action for `sentinel_inactivity_unbond_epochs` x/rep epochs, while other sentinels act, has the uncommitted bond queued for unbonding by x/rep. Both are governance-only params (`MsgUpdateParams` writes the role config through to x/rep); see "Idle-bond limits" in [x-rep-spec.md](x-rep-spec.md).
+
 **Logic** (implemented in rep, with forum-side active-appeal checks enforced via the `total_committed_bond` reservation model):
 1. Load `BondedRole(ROLE_TYPE_CONTENT_SENTINEL, addr)`.
 2. Fail with `ErrBondedRoleNotFound` if not a sentinel.
@@ -6540,7 +6550,7 @@ Anonymous posts differ from regular posts in lifecycle:
 
 Anonymous posts are always permanent because ephemeral posts require author interaction (member replies to "promote" them), and the anonymous author's identity is unknown. x/shield's nullifier scoping (one post per member per 3-epoch window) and per-identity rate limiting prevent abuse of permanent storage.
 
-**Conviction propagation:** Both regular and anonymous posts can reference an x/rep initiative via `initiative_id`. When a post accumulates community conviction stakes (via `STAKE_TARGET_FORUM_CONTENT`), x/rep's `GetPropagatedConviction()` multiplies the content's total conviction by `conviction_propagation_ratio` (default 10%) and adds it as external conviction to the referenced initiative. This creates a virtuous cycle: popular discussion content accelerates the linked initiative's completion.
+**Conviction propagation:** Both regular and anonymous posts can reference an x/rep initiative via `initiative_id`. When a post accumulates community conviction stakes (via `STAKE_TARGET_FORUM_CONTENT`), x/rep multiplies each external staker's raw content conviction by `conviction_propagation_ratio` (default 10%) and folds it into that canonical staker's direct initiative raw conviction before applying `sqrt` dampening, the `max_conviction_share_per_member` cap, and trust-level weighting. This creates a virtuous cycle where popular discussion content accelerates the linked initiative's completion without bypassing quadratic dampening or per-member caps.
 
 **Conviction renewal for ephemeral posts:** When an ephemeral (non-member) post with an initiative reference reaches its TTL expiry, the EndBlocker checks if the post's conviction score meets `conviction_renewal_threshold`. If so, the post enters "conviction-sustained" state — its TTL is extended by `conviction_renewal_period` and it survives garbage collection. This allows community-valued ephemeral content to persist as long as it maintains conviction support. See §7.2.1 for details.
 
@@ -6615,11 +6625,11 @@ Forum posts (both regular and anonymous) can optionally reference an x/rep initi
 
 2. **Conviction staking:** Community members stake DREAM on forum content via x/rep's `Stake` message with `target_type = STAKE_TARGET_FORUM_CONTENT` and `target_id = post_id`. Conviction is time-weighted: `conviction = amount * min(1, t / (2 * half_life))` where `half_life = 14 epochs`.
 
-3. **Propagation:** When x/rep evaluates an initiative's completion, it calls `GetPropagatedConviction(initiativeID)` which:
-   - Iterates all content items linked to the initiative (across blog and forum modules)
-   - For each linked item, queries `GetContentConviction()` to get its current conviction score
-   - Sums all content conviction and multiplies by `conviction_propagation_ratio` (default 10%, configurable via x/rep params)
-   - The propagated conviction counts as **external conviction** on the initiative (satisfying the 50% external requirement)
+3. **Propagation:** When x/rep evaluates an initiative's conviction, it calls `GetPropagatedRawConvictionByStakerIn()` which:
+   - Iterates all content items linked to the initiative (across blog, forum, and collect modules)
+   - Aggregates external (non-affiliated, outside 1 invitation hop) content conviction × `conviction_propagation_ratio` (default 10%) per **canonical staker**
+   - Folds each staker's raw propagated conviction into that staker's direct initiative raw conviction before applying `sqrt` dampening, the `max_conviction_share_per_member` (35%) cap, and trust-level external conviction weights
+   - The resulting marginal external conviction counts toward **external conviction** on the initiative without bypassing quadratic dampening or per-member caps
 
 4. **Link cleanup:** When a post is tombstoned (TTL expiry), soft-deleted, or hidden-expired, the keeper calls `repKeeper.RemoveContentInitiativeLink()` to clean up the propagation link.
 
@@ -6835,12 +6845,40 @@ Every sentinel reservation has exactly one terminal path:
   it. At most `MaxRewardedCurationsPerEpoch` (10) curations per sentinel
   reward epoch are rewarded; past the cap, or without an independent
   endorser, the reply is still accepted but nothing is minted or recorded.
-- A confirmed curation never clears the sentinel's overturn streak (x/rep
-  `UpheldKeepsStreak`): it counts in the accuracy ring, not as a verdict that
-  resets `consecutive_overturns`. A rejected proposal is reported through
-  x/rep `RecordRoleRejection`: an accuracy miss that extends no streak, starts
-  no overturn cooldown and cannot demote (an author's "no" is their say-so,
-  not a verdict on a contested action).
+- Two more limits apply to the reward: `curation_reciprocal_cooldown_epochs`
+  between rewarded curations of the same (sentinel, thread author) pair, in
+  either direction, and `max_rewarded_curations_per_season` per sentinel.
+  Their records (`CurationPairCooldown`, `CurationSeasonCount`) are written
+  under the canonical address of each member and read across the member's
+  recent addresses (x/rep `RecentAddressesOf`: the canonical address plus up
+  to `MaxRecentAliases` addresses migrated away from inside
+  `AliasDedupHorizonEpochs`), for the sentinel and the thread author alike.
+  The season count is the sum over the sentinel's addresses; the cooldown is
+  the latest epoch over every pair of the two members' addresses. A key
+  migration therefore resets neither. x/forum registers no migration hook for
+  these records; an address that stopped being canonical longer ago than the
+  dedup horizon is no longer read, and every season fits inside that horizon.
+  The alias sets are read only while the curation can still be rewarded.
+  Neither collection grows with the life of the chain: the EndBlocker
+  (`PruneCurationLimits`, at most 25 records of each per block) removes the
+  counts of seasons before the current one and, on a round-robin pass from a
+  stored cursor, the pair records whose cooldown has run out under the current
+  `curation_reciprocal_cooldown_epochs` (all of them while it is 0). A record
+  is dropped by the same comparison that reads it, so pruning never re-opens a
+  reward. The cursor is not a genesis field.
+- An auto-confirm in the EndBlocker runs in a cache context that is written
+  only when the whole confirmation succeeds. When it fails (for example the
+  reward mint fails), nothing it wrote is kept (`confirmed_proposals`, the
+  x/rep role counters, the pair cooldown, the season count), the proposal is
+  cleared and the queue entry dropped, so the thread is free for a new
+  proposal.
+- A confirmed curation never clears the sentinel's overturn streak, does not
+  credit the contested-verdict accuracy ring, and does not bump
+  `epoch_appeals_resolved` (x/rep `UpheldKeepsStreak`), so mutual curations
+  cannot manufacture sentinel SPARK-pool eligibility or undo overturned hides.
+  A rejected proposal is reported through x/rep `RecordRoleRejection`: an
+  accuracy miss that extends no streak, starts no overturn cooldown and cannot
+  demote (an author's "no" is their say-so, not a verdict on a contested action).
 - Sentinel reply pins get the moderation gates: `moderation_paused`, the
   overturn cooldown, `MaxSentinelPinsPerEpoch` (20, `ErrPinLimitExceeded`
   1571) and no self-pins (`ErrCannotPinOwnReply`). Every pin needs an ACTIVE
@@ -6921,7 +6959,10 @@ knows the removed tag). `ArchiveMetadata` gains `last_unarchived_at`.
 `HideRecordExpiry`, `LockRecordExpiry`, `MoveRecordExpiry`,
 `BountiesByCreator`, `BountiesByExpiry`, `ActiveBountyByThread`,
 `FollowersByThread`, `ThreadsByFollower`, `RootsByCategory` (DELETED roots
-skipped) (and the `ThreadFollow` key is the
+skipped), `LockedRoots` (every locked root, DELETED ones included: a soft
+delete leaves a locked thread in the index and the `LockedThreads` query
+filters on `locked` alone, so the import rebuilds what the live chain holds)
+(and the `ThreadFollow` key is the
 `<follower>:<thread_id>` key the handler writes), the active and released
 stake indexes, and `PostConvictionStakeSeq`.
 

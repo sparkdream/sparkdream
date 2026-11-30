@@ -1,11 +1,10 @@
 package rep
 
 import (
-	"math/rand"
-
 	"github.com/cosmos/cosmos-sdk/types/module"
 	simtypes "github.com/cosmos/cosmos-sdk/types/simulation"
 	"github.com/cosmos/cosmos-sdk/x/simulation"
+	"math/rand"
 
 	repsimulation "sparkdream/x/rep/simulation"
 	"sparkdream/x/rep/types"
@@ -913,6 +912,51 @@ func (am AppModule) WeightedOperations(simState module.SimulationState) []simtyp
 	operations = append(operations, simulation.NewWeightedOperation(
 		weightMsgEndorseExpertWitness,
 		repsimulation.SimulateMsgEndorseExpertWitness(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgSponsorInitiative          = "op_weight_msg_rep"
+		defaultWeightMsgSponsorInitiative int = 100
+	)
+
+	var weightMsgSponsorInitiative int
+	simState.AppParams.GetOrGenerate(opWeightMsgSponsorInitiative, &weightMsgSponsorInitiative, nil,
+		func(_ *rand.Rand) {
+			weightMsgSponsorInitiative = defaultWeightMsgSponsorInitiative
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgSponsorInitiative,
+		repsimulation.SimulateMsgSponsorInitiative(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgReclaimSponsorship          = "op_weight_msg_rep"
+		defaultWeightMsgReclaimSponsorship int = 100
+	)
+
+	var weightMsgReclaimSponsorship int
+	simState.AppParams.GetOrGenerate(opWeightMsgReclaimSponsorship, &weightMsgReclaimSponsorship, nil,
+		func(_ *rand.Rand) {
+			weightMsgReclaimSponsorship = defaultWeightMsgReclaimSponsorship
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgReclaimSponsorship,
+		repsimulation.SimulateMsgReclaimSponsorship(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgReserveInitiativeSpark          = "op_weight_msg_rep"
+		defaultWeightMsgReserveInitiativeSpark int = 100
+	)
+
+	var weightMsgReserveInitiativeSpark int
+	simState.AppParams.GetOrGenerate(opWeightMsgReserveInitiativeSpark, &weightMsgReserveInitiativeSpark, nil,
+		func(_ *rand.Rand) {
+			weightMsgReserveInitiativeSpark = defaultWeightMsgReserveInitiativeSpark
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgReserveInitiativeSpark,
+		repsimulation.SimulateMsgReserveInitiativeSpark(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
 	))
 
 	return operations

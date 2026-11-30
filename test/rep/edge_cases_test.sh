@@ -114,7 +114,7 @@ fi
 
 # A member cannot approve their own project alone (REP-E-105): alice's
 # projects are approved by an Operations Committee proposal.
-ops_approve_project_budget "$PROJECT_ID" "100000000" "10000000" > /dev/null 2>&1
+ops_approve_project_budget "$PROJECT_ID" "100000000" "0" > /dev/null 2>&1
 
 echo "[ OK ] Project created: ID $PROJECT_ID"
 

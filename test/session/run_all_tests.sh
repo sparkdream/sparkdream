@@ -465,6 +465,11 @@ if [ "$RUN_BYPASS" = true ]; then
     run_test "Recurring Pull CLI Tests" "recurring_pull_cli_test.sh"
 fi
 
+# Layer 2 & Layer 3 x/rep value budgets (MsgReserveInitiativeSpark forbidden + per-session DREAM caps).
+if [ "$RUN_EXEC" = true ]; then
+    run_test "Session Rep Budget Tests" "rep_budget_test.sh"
+fi
+
 # Native multisig account: CLI multisign flow, membership, ZK key
 # register/clear with the fingerprint helper, hot-key session, SignIn grant
 # (docs/multisig-accounts.md).

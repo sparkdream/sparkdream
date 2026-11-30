@@ -53,10 +53,19 @@ type federationGenesisParams struct {
 	MinVerifierBond           math.Int
 	VerifierRecoveryThreshold math.Int
 	VerifierSlashAmount       math.Int
+	// MaxVerifierBond is the bond cap as a math.Int string; "0" = no cap
+	// (the test build, whose min bond is small and whose suites bond freely).
+	MaxVerifierBond string
 
 	// OperatorRewardEpochBlocks is per-network so testparams can drive a
 	// distribution in seconds rather than days.
 	OperatorRewardEpochBlocks uint64
+	// MaxOperatorRewardPerEpoch bounds one operator address's payout per
+	// distribution (bond-denom micro-units); zero disables the cap.
+	MaxOperatorRewardPerEpoch math.Int
+	// MaxVerificationsPerSourcePerEpoch caps how many verifications from the
+	// same (peer_id, creator_identity) count toward min_epoch_verifications.
+	MaxVerificationsPerSourcePerEpoch uint32
 }
 
 // Default parameter values — network-independent constants.
@@ -144,24 +153,28 @@ func DefaultParams() Params {
 		RateLimitWindow:           gp.RateLimitWindow,
 
 		// Verification
-		MinVerifierTrustLevel:        DefaultMinVerifierTrustLevel,
-		MinVerifierBond:              gp.MinVerifierBond,
-		VerifierRecoveryThreshold:    gp.VerifierRecoveryThreshold,
-		VerifierSlashAmount:          gp.VerifierSlashAmount,
-		VerificationWindow:           gp.VerificationWindow,
-		ChallengeWindow:              gp.ChallengeWindow,
-		ChallengeFeeAmount:           gp.ChallengeFeeAmount,
-		ChallengeJuryDeadline:        gp.ChallengeJuryDeadline,
-		VerifierDemotionCooldown:     gp.VerifierDemotionCooldown,
-		VerifierUnbondCooldown:       gp.VerifierUnbondCooldown,
-		VerifierOverturnBaseCooldown: gp.VerifierOverturnBaseCooldown,
-		UpheldToResetOverturns:       DefaultUpheldToResetOverturns,
+		MinVerifierTrustLevel:          DefaultMinVerifierTrustLevel,
+		MinVerifierBond:                gp.MinVerifierBond,
+		VerifierRecoveryThreshold:      gp.VerifierRecoveryThreshold,
+		VerifierSlashAmount:            gp.VerifierSlashAmount,
+		VerificationWindow:             gp.VerificationWindow,
+		ChallengeWindow:                gp.ChallengeWindow,
+		ChallengeFeeAmount:             gp.ChallengeFeeAmount,
+		ChallengeJuryDeadline:          gp.ChallengeJuryDeadline,
+		VerifierDemotionCooldown:       gp.VerifierDemotionCooldown,
+		VerifierUnbondCooldown:         gp.VerifierUnbondCooldown,
+		MaxVerifierBond:                gp.MaxVerifierBond,
+		VerifierInactivityUnbondEpochs: reptypes.DefaultRoleInactivityUnbondEpochs(),
+		VerifierOverturnBaseCooldown:   gp.VerifierOverturnBaseCooldown,
+		UpheldToResetOverturns:         DefaultUpheldToResetOverturns,
 
 		// Bridge operator compensation
 		OperatorRewardInflationShare:        DefaultOperatorRewardInflationShare,
 		MaxOperatorRewardPool:               DefaultMaxOperatorRewardPool,
 		OperatorRewardPoolOverflowBurnRatio: DefaultOperatorRewardPoolOverflowBurnRate,
 		OperatorRewardEpochBlocks:           gp.OperatorRewardEpochBlocks,
+		MaxOperatorRewardPerEpoch:           gp.MaxOperatorRewardPerEpoch,
+		MaxVerificationsPerSourcePerEpoch:   gp.MaxVerificationsPerSourcePerEpoch,
 		MinEpochVerifiedSubmissions:         DefaultMinEpochVerifiedSubmissions,
 		MaxUnverifiedRate:                   DefaultMaxUnverifiedRate,
 
@@ -280,6 +293,10 @@ func (p Params) validateWithBounds(floors ParamFloors, anonWindow time.Duration)
 		}
 	}
 
+	if !p.MaxOperatorRewardPerEpoch.IsNil() && p.MaxOperatorRewardPerEpoch.IsNegative() {
+		return fmt.Errorf("max_operator_reward_per_epoch must be non-negative (got %s)", p.MaxOperatorRewardPerEpoch.String())
+	}
+
 	// min_verifier_bond must be positive (non-zero); the others can be
 	// zero if gov wants to disable that mechanism.
 	if !p.MinVerifierBond.IsPositive() {
@@ -304,6 +321,12 @@ func (p Params) validateWithBounds(floors ParamFloors, anonWindow time.Duration)
 		return fmt.Errorf(
 			"verifier_slash_amount (%s) must not exceed min_verifier_bond (%s)",
 			p.VerifierSlashAmount.String(), p.MinVerifierBond.String())
+	}
+
+	// --- Idle-bond limits (x/rep role_idle_sweep.go) ---
+	if err := reptypes.ValidateRoleBondLimits("verifier", p.MaxVerifierBond, p.MinVerifierBond,
+		p.VerifierInactivityUnbondEpochs); err != nil {
+		return err
 	}
 
 	// --- LegacyDec ranges: [0, 1] (inclusive) ---

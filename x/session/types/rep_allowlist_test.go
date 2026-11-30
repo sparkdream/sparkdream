@@ -45,6 +45,8 @@ func TestRepSessionAllowlist(t *testing.T) {
 		"/sparkdream.rep.v1.MsgApproveInitiative", "/sparkdream.rep.v1.MsgFundInitiativeBounty",
 		"/sparkdream.rep.v1.MsgTransferDream", "/sparkdream.rep.v1.MsgBondRole",
 		"/sparkdream.rep.v1.MsgCreateChallenge", "/sparkdream.rep.v1.MsgInviteMember",
+		// Sponsoring moves the signer's own SPARK, and so does taking it back.
+		"/sparkdream.rep.v1.MsgSponsorInitiative", "/sparkdream.rep.v1.MsgReclaimSponsorship",
 	} {
 		require.True(t, methods[url], "%s is not an x/rep message", url)
 		require.False(t, allowed[url], "%s must stay wallet-signed", url)

@@ -70,6 +70,27 @@ func (k Keeper) computeCreatorResidual(ctx sdk.Context, market types.Market) (ma
 		if market.SettlementPriceYes == nil {
 			return math.ZeroInt(), fmt.Errorf("market %d in %s with non-zero pools but no settlement price", market.Index, market.Status)
 		}
+		// A RESOLVED_INVALID market settles at the time-weighted price, which
+		// is not the pools' own LMSR price once anybody traded: the entropy
+		// formula below would then misstate what is left, so the residual is
+		// taken from what the market holds. A market settled at its own pool
+		// price (every CANCELLED market, and INVALID markets resolved before
+		// the time-weighted settlement or without TWAP fields) keeps the
+		// entropy formula, so its residual is computed exactly as before.
+		spot, err := types.SettlementPriceYes(ctx, b, qYes, qNo)
+		if err != nil {
+			return math.ZeroInt(), err
+		}
+		if !spot.Equal(*market.SettlementPriceYes) {
+			residual, err := types.CreatorResidualAtPrice(ctx, b, qYes, qNo, *market.SettlementPriceYes)
+			if err != nil {
+				return math.ZeroInt(), err
+			}
+			// Not capped at InitialLiquidity: traders who bought above the
+			// settlement price paid for the difference, and it is backed
+			// by C(q).
+			return residual.TruncateInt(), nil
+		}
 		residual, err := types.CreatorResidualSettled(ctx, b, *market.SettlementPriceYes)
 		if err != nil {
 			return math.ZeroInt(), err

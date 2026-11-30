@@ -12,9 +12,12 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
-// GetMemberStakePool retrieves the stake pool for a member
+// GetMemberStakePool retrieves the stake pool for a member. The pool is keyed
+// by the member's canonical address: finalization re-keys it, while the stakes
+// that back it keep the target address they were opened with, so every reader
+// resolves the alias first.
 func (k Keeper) GetMemberStakePool(ctx context.Context, member sdk.AccAddress) (types.MemberStakePool, error) {
-	pool, err := k.MemberStakePool.Get(ctx, member.String())
+	pool, err := k.MemberStakePool.Get(ctx, k.Canonical(ctx, member.String()))
 	if err != nil {
 		return types.MemberStakePool{}, err
 	}
@@ -85,7 +88,13 @@ func (k Keeper) updateStakePoolTotals(ctx context.Context, stake types.Stake, de
 // adjustMemberContentStaked moves a member's aggregate content-stake total by
 // delta, floored at zero. Read and written directly (not via GetMember) so a
 // pure counter adjustment never rides the lazy-decay write path.
+//
+// A stake record keeps the address it was opened under, so the member that
+// now carries the aggregate is found through the alias: read raw, a staker
+// who migrated has no record under the old address and every later mutation
+// of the stake (decay, unstake, zeroing) would fail.
 func (k Keeper) adjustMemberContentStaked(ctx context.Context, staker string, delta math.Int) error {
+	staker = k.Canonical(ctx, staker)
 	member, err := k.Member.Get(ctx, staker)
 	if err != nil {
 		// CreateStake validated membership before locking; a missing record
@@ -111,8 +120,13 @@ func clampPoolTotal(ctx context.Context, label string, current, delta math.Int) 
 	return updated
 }
 
-// updateMemberStakePoolTotal moves a member pool's staked denominator.
+// updateMemberStakePoolTotal moves a member pool's staked denominator. The
+// pool lives under the target's canonical address (see GetMemberStakePool);
+// keyed by the stake's stored target, a stake opened before the target
+// migrated would move a phantom pool under the tombstone and leave the real
+// denominator inflated.
 func (k Keeper) updateMemberStakePoolTotal(ctx context.Context, memberAddr string, delta math.Int) error {
+	memberAddr = k.Canonical(ctx, memberAddr)
 	pool, err := k.MemberStakePool.Get(ctx, memberAddr)
 	if err != nil {
 		if errors.Is(err, collections.ErrNotFound) {
@@ -216,7 +230,8 @@ func (k Keeper) ReconcileStakePoolTotals(ctx context.Context) error {
 				projectTotals[stake.TargetId] = stake.Amount
 			}
 		case types.StakeTargetType_STAKE_TARGET_MEMBER:
-			addTo(memberTotals, stake.TargetIdentifier, stake.Amount)
+			// Pools are keyed by the target's canonical address.
+			addTo(memberTotals, k.Canonical(ctx, stake.TargetIdentifier), stake.Amount)
 		case types.StakeTargetType_STAKE_TARGET_TAG:
 			addTo(tagTotals, stake.TargetIdentifier, stake.Amount)
 		default:
@@ -224,7 +239,9 @@ func (k Keeper) ReconcileStakePoolTotals(ctx context.Context) error {
 			// by max_total_content_stake_per_member. Author bonds are escrow
 			// and are not counted.
 			if types.IsContentConvictionType(stake.TargetType) {
-				addTo(contentTotals, stake.Staker, stake.Amount)
+				// The aggregate sits on the member that now carries the
+				// staker's address.
+				addTo(contentTotals, k.Canonical(ctx, stake.Staker), stake.Amount)
 			}
 		}
 		return false, nil
@@ -336,7 +353,10 @@ func (k Keeper) AccumulateMemberStakeRevenue(ctx context.Context, memberAddr sdk
 
 	revenueShare := amount.ToLegacyDec().Mul(params.MemberStakeRevenueShare).TruncateInt()
 
-	pool, err := k.MemberStakePool.Get(ctx, memberAddr.String())
+	// The assignee stored on an initiative may be an address the member has
+	// since migrated away from; the pool followed the member.
+	poolKey := k.Canonical(ctx, memberAddr.String())
+	pool, err := k.MemberStakePool.Get(ctx, poolKey)
 	if err != nil {
 		if errors.Is(err, collections.ErrNotFound) {
 			// No stakers on this member, skip
@@ -355,7 +375,7 @@ func (k Keeper) AccumulateMemberStakeRevenue(ctx context.Context, memberAddr sdk
 	pool.PendingRevenue = pool.PendingRevenue.Add(revenueShare)
 	pool.LastUpdated = sdk.UnwrapSDKContext(ctx).BlockTime().Unix()
 
-	if err := k.MemberStakePool.Set(ctx, memberAddr.String(), pool); err != nil {
+	if err := k.MemberStakePool.Set(ctx, poolKey, pool); err != nil {
 		return math.ZeroInt(), err
 	}
 	return revenueShare, nil
@@ -546,10 +566,14 @@ func (k Keeper) DistributeInitiativeCompletionBonus(ctx context.Context, initiat
 	isExternal := make(map[string]bool, len(stakes))
 
 	for _, stake := range stakes {
-		external, seen := isExternal[stake.Staker]
+		// Aggregate by canonical member address so pre- and post-migration
+		// stakes share one sqrt dampening and one 35% per-member cap, and
+		// bonus payouts always land on the member's live address.
+		canonical := k.Canonical(ctx, stake.Staker)
+		external, seen := isExternal[canonical]
 		if !seen {
-			external = k.IsStakerExternalTo(ctx, stake.Staker, affiliates)
-			isExternal[stake.Staker] = external
+			external = k.IsStakerExternalTo(ctx, canonical, affiliates)
+			isExternal[canonical] = external
 		}
 		if !external {
 			continue
@@ -561,11 +585,11 @@ func (k Keeper) DistributeInitiativeCompletionBonus(ctx context.Context, initiat
 			continue
 		}
 
-		pos, ok := positions[stake.Staker]
+		pos, ok := positions[canonical]
 		if !ok {
 			pos = &stakerPosition{rawConviction: math.LegacyZeroDec(), principal: math.ZeroInt()}
-			positions[stake.Staker] = pos
-			order = append(order, stake.Staker)
+			positions[canonical] = pos
+			order = append(order, canonical)
 		}
 		pos.rawConviction = pos.rawConviction.Add(rawConviction)
 		if !stake.Amount.IsNil() && stake.Amount.IsPositive() {
@@ -787,7 +811,8 @@ func (k Keeper) DistributeProjectCompletionBonus(ctx context.Context, projectID 
 			continue
 		}
 
-		stakerAddr, err := sdk.AccAddressFromBech32(stake.Staker)
+		stakerCanonical := k.Canonical(ctx, stake.Staker)
+		stakerAddr, err := sdk.AccAddressFromBech32(stakerCanonical)
 		if err != nil {
 			continue
 		}
@@ -795,7 +820,7 @@ func (k Keeper) DistributeProjectCompletionBonus(ctx context.Context, projectID 
 			// Same containment as the old helper: one failed payout must not
 			// void the others or the project's terminal transition.
 			sdkCtx.Logger().Error("failed to mint project completion bonus",
-				"project_id", projectID, "staker", stake.Staker, "error", err)
+				"project_id", projectID, "staker", stakerCanonical, "error", err)
 			continue
 		}
 		totalMinted = totalMinted.Add(bonusShare)
@@ -805,7 +830,7 @@ func (k Keeper) DistributeProjectCompletionBonus(ctx context.Context, projectID 
 				"project_completion_bonus_distributed",
 				sdk.NewAttribute("project_id", fmt.Sprintf("%d", projectID)),
 				sdk.NewAttribute("stake_id", fmt.Sprintf("%d", stake.Id)),
-				sdk.NewAttribute("staker", stake.Staker),
+				sdk.NewAttribute("staker", stakerCanonical),
 				sdk.NewAttribute("bonus", bonusShare.String()),
 				sdk.NewAttribute("stake_amount", stake.Amount.String()),
 			),

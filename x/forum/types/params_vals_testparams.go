@@ -18,3 +18,7 @@ const opsClockFloorsEnabled = false
 
 // hideAppealCooldownDefault: 5 seconds, inside the 15-second hidden expiration (config.yml pins the same).
 func hideAppealCooldownDefault() int64 { return 5 }
+
+func curationReciprocalCooldownDefault() uint64    { return 0 }
+func maxRewardedCurationsPerEpochDefault() uint32  { return 10 }
+func maxRewardedCurationsPerSeasonDefault() uint32 { return 0 }

@@ -64,6 +64,10 @@ func (k Keeper) SyncVerifierBondedRoleConfig(ctx context.Context, p types.Params
 		DemotionThreshold: demotionThreshold,
 		UnbondCooldown:    int64(p.VerifierUnbondCooldown.Seconds()),
 
+		// Idle-bond limits (x/rep role_idle_sweep.go).
+		MaxBond:                p.MaxVerifierBond,
+		InactivityUnbondEpochs: p.VerifierInactivityUnbondEpochs,
+
 		UpheldToResetOverturns: uint64(p.UpheldToResetOverturns),
 		OverturnBaseCooldown:   int64(p.VerifierOverturnBaseCooldown.Seconds()),
 		// The verifier's overturn cooldown DOUBLES per consecutive overturn,

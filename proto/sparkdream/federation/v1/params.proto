@@ -219,6 +219,39 @@ message Params {
     (gogoproto.nullable) = false,
     (gogoproto.stdduration) = true
   ];
+
+  // max_verifier_bond is the most DREAM one verifier may keep bonded
+  // (math.Int string, udream). Projected to x/rep's BondedRoleConfig.max_bond.
+  // Empty or "0" = no cap; otherwise it must be at least min_verifier_bond.
+  // Governance only: it bounds how much DREAM a role-holder keeps out of
+  // decay.
+  string max_verifier_bond = 43;
+
+  // verifier_inactivity_unbond_epochs is how many consecutive x/rep epochs a
+  // verifier may go without verifying content, while other verifiers do,
+  // before the uncommitted bond is queued for unbonding. Projected to
+  // BondedRoleConfig.inactivity_unbond_epochs. Zero = never. Governance only.
+  uint64 verifier_inactivity_unbond_epochs = 44;
+
+  // max_operator_reward_per_epoch is the most SPARK (bond-denom micro-units)
+  // one operator address may receive across all of its bridge bindings in a
+  // single operator-reward distribution. What the cap withholds stays in the
+  // operator reward pool, reducing future community-pool skims so a small
+  // roster cannot sweep a pool sized for a larger one. "0" or empty = no cap.
+  // Governance only.
+  string max_operator_reward_per_epoch = 45 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+
+  // max_verifications_per_source_per_epoch caps how many verifications of
+  // content from the same (peer_id, creator_identity) source count toward a
+  // verifier's min_epoch_verifications eligibility in one verifier reward
+  // epoch. Setting this to 1 forces a verifier to verify distinct remote
+  // authors/peers rather than farming one colluding source. Zero = uncapped.
+  // Governance only.
+  uint32 max_verifications_per_source_per_epoch = 46;
 }
 
 // FederationOperationalParams is the subset of Params updateable by Operations Committee.

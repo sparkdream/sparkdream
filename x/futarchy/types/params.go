@@ -16,12 +16,14 @@ func NewParams(
 	maxLmsrExponent string,
 ) Params {
 	return Params{
-		MinLiquidity:       minLiquidity,
-		MaxDuration:        maxDuration,
-		DefaultMinTick:     defaultMinTick,
-		MaxRedemptionDelay: maxRedemptionDelay,
-		TradingFeeBps:      tradingFeeBps,
-		MaxLmsrExponent:    maxLmsrExponent,
+		MinLiquidity:        minLiquidity,
+		MaxDuration:         maxDuration,
+		DefaultMinTick:      defaultMinTick,
+		MaxRedemptionDelay:  maxRedemptionDelay,
+		TradingFeeBps:       tradingFeeBps,
+		MaxLmsrExponent:     maxLmsrExponent,
+		MinResolutionVolume: DefaultMinResolutionVolume,
+		TwapWarmupBps:       DefaultTwapWarmupBps,
 	}
 }
 
@@ -56,6 +58,15 @@ func (p Params) Validate() error {
 	}
 	if err := validateMaxLmsrExponent(p.MaxLmsrExponent); err != nil {
 		return err
+	}
+	if !p.MinResolutionVolume.IsNil() && p.MinResolutionVolume.IsNegative() {
+		return fmt.Errorf("min_resolution_volume cannot be negative: %s", p.MinResolutionVolume)
+	}
+	if !p.MinResolutionVolume.IsNil() && p.MinResolutionVolume.GT(MaxMinResolutionVolume) {
+		return fmt.Errorf("min_resolution_volume (%s) cannot exceed %s (compiled hard ceiling)", p.MinResolutionVolume, MaxMinResolutionVolume)
+	}
+	if p.TwapWarmupBps > 5000 {
+		return fmt.Errorf("twap_warmup_bps (%d) cannot exceed 5000 (50%%)", p.TwapWarmupBps)
 	}
 
 	return nil
@@ -114,6 +125,16 @@ var (
 	// bounds |q_yes - q_no| / b, i.e. how close to 0 or 1 a market price may
 	// be pushed; e^-30 ~ 9e-14 is already below any meaningful price.
 	MaxLmsrExponentCeiling = math.LegacyNewDec(30)
+
+	// MaxMinResolutionVolume caps min_resolution_volume at 100,000 of the
+	// collateral token (1e11 base units). The floor is one absolute amount
+	// for markets of every size (it is snapshotted per market at creation,
+	// and the params know only the smallest market, min_liquidity), so the
+	// bound is absolute too: 1,000 times the production default and 100
+	// times the subsidy of an x/commons confidence market. A floor no market
+	// reaches would resolve every market INVALID, which turns the confidence
+	// votes off without saying so.
+	MaxMinResolutionVolume = math.NewInt(100_000_000_000)
 )
 
 // Validation Functions ------------------------------------------------------

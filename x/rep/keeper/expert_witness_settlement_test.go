@@ -231,7 +231,8 @@ func TestREPE105_NoSelfApprovalOfProject(t *testing.T) {
 	projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(1000), math.NewInt(100), false)
 	require.NoError(t, err)
 	require.ErrorIs(t, k.ApproveProject(ctx, projectID, creator, math.NewInt(1000), math.NewInt(100)), types.ErrUnauthorized)
-	require.NoError(t, k.ApproveProject(ctx, projectID, other, math.NewInt(1000), math.NewInt(100)))
+	// A single member approves the DREAM budget only: SPARK needs a treasury.
+	require.NoError(t, k.ApproveProject(ctx, projectID, other, math.NewInt(1000), math.ZeroInt()))
 }
 
 // REP-E-106: a migrated assignee is paid the initiative bounty at the

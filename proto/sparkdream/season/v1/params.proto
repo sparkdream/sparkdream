@@ -159,19 +159,41 @@ message Params {
     (gogoproto.customtype) = "cosmossdk.io/math.Int",
     (gogoproto.nullable) = false
   ];
+
+  // retro_reward_max_recipient_share caps what one member may receive from a
+  // season's retro PGF budget across all of their nominations, as a share of
+  // the budget (default 0.2). The part of the budget a capped member does
+  // not receive is not paid to anyone and is never minted, so the budget
+  // floor cannot be collected by a single nominator in a quiet season.
+  // Zero = no cap; at most 1. Governance only.
+  string retro_reward_max_recipient_share = 68 [
+    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
+    (gogoproto.nullable) = false
+  ];
+
+  // retro_reward_min_stakers_for_full_floor is the minimum number of distinct
+  // external nomination stakers required to unlock 100% of
+  // retro_reward_budget_min. A staker is external when they are neither the
+  // nominator nor the recorded content author of any qualifying nomination of
+  // the season. When fewer distinct external stakers participate, the floor
+  // scales linearly by distinct_stakers / retro_reward_min_stakers_for_full_floor
+  // so a small Sybil ring cannot sweep 10,000 DREAM in a quiet season.
+  // Zero disables scaling; at most 1000. Governance only.
+  uint32 retro_reward_min_stakers_for_full_floor = 69;
 }
 
 // SeasonOperationalParams defines the operational parameters that can be updated
 // by the Operations Committee without full governance proposals.
+// epoch_blocks and season_duration_epochs are governance-only so a committee
+// cannot shorten seasons to reset per-season caps or fast-track trust levels.
 message SeasonOperationalParams {
   option (amino.name) = "sparkdream/x/season/SeasonOperationalParams";
   option (gogoproto.equal) = true;
 
-  // Epoch configuration
-  int64 epoch_blocks = 1;
+  reserved 1, 2;
+  reserved "epoch_blocks", "season_duration_epochs";
 
-  // Season timing
-  int64 season_duration_epochs = 2;
+  // Season transition timing
   int64 season_transition_epochs = 3;
 
   // XP rewards

@@ -211,23 +211,27 @@ func TestGetPropagatedConviction_WithLinks(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, propagated.IsPositive(), "expected positive propagated conviction, got %s", propagated)
 
-	// Verify the ratio is applied correctly
+	// Verify the ratio and sqrt dampening are applied correctly.
 	// Content conviction for the stake = amount * min(1, t / (2 * halfLife))
-	// Default ContentConvictionHalfLifeEpochs=14, EpochBlocks=100, 6s/block
-	// halfLifeSeconds = 14 * 100 * 6 = 8400
-	// timeFactor = 86400 / (2 * 8400) = 86400 / 16800 = 5.14... capped at 1.0
-	// So content conviction = 1000 * 1.0 = 1000
-	// Propagated = 1000 * 0.10 = 100
+	// = 1000 * 1.0 = 1000; raw propagated = 1000 * 0.10 = 100;
+	// dampened = sqrt(100) = 10.
 	contentConviction, err := k.GetContentConviction(sdkCtx, blogType, 10)
 	require.NoError(t, err)
 
 	params, err := k.Params.Get(sdkCtx)
 	require.NoError(t, err)
+	initiative, err := k.GetInitiative(sdkCtx, initiativeID)
+	require.NoError(t, err)
+	maxPerMember := initiative.RequiredConviction.Mul(params.MaxConvictionSharePerMember)
 
-	expectedPropagated := contentConviction.Mul(params.ConvictionPropagationRatio)
+	expectedPropagated, err := contentConviction.Mul(params.ConvictionPropagationRatio).ApproxSqrt()
+	require.NoError(t, err)
+	if maxPerMember.IsPositive() && expectedPropagated.GT(maxPerMember) {
+		expectedPropagated = maxPerMember
+	}
 	require.True(t, propagated.Equal(expectedPropagated),
-		"expected propagated=%s (content=%s * ratio=%s), got %s",
-		expectedPropagated, contentConviction, params.ConvictionPropagationRatio, propagated)
+		"expected propagated=%s (min(sqrt(content=%s * ratio=%s), maxPerMember=%s)), got %s",
+		expectedPropagated, contentConviction, params.ConvictionPropagationRatio, maxPerMember, propagated)
 }
 
 func TestGetPropagatedConviction_MultipleLinks(t *testing.T) {
@@ -277,11 +281,25 @@ func TestGetPropagatedConviction_MultipleLinks(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, propagated.IsPositive())
 
-	// Should be sum of both content convictions * ratio
+	// Should be sum of per-staker min(sqrt(content conviction * ratio), maxPerMember)
 	c1, _ := k.GetContentConviction(sdkCtx, blogType, 10)
 	c2, _ := k.GetContentConviction(sdkCtx, blogType, 20)
 	params, _ := k.Params.Get(sdkCtx)
-	expected := c1.Add(c2).Mul(params.ConvictionPropagationRatio)
+	initiative, err := k.GetInitiative(sdkCtx, initiativeID)
+	require.NoError(t, err)
+	maxPerMember := initiative.RequiredConviction.Mul(params.MaxConvictionSharePerMember)
+
+	d1, err := c1.Mul(params.ConvictionPropagationRatio).ApproxSqrt()
+	require.NoError(t, err)
+	if maxPerMember.IsPositive() && d1.GT(maxPerMember) {
+		d1 = maxPerMember
+	}
+	d2, err := c2.Mul(params.ConvictionPropagationRatio).ApproxSqrt()
+	require.NoError(t, err)
+	if maxPerMember.IsPositive() && d2.GT(maxPerMember) {
+		d2 = maxPerMember
+	}
+	expected := d1.Add(d2)
 	require.True(t, propagated.Equal(expected),
 		"expected %s, got %s", expected, propagated)
 }

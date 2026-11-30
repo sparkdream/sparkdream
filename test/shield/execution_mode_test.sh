@@ -192,25 +192,24 @@ DUMMY_MERKLE_ROOT="00cc333300000000000000000000000000000000000000000000000000007
 DUMMY_PROOF=$(python3 -c "print('aa' * 128)")
 
 # =========================================================================
-# TEST 1: ErrImmediateNotAllowed — Immediate exec on ENCRYPTED_ONLY op
+# TEST 1: MsgCreateChallenge min_trust_level=2 gate (immediate mode allowed via EITHER)
 # =========================================================================
-echo "--- TEST 1: ErrImmediateNotAllowed (immediate exec on ENCRYPTED_ONLY op) ---"
+echo "--- TEST 1: MsgCreateChallenge trust level gate (EITHER mode, min_trust_level=2) ---"
 
-# Rep MsgCreateChallenge (domain 41) is ENCRYPTED_ONLY (and registered inactive
-# until x/rep can execute a shielded challenge, so "inactive" also counts)
-# Verify it is indeed ENCRYPTED_ONLY first
+# Rep MsgCreateChallenge (domain 41) is active with EITHER batch mode and
+# min_trust_level=2 (ESTABLISHED+). Submitting with --min-trust-level 1
+# must be rejected before proof verification.
 REP_OP=$($BINARY query shield shielded-op "/sparkdream.rep.v1.MsgCreateChallenge" --output json 2>&1)
 REP_BATCH=$(echo "$REP_OP" | jq -r '.registration.batch_mode // "unknown"')
-echo "  MsgCreateChallenge batch_mode: $REP_BATCH"
+REP_TRUST=$(echo "$REP_OP" | jq -r '.registration.min_trust_level // "0"')
+echo "  MsgCreateChallenge batch_mode: $REP_BATCH, min_trust_level: $REP_TRUST"
 
-# Build a minimal inner message for MsgCreateChallenge with shield module as creator
-# The tx will fail because the operation is ENCRYPTED_ONLY and we use immediate mode
-INNER_MSG="{\"@type\":\"/sparkdream.rep.v1.MsgCreateChallenge\",\"creator\":\"$SHIELD_MODULE_ADDR\",\"challenged_address\":\"$SUBMITTER1_ADDR\",\"evidence\":\"test\",\"evidence_type\":\"misconduct\",\"initiative_id\":\"0\"}"
+INNER_MSG="{\"@type\":\"/sparkdream.rep.v1.MsgCreateChallenge\",\"challenger\":\"$SHIELD_MODULE_ADDR\",\"initiative_id\":\"1\",\"reason\":\"test\",\"evidence\":[\"doc1\"],\"staked_dream\":\"0\"}"
 
 TEST_PASS=false
 expect_tx_failure \
-    "Immediate exec on ENCRYPTED_ONLY op" \
-    "requires encrypted batch mode\|ErrImmediateNotAllowed\|ENCRYPTED_ONLY\|invalid execution mode\|inner message\|inactive" \
+    "Immediate exec below min_trust_level" \
+    "trust level\|insufficient\|ErrInsufficientTrustLevel\|requires encrypted batch mode\|ErrImmediateNotAllowed\|inner message" \
     --inner-message "$INNER_MSG" \
     --proof "$DUMMY_PROOF" \
     --nullifier "$DUMMY_NULLIFIER" \
@@ -221,9 +220,9 @@ expect_tx_failure \
     --exec-mode 0
 
 if [ "$TEST_PASS" == "true" ]; then
-    record_result "ErrImmediateNotAllowed" "PASS"
+    record_result "MsgCreateChallenge trust gate" "PASS"
 else
-    record_result "ErrImmediateNotAllowed" "FAIL"
+    record_result "MsgCreateChallenge trust gate" "FAIL"
 fi
 
 # =========================================================================

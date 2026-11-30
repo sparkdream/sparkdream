@@ -230,16 +230,16 @@ else
     ACTIVE=$(echo "$OP_RESULT" | jq -r '.registration.active // false')
     DOMAIN=$(echo "$OP_RESULT" | jq -r '.registration.nullifier_domain // 0')
     BATCH_MODE=$(echo "$OP_RESULT" | jq -r '.registration.batch_mode // "unknown"')
-    SCOPE=$(echo "$OP_RESULT" | jq -r '.registration.nullifier_scope_type // "unknown"')
+    SCOPE=$(echo "$OP_RESULT" | jq -r '.registration.nullifier_scope_type // "NULLIFIER_SCOPE_EPOCH"')
+    MIN_TRUST=$(echo "$OP_RESULT" | jq -r '.registration.min_trust_level // 0')
 
-    echo "  MsgCreateChallenge: domain=$DOMAIN, scope=$SCOPE, batch=$BATCH_MODE, active=$ACTIVE"
+    echo "  MsgCreateChallenge: domain=$DOMAIN, scope=$SCOPE, batch=$BATCH_MODE, active=$ACTIVE, min_trust=$MIN_TRUST"
 
-    # Registered INACTIVE by default: x/rep refuses a shield-module
-    # challenger until the identity-derived challenger exists, so governance
-    # activates it later. Challenges need maximum privacy: ENCRYPTED_ONLY.
-    if [ "$DOMAIN" == "41" ] && [ "$ACTIVE" == "false" ] && \
-       echo "$BATCH_MODE" | grep -qi "ENCRYPTED_ONLY"; then
-        echo "  Correctly registered INACTIVE and ENCRYPTED_ONLY"
+    # Active anonymous whistleblower challenges: ESTABLISHED+ (min_trust=2),
+    # EPOCH scope, EITHER batch mode (works immediately and in encrypted batches).
+    if [ "$DOMAIN" == "41" ] && [ "$ACTIVE" == "true" ] && [ "$MIN_TRUST" == "2" ] && \
+       echo "$BATCH_MODE" | grep -qi "EITHER"; then
+        echo "  Correctly registered ACTIVE, EITHER, min_trust=2"
         record_result "Rep op (challenge)" "PASS"
     else
         echo "  Unexpected configuration"
@@ -356,10 +356,10 @@ echo "  EITHER mode:          $EITHER_OPS"
 echo "  IMMEDIATE_ONLY mode:  $IMMEDIATE_ONLY_OPS"
 echo "  ENCRYPTED_ONLY mode:  $ENCRYPTED_ONLY_OPS"
 
-# Verify rep challenge is ENCRYPTED_ONLY (maximum privacy for challenges)
+# Verify rep challenge is EITHER (active whistleblower challenges)
 REP_BATCH=$(echo "$OPS" | jq -r '.registrations[]? | select(.message_type_url | contains("MsgCreateChallenge")) | .batch_mode' 2>/dev/null)
-if echo "$REP_BATCH" | grep -qi "ENCRYPTED_ONLY\|^1$"; then
-    echo "  MsgCreateChallenge: correctly ENCRYPTED_ONLY"
+if echo "$REP_BATCH" | grep -qi "EITHER\|^2$"; then
+    echo "  MsgCreateChallenge: correctly EITHER"
 elif [ -z "$REP_BATCH" ]; then
     echo "  MsgCreateChallenge: batch_mode not found (may use default)"
 fi

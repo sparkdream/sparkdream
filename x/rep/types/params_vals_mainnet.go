@@ -12,17 +12,22 @@ import (
 // Build with: go build -tags mainnet
 func getTrustLevelConfig() TrustLevelConfig {
 	return TrustLevelConfig{
-		ProvisionalMinRep:            math.LegacyNewDec(50),
-		ProvisionalMinInterims:       3,
-		EstablishedMinRep:            math.LegacyNewDec(200),
-		EstablishedMinInterims:       10,
-		TrustedMinRep:                math.LegacyNewDec(500),
-		TrustedMinSeasons:            1,
-		CoreMinRep:                   math.LegacyNewDec(1000),
-		CoreMinSeasons:               2,
-		NewInvitationCredits:         0,
-		ProvisionalInvitationCredits: 3,
-		EstablishedInvitationCredits: 6,
+		ProvisionalMinRep:      math.LegacyNewDec(50),
+		ProvisionalMinInterims: 3,
+		EstablishedMinRep:      math.LegacyNewDec(200),
+		EstablishedMinInterims: 10,
+		TrustedMinRep:          math.LegacyNewDec(500),
+		TrustedMinSeasons:      1,
+		CoreMinRep:             math.LegacyNewDec(1000),
+		CoreMinSeasons:         2,
+		NewInvitationCredits:   0,
+		// Bootstrap counts. A community that starts from a handful of
+		// founders grows slowly on 3 and 6, and what limits it early is
+		// credits at the two levels almost everyone sits at. Governance
+		// should lower these to 3 and 6 once membership passes about 100.
+		// The stake and the inviter's accountability apply either way.
+		ProvisionalInvitationCredits: 5,
+		EstablishedInvitationCredits: 10,
 		TrustedInvitationCredits:     10,
 		CoreInvitationCredits:        20,
 	}
@@ -106,3 +111,43 @@ func getMaxAnonymousActionWindow() time.Duration { return 7 * 24 * time.Hour }
 // max_pending_epochs (6) have passed, so seven intervals keep an honest
 // beacon from ever forcing a fallback.
 func getJuryBeaconWaitEpochs() uint64 { return 7 }
+
+// getDefaultRoleInactivityUnbondEpochs is how many consecutive epochs a
+// bonded-role holder may stay idle, while other holders of the role act,
+// before the uncommitted bond is queued for unbonding (about a month).
+func getDefaultRoleInactivityUnbondEpochs() uint64 {
+	return 30
+}
+
+// getDefaultMaxRoleBond returns the default bond cap for a role, given in
+// whole DREAM, as a micro-DREAM string.
+func getDefaultMaxRoleBond(dream int64) string {
+	return math.NewInt(dream).MulRaw(1_000_000).String()
+}
+
+// getMaxRoleRewardPerHolderPerEpoch is the per-holder role pay cap.
+func getMaxRoleRewardPerHolderPerEpoch() math.Int {
+	return ProductionMaxRoleRewardPerHolderPerEpoch
+}
+
+// getNewMemberExternalConvictionWeight and its PROVISIONAL counterpart are
+// the trust-level weights of external conviction.
+func getNewMemberExternalConvictionWeight() math.LegacyDec {
+	return ProductionNewMemberExternalConvictionWeight
+}
+
+func getProvisionalMemberExternalConvictionWeight() math.LegacyDec {
+	return ProductionProvisionalMemberExternalConvictionWeight
+}
+
+// getSeasonRescale: this network's season length does not change in the
+// forum-category-index upgrade (see SeasonRescale).
+func getSeasonRescale() (SeasonRescale, bool) { return SeasonRescale{}, false }
+
+// getEstablishedMinReviewedInitiatives requires at least 2 interims or
+// reviewed/externally-assigned initiatives before reaching ESTABLISHED.
+func getEstablishedMinReviewedInitiatives() uint32 { return 2 }
+
+// getPostCompletionAuditBps randomly audits 10% of unchallenged SPARK-paying
+// initiatives at completion.
+func getPostCompletionAuditBps() uint32 { return 1000 }

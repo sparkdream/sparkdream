@@ -321,6 +321,7 @@ echo "--- TEST 3b: ForumPaused blocks sentinel hide ---"
 
 TX_RES=$($BINARY tx forum hide-post \
     "$PAUSE_TEST_POST_ID" 1 "spam" \
+    --gas 400000 \
     --from sentinel1 \
     --chain-id $CHAIN_ID \
     --keyring-backend test \
@@ -346,6 +347,7 @@ set_moderation_paused "true"
 
 TX_RES=$($BINARY tx forum hide-post \
     "$PAUSE_TEST_POST_ID" 1 "spam" \
+    --gas 400000 \
     --from sentinel1 \
     --chain-id $CHAIN_ID \
     --keyring-backend test \

@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"context"
+	"errors"
 	"sort"
 
 	"sparkdream/x/rep/types"
@@ -310,7 +311,12 @@ func (k Keeper) stakesOfMember(ctx context.Context, member string) ([]types.Stak
 		if err := k.StakesByStaker.Walk(ctx, rng, func(key collections.Pair[string, uint64]) (bool, error) {
 			stake, err := k.Stake.Get(ctx, key.K2())
 			if err != nil {
-				return false, nil // stale index entry
+				if errors.Is(err, collections.ErrNotFound) {
+					return false, nil // stale index entry
+				}
+				// The reviewer conflict gate decides on this list: a
+				// stake that cannot be read must not look like no stake.
+				return true, err
 			}
 			out = append(out, stake)
 			return false, nil

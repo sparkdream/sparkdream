@@ -9,7 +9,7 @@ import (
 
 // SyncCuratorBondedRoleConfig pushes collect's curator config fields through
 // to x/rep's BondedRoleConfig for ROLE_TYPE_COLLECT_CURATOR. Called from
-// MsgUpdateOperationalParams and InitGenesis so rep's enforcement state
+// MsgUpdateParams, MsgUpdateOperationalParams and InitGenesis so rep's enforcement state
 // tracks collect's source-of-truth params. No-op when the rep keeper is not
 // wired (tests may construct the collect keeper standalone).
 func (k Keeper) SyncCuratorBondedRoleConfig(ctx context.Context, p types.Params) error {
@@ -33,5 +33,9 @@ func (k Keeper) SyncCuratorBondedRoleConfig(ctx context.Context, p types.Params)
 		DemotionCooldown:  p.CuratorDemotionCooldown,
 		DemotionThreshold: demotionThreshold,
 		UnbondCooldown:    p.CuratorUnbondCooldown,
+
+		// Idle-bond limits (x/rep role_idle_sweep.go); governance-only params.
+		MaxBond:                p.MaxCuratorBond,
+		InactivityUnbondEpochs: p.CuratorInactivityUnbondEpochs,
 	})
 }

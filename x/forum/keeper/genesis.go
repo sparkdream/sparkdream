@@ -40,10 +40,15 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 			if err := k.RootsByCategory.Set(ctx, collections.Join(elem.CategoryId, elem.PostId)); err != nil {
 				return err
 			}
-			if elem.Locked {
-				if err := k.LockedRoots.Set(ctx, elem.PostId); err != nil {
-					return err
-				}
+		}
+		// A locked root stays in LockedRoots after a soft delete: neither
+		// delete path unindexes it, the lock record and its appeal outlive the
+		// content, and the LockedThreads query filters on Locked alone. Rebuild
+		// what the live chain holds, deleted roots included, or an import
+		// would drop entries an export still has (TestAppImportExport).
+		if elem.ParentId == 0 && elem.Locked {
+			if err := k.LockedRoots.Set(ctx, elem.PostId); err != nil {
+				return err
 			}
 		}
 		if elem.ParentId != 0 {
@@ -254,6 +259,16 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 			return err
 		}
 	}
+	for _, e := range genState.CurationPairCooldownList {
+		if err := k.CurationPairCooldown.Set(ctx, collections.Join(e.Sentinel, e.Author), e.LastEpoch); err != nil {
+			return err
+		}
+	}
+	for _, e := range genState.CurationSeasonCountList {
+		if err := k.CurationSeasonCount.Set(ctx, collections.Join(e.Season, e.Sentinel), e.Count); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
@@ -408,6 +423,26 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	}
 	if err := k.TagPruneQueue.Walk(ctx, nil, func(tag string, next uint64) (bool, error) {
 		genesis.TagPruneQueue = append(genesis.TagPruneQueue, types.TagPruneEntry{Tag: tag, NextPostId: next})
+		return false, nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := k.CurationPairCooldown.Walk(ctx, nil, func(key collections.Pair[string, string], lastEpoch int64) (bool, error) {
+		genesis.CurationPairCooldownList = append(genesis.CurationPairCooldownList, types.CurationPairCooldownEntry{
+			Sentinel:  key.K1(),
+			Author:    key.K2(),
+			LastEpoch: lastEpoch,
+		})
+		return false, nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := k.CurationSeasonCount.Walk(ctx, nil, func(key collections.Pair[uint64, string], count uint32) (bool, error) {
+		genesis.CurationSeasonCountList = append(genesis.CurationSeasonCountList, types.CurationSeasonCountEntry{
+			Season:   key.K1(),
+			Sentinel: key.K2(),
+			Count:    count,
+		})
 		return false, nil
 	}); err != nil {
 		return nil, err

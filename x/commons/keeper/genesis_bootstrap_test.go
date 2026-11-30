@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -372,7 +373,21 @@ func TestServiceControllerTestnetProposal(t *testing.T) {
 		require.Equal(t, prop.Messages[0].Authority, msg.Authority)
 		require.NotEmpty(t, msg.PolicyAddress)
 		policies[msg.PolicyAddress] = true
-		require.ElementsMatch(t, bootstrapMsgs(t, grant.Group), msg.AllowedMessages, grant.Group)
+		// The sponsorship messages arrive with the upgrade itself: the
+		// binary the proposal runs on does not know them, and the v4 -> v5
+		// migration adds them to whatever list it finds.
+		// The same goes for the project approval message a council gets
+		// (its Operations Committee has always held it, and the proposal
+		// carries it for the committees).
+		council := slices.Contains(keeper.ProjectApprovalCouncils, grant.Group)
+		var want []string
+		for _, m := range bootstrapMsgs(t, grant.Group) {
+			if slices.Contains(keeper.SponsorshipMsgs, m) || (council && m == keeper.ProjectApprovalMsg) {
+				continue
+			}
+			want = append(want, m)
+		}
+		require.ElementsMatch(t, want, msg.AllowedMessages, grant.Group)
 	}
 	require.Len(t, policies, len(prop.Messages), "each message must name a different body")
 }

@@ -267,6 +267,20 @@ func (k Keeper) SetPolicyPermissions(ctx context.Context, policyAddress string, 
 }
 
 // DetectCycle checks if a parent-child relationship would form a loop.
+// GroupParentPolicy returns the policy address of the parent of the group
+// behind policyAddr (its standard or its veto policy). ok is false when
+// policyAddr is not a registered group policy; the address is empty for a
+// group with no parent. x/rep records it with a group's initiative
+// sponsorship, so a refund owed to a group deleted in the meantime follows
+// its treasury to the parent.
+func (k Keeper) GroupParentPolicy(ctx context.Context, policyAddr string) (string, bool) {
+	_, group, ok := k.GetGroupByPolicy(ctx, policyAddr)
+	if !ok {
+		return "", false
+	}
+	return group.ParentPolicyAddress, true
+}
+
 func (k Keeper) DetectCycle(ctx sdk.Context, childPolicy string, parentPolicy string) (bool, error) {
 	if childPolicy == parentPolicy {
 		return true, nil
@@ -545,9 +559,74 @@ func (k Keeper) IsGroupPolicyMember(ctx context.Context, policyAddr string, memb
 
 	has, err := k.Members.Has(ctx, collections.Join(groupName, memberAddr))
 	if err != nil {
-		return false, nil
+		return false, err
 	}
 	return has, nil
+}
+
+// IsGroupOrRelatedMember checks whether memberAddr belongs to the group behind
+// policyAddr OR to its direct parent body OR to any of its direct child bodies
+// (e.g. Council <-> Operations Committee). Propagates store errors (never fails
+// open) and resolves direct children via the GroupsByParent index.
+func (k Keeper) IsGroupOrRelatedMember(ctx context.Context, policyAddr string, memberAddr string) (bool, error) {
+	if isDirect, err := k.IsGroupPolicyMember(ctx, policyAddr, memberAddr); err != nil {
+		return false, err
+	} else if isDirect {
+		return true, nil
+	}
+	groupName, err := k.PolicyToName.Get(ctx, policyAddr)
+	if err != nil {
+		if errors.Is(err, collections.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	group, err := k.Groups.Get(ctx, groupName)
+	if err != nil {
+		if errors.Is(err, collections.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	// Check direct parent group (e.g. Ops Committee -> parent Council).
+	if group.ParentPolicyAddress != "" {
+		isParent, pErr := k.IsGroupPolicyMember(ctx, group.ParentPolicyAddress, memberAddr)
+		if pErr != nil {
+			return false, pErr
+		}
+		if isParent {
+			return true, nil
+		}
+	}
+	// Check direct child groups via GroupsByParent (e.g. Council -> Operations Committee).
+	parentKeys := []string{group.PolicyAddress}
+	if policyAddr != "" && policyAddr != group.PolicyAddress {
+		parentKeys = append(parentKeys, policyAddr)
+	}
+	for _, parentKey := range parentKeys {
+		if parentKey == "" {
+			continue
+		}
+		foundChild := false
+		rng := collections.NewPrefixedPairRange[string, string](parentKey)
+		if err := k.GroupsByParent.Walk(ctx, rng, func(key collections.Pair[string, string]) (bool, error) {
+			has, hErr := k.Members.Has(ctx, collections.Join(key.K2(), memberAddr))
+			if hErr != nil {
+				return true, hErr
+			}
+			if has {
+				foundChild = true
+				return true, nil
+			}
+			return false, nil
+		}); err != nil {
+			return false, err
+		}
+		if foundChild {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // IsGroupPolicyAddress checks if a given address is a valid group policy address.

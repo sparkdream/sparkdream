@@ -234,6 +234,9 @@ func (k Keeper) deleteGrant(ctx context.Context, g types.Grant) error {
 	if err := k.GrantCreatorModule.Remove(ctx, g.Id); err != nil {
 		return err
 	}
+	if err := k.SessionBudgetUsage.Remove(ctx, g.Id); err != nil {
+		return err
+	}
 	return k.Grants.Remove(ctx, g.Id)
 }
 

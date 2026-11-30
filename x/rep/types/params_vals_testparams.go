@@ -21,10 +21,10 @@ func getTrustLevelConfig() TrustLevelConfig {
 		CoreMinRep:                   math.LegacyNewDec(200), // production: 1000
 		CoreMinSeasons:               0,                      // production: 2
 		NewInvitationCredits:         0,
-		ProvisionalInvitationCredits: 2,  // production: 1
-		EstablishedInvitationCredits: 5,  // production: 3
-		TrustedInvitationCredits:     10, // production: 5
-		CoreInvitationCredits:        20, // production: 10
+		ProvisionalInvitationCredits: 2,  // production: 5 (bootstrap)
+		EstablishedInvitationCredits: 5,  // production: 10 (bootstrap)
+		TrustedInvitationCredits:     10, // production: 10
+		CoreInvitationCredits:        20, // production: 20
 	}
 }
 
@@ -139,3 +139,51 @@ func getMaxAnonymousActionWindow() time.Duration { return 0 }
 // max_pending_epochs (6) have passed, so seven intervals keep an honest
 // beacon from ever forcing a fallback. The e2e shield epoch is 10 blocks, so this is ~70 blocks; the e2e snapshots carry no TLE key set, so their draws never wait at all.
 func getJuryBeaconWaitEpochs() uint64 { return 7 }
+
+// getDefaultRoleInactivityUnbondEpochs: the idle release is off in the test
+// build. An epoch is 10 blocks in the e2e genesis, so the network value (30)
+// would unbond a suite's idle role-holders a few minutes in. Tests that cover
+// the rule set the param themselves.
+func getDefaultRoleInactivityUnbondEpochs() uint64 {
+	return 0
+}
+
+// getDefaultMaxRoleBond: no bond cap in the test build ("0"). The e2e suites
+// bond well above the network caps to exercise top-ups and partial unbonds.
+// Tests that cover the cap set the param themselves.
+func getDefaultMaxRoleBond(_ int64) string {
+	return "0"
+}
+
+// getMaxRoleRewardPerHolderPerEpoch: no per-holder role pay cap in the test
+// build. The e2e suites pay a seeded pool to one or two role-holders and
+// check the amounts. Tests that cover the cap set the param themselves.
+func getMaxRoleRewardPerHolderPerEpoch() math.Int {
+	return math.ZeroInt()
+}
+
+// getNewMemberExternalConvictionWeight and its PROVISIONAL counterpart: no
+// trust-level discount in the test build (1). The e2e suites complete
+// initiatives on the conviction of freshly invited accounts within a few
+// blocks. Tests that cover the weights set the params themselves.
+func getNewMemberExternalConvictionWeight() math.LegacyDec {
+	return math.LegacyOneDec()
+}
+
+func getProvisionalMemberExternalConvictionWeight() math.LegacyDec {
+	return math.LegacyOneDec()
+}
+
+// getSeasonRescale: this network's season length does not change in the
+// forum-category-index upgrade (see SeasonRescale).
+func getSeasonRescale() (SeasonRescale, bool) { return SeasonRescale{}, false }
+
+// getEstablishedMinReviewedInitiatives: disabled by default in testparams so
+// existing E2E and unit tests that self-assign Apprentice work keep passing;
+// dedicated tests set EstablishedMinReviewedInitiatives explicitly.
+func getEstablishedMinReviewedInitiatives() uint32 { return 0 }
+
+// getPostCompletionAuditBps: disabled by default in testparams so existing
+// completion tests do not get unexpected extra audit interims; dedicated tests
+// set PostCompletionAuditBps explicitly.
+func getPostCompletionAuditBps() uint32 { return 0 }

@@ -121,6 +121,12 @@ func (k msgServer) SubmitProposal(goCtx context.Context, msg *types.MsgSubmitPro
 		}
 	}
 
+	// 5a. A project approval stands alone and names a PROPOSED project
+	// (project_recusal.go).
+	if err := k.checkProjectApprovalProposal(ctx, msg.Messages); err != nil {
+		return nil, err
+	}
+
 	// 5b. Proposal fee: a top-level message was floored by the ante (credit
 	// consumed here), a nested one pays from the proposer now
 	// (proposal_fee.go).
@@ -567,9 +573,44 @@ func (k Keeper) checkThreshold(ctx context.Context, proposal types.Proposal) (bo
 
 	// A council's decision about its Supervisory Board seat is its own
 	// members': the golden-share seat sits it out (veto_seat.go).
+	// Likewise, a project creator is recused from voting on a proposal that
+	// approves their own project's budget/SPARK (MsgApproveProjectBudget).
 	recused, err := k.boardSeatRecusal(ctx, proposal)
 	if err != nil {
 		return false, err
+	}
+	// The member list is read once: here when the proposal carries an
+	// approval (the recusal exempts a one-member body), and below for a
+	// percentage policy or a membership change. A proposal without an
+	// approval message does no recusal work at all.
+	var allMembers []types.Member
+	membersLoaded := false
+	loadMembers := func() error {
+		if membersLoaded {
+			return nil
+		}
+		allMembers, err = k.GetCouncilMembers(ctx, proposal.CouncilName)
+		if err != nil {
+			return err
+		}
+		membersLoaded = true
+		return nil
+	}
+	var creatorRecusals []string
+	if hasProjectApproval(proposal.Messages) {
+		if err := loadMembers(); err != nil {
+			return false, err
+		}
+		creatorRecusals, err = k.projectCreatorRecusals(ctx, proposal, allMembers)
+		if err != nil {
+			return false, err
+		}
+	}
+	isRecused := func(addr string) bool {
+		if recused != "" && addr == recused {
+			return true
+		}
+		return slices.Contains(creatorRecusals, addr)
 	}
 
 	// Tally regular (council member) votes
@@ -579,7 +620,7 @@ func (k Keeper) checkThreshold(ctx context.Context, proposal types.Proposal) (bo
 
 	rng := collections.NewPrefixedPairRange[uint64, string](proposal.Id)
 	err = k.Votes.Walk(ctx, rng, func(_ collections.Pair[uint64, string], vote types.Vote) (bool, error) {
-		if recused != "" && vote.Voter == recused {
+		if isRecused(vote.Voter) {
 			return false, nil
 		}
 		// Get member weight
@@ -614,20 +655,19 @@ func (k Keeper) checkThreshold(ctx context.Context, proposal types.Proposal) (bo
 	// changes under either policy type.
 	groupWeight := math.LegacyZeroDec()
 	if decPolicy.PolicyType == "percentage" || changesMembership {
-		allMembers, err := k.GetCouncilMembers(ctx, proposal.CouncilName)
-		if err != nil {
+		if err := loadMembers(); err != nil {
 			return false, err
 		}
-		if recused != "" {
-			voting := allMembers[:0:0]
+		voting := allMembers
+		if recused != "" || len(creatorRecusals) > 0 {
+			voting = allMembers[:0:0]
 			for _, m := range allMembers {
-				if m.Address != recused {
+				if !isRecused(m.Address) {
 					voting = append(voting, m)
 				}
 			}
-			allMembers = voting
 		}
-		groupWeight = totalMemberWeight(allMembers)
+		groupWeight = totalMemberWeight(voting)
 		if groupWeight.IsZero() {
 			return false, nil
 		}

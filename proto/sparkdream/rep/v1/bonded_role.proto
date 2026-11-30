@@ -190,4 +190,28 @@ message BondedRoleConfig {
   // overturn -- base * 2^(streak-1), capped at 7 days. Off means every
   // overturn draws the same flat base cooldown.
   bool overturn_cooldown_escalates = 11;
+
+  // --- Idle-bond limits, applied by x/rep. ---
+  //
+  // A role bond does not decay (escrow must keep its face value), and role
+  // pay does not grow with the bond. Without the two fields below a bond was
+  // therefore a free, unlimited place to keep DREAM out of decay, competing
+  // with staking on work.
+
+  // max_bond is the most DREAM one holder may keep bonded in this role
+  // (math.Int string). MsgBondRole refuses a deposit that would take the
+  // whole bond above it, the amount queued to unbond included, and
+  // MsgCancelUnbondRole refuses a cancel that would leave the staying bond
+  // above it. The per-epoch sweep queues any excess for unbonding (an
+  // existing bond above a newly lowered cap, for example); the holder keeps
+  // working while the staying bond covers min_bond.
+  // Empty or "0" = no cap.
+  string max_bond = 12;
+
+  // inactivity_unbond_epochs is how many consecutive rep epochs a holder may
+  // go without a recorded role action before the whole uncommitted bond is
+  // queued for unbonding. An epoch counts against a holder only when some
+  // other holder of the same role acted in it, so a role with no work to do
+  // never releases anyone. Zero = never.
+  uint64 inactivity_unbond_epochs = 13;
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"cosmossdk.io/collections"
+	"cosmossdk.io/math"
 	"github.com/cosmos/cosmos-sdk/codec"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -90,6 +91,11 @@ func (k msgServer) ExecSession(ctx context.Context, msg *types.MsgExecSession) (
 	}
 
 	// Validate and dispatch inner messages
+	usage, err := k.SessionBudgetUsage.Get(ctx, id)
+	if err != nil && !errors.Is(err, collections.ErrNotFound) {
+		return nil, err
+	}
+	budgetTracker := newSessionBudgetTracker(sk, usage)
 	var executedTypeURLs []string
 
 	for _, anyMsg := range msg.Msgs {
@@ -156,10 +162,13 @@ func (k msgServer) ExecSession(ctx context.Context, msg *types.MsgExecSession) (
 			return nil, fmt.Errorf("no handler found for %s", typeURL)
 		}
 
-		// Tag the inner context as session-dispatched so handlers can
-		// tighten what a delegated key may do (x/artifact refunds mint
-		// deposits paid here to the granter, SES-101).
-		result, err := handler(sdkCtx.WithValue(commontypes.ContextKeySessionExec, msg.Granter), innerMsg)
+		// Tag the inner context as session-dispatched and attach the Layer 3
+		// budget consumer so downstream modules can enforce user-chosen
+		// per-session SPARK/DREAM caps without x/session importing them.
+		innerCtx := sdkCtx.
+			WithValue(commontypes.ContextKeySessionExec, msg.Granter).
+			WithValue(commontypes.ContextKeySessionBudget, budgetTracker)
+		result, err := handler(innerCtx, innerMsg)
 		if err != nil {
 			return nil, err // atomic: entire MsgExecSession reverts
 		}
@@ -194,6 +203,16 @@ func (k msgServer) ExecSession(ctx context.Context, msg *types.MsgExecSession) (
 			if err := k.Grants.Set(ctx, id, current); err != nil {
 				return nil, err
 			}
+			if budgetTracker.sparkDelta.IsPositive() || budgetTracker.dreamDelta.IsPositive() {
+				updatedUsage := types.SessionBudgetUsageEntry{
+					GrantId:    id,
+					SparkSpent: budgetTracker.sparkSpent.Add(budgetTracker.sparkDelta),
+					DreamSpent: budgetTracker.dreamSpent.Add(budgetTracker.dreamDelta),
+				}
+				if err := k.SessionBudgetUsage.Set(ctx, id, updatedUsage); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 
@@ -207,6 +226,89 @@ func (k msgServer) ExecSession(ctx context.Context, msg *types.MsgExecSession) (
 	))
 
 	return &types.MsgExecSessionResponse{}, nil
+}
+
+// sessionBudgetTracker enforces and accumulates Layer 3 user-chosen
+// per-session SPARK and DREAM value caps across a single MsgExecSession tx.
+//
+// One tracker serves every inner message of the exec. sparkDelta/dreamDelta
+// are what the exec has debited so far, so the per-exec ceiling bounds the
+// sum over all inner messages of one MsgExecSession (up to 10), not each
+// message on its own, and the total ceiling bounds stored usage plus that
+// sum.
+type sessionBudgetTracker struct {
+	maxSparkPerExec math.Int
+	maxSparkTotal   math.Int
+	sparkSpent      math.Int
+	sparkDelta      math.Int
+
+	maxDreamPerExec math.Int
+	maxDreamTotal   math.Int
+	dreamSpent      math.Int
+	dreamDelta      math.Int
+}
+
+func safeNonNegInt(v math.Int) math.Int {
+	if v.IsNil() || v.IsNegative() {
+		return math.ZeroInt()
+	}
+	return v
+}
+
+func newSessionBudgetTracker(sk *types.SessionKeyPayload, usage types.SessionBudgetUsageEntry) *sessionBudgetTracker {
+	return &sessionBudgetTracker{
+		maxSparkPerExec: safeNonNegInt(sk.MaxSparkPerExec),
+		maxSparkTotal:   safeNonNegInt(sk.MaxSparkTotal),
+		sparkSpent:      safeNonNegInt(usage.SparkSpent),
+		sparkDelta:      math.ZeroInt(),
+		maxDreamPerExec: safeNonNegInt(sk.MaxDreamPerExec),
+		maxDreamTotal:   safeNonNegInt(sk.MaxDreamTotal),
+		dreamSpent:      safeNonNegInt(usage.DreamSpent),
+		dreamDelta:      math.ZeroInt(),
+	}
+}
+
+// consumeSessionBudget checks amount against the per-exec ceiling (with what this exec
+// already debited) and the total ceiling (with stored usage too), and returns
+// the new per-exec delta. A zero ceiling is no ceiling.
+func consumeSessionBudget(denom string, amount, delta, spent, maxPerExec, maxTotal math.Int) (math.Int, error) {
+	execTotal := delta.Add(amount)
+	if maxPerExec.IsPositive() && execTotal.GT(maxPerExec) {
+		return delta, types.ErrSessionBudgetExceeded.Wrapf(
+			"%s amount %s brings this exec to %s, above the session max_%s_per_exec %s",
+			strings.ToUpper(denom), amount, execTotal, denom, maxPerExec)
+	}
+	projected := spent.Add(execTotal)
+	if maxTotal.IsPositive() && projected.GT(maxTotal) {
+		return delta, types.ErrSessionBudgetExceeded.Wrapf(
+			"cumulative %s %s exceeds session max_%s_total %s",
+			strings.ToUpper(denom), projected, denom, maxTotal)
+	}
+	return execTotal, nil
+}
+
+func (t *sessionBudgetTracker) ConsumeSpark(amount math.Int) error {
+	if amount.IsNil() || !amount.IsPositive() {
+		return nil
+	}
+	delta, err := consumeSessionBudget("spark", amount, t.sparkDelta, t.sparkSpent, t.maxSparkPerExec, t.maxSparkTotal)
+	if err != nil {
+		return err
+	}
+	t.sparkDelta = delta
+	return nil
+}
+
+func (t *sessionBudgetTracker) ConsumeDream(amount math.Int) error {
+	if amount.IsNil() || !amount.IsPositive() {
+		return nil
+	}
+	delta, err := consumeSessionBudget("dream", amount, t.dreamDelta, t.dreamSpent, t.maxDreamPerExec, t.maxDreamTotal)
+	if err != nil {
+		return err
+	}
+	t.dreamDelta = delta
+	return nil
 }
 
 // snakeToPascal converts a snake_case string to PascalCase.

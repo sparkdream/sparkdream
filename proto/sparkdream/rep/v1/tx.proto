@@ -252,6 +252,17 @@ service Msg {
   // endorse another juror's expert invitation; only an endorsed expert may
   // testify and be paid.
   rpc EndorseExpertWitness(MsgEndorseExpertWitness) returns (MsgEndorseExpertWitnessResponse);
+
+  // SponsorInitiative escrows the sponsor's SPARK against an initiative, paid
+  // to its assignee if it completes.
+  rpc SponsorInitiative(MsgSponsorInitiative) returns (MsgSponsorInitiativeResponse);
+
+  // ReclaimSponsorship returns a sponsor's own contribution while the
+  // initiative is unassigned.
+  rpc ReclaimSponsorship(MsgReclaimSponsorship) returns (MsgReclaimSponsorshipResponse);
+
+  // ReserveInitiativeSpark defines the ReserveInitiativeSpark RPC.
+  rpc ReserveInitiativeSpark(MsgReserveInitiativeSpark) returns (MsgReserveInitiativeSparkResponse);
 }
 
 // MsgUpdateParams is the Msg/UpdateParams request type.
@@ -520,6 +531,14 @@ message MsgCreateInitiative {
   // Optional definition of done, fixed at creation. See
   // Initiative.acceptance_criteria.
   repeated VerificationCriteria acceptance_criteria = 9 [(gogoproto.nullable) = false];
+
+  // SPARK reserved for the assignee from the project's escrowed SPARK
+  // (Project.approved_spark), paid on completion. Optional; budget-backed
+  // projects only. Bounded by the project's unreserved SPARK, by the
+  // initiative's DREAM share of the project (spark_reward / approved_spark
+  // <= budget / approved_budget) and by the tier's max_spark. Declared like
+  // budget, so a client that leaves it out signs the same bytes as before.
+  string spark_reward = 10 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
 }
 
 // MsgCreateInitiativeResponse defines the MsgCreateInitiativeResponse message.
@@ -1463,3 +1482,83 @@ message MsgEndorseExpertWitness {
 
 // MsgEndorseExpertWitnessResponse defines the MsgEndorseExpertWitnessResponse message.
 message MsgEndorseExpertWitnessResponse {}
+
+// MsgSponsorInitiative escrows the sponsor's own SPARK against one
+// initiative. It is paid to the assignee in full if the initiative completes
+// and refunded if it is closed or rejected.
+//
+// The sponsor is an active member or a registered group policy (a group signs
+// through an executed proposal, and the amount counts against its per-epoch
+// spend limit and against the tier's max_spark). The initiative must be OPEN
+// or ASSIGNED. A member sponsor may not be the assignee, apprentice,
+// initiative creator or project creator; a group sponsor may not have the
+// assignee or apprentice among its members.
+message MsgSponsorInitiative {
+  option (cosmos.msg.v1.signer) = "sponsor";
+  option (amino.name) = "sparkdream/x/rep/MsgSponsorInitiative";
+  string sponsor = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 initiative_id = 2;
+  string amount = 3 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+}
+
+// MsgSponsorInitiativeResponse defines the MsgSponsorInitiative response.
+message MsgSponsorInitiativeResponse {
+  // Total SPARK escrowed against the initiative after this contribution.
+  string total = 1 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+}
+
+// MsgReclaimSponsorship returns the sponsor's own contribution.
+//
+// Permitted only while the initiative is OPEN (unassigned) and the
+// contribution is older than initiative_bounty_reclaim_delay blocks. Once
+// someone is assigned they are working on the strength of the advertised
+// amount.
+message MsgReclaimSponsorship {
+  option (cosmos.msg.v1.signer) = "sponsor";
+  option (amino.name) = "sparkdream/x/rep/MsgReclaimSponsorship";
+  string sponsor = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 initiative_id = 2;
+}
+
+// MsgReclaimSponsorshipResponse defines the MsgReclaimSponsorship response.
+message MsgReclaimSponsorshipResponse {
+  string refunded = 1 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+}
+
+// MsgReserveInitiativeSpark reserves additional project SPARK for an OPEN or
+// ASSIGNED initiative under a budget-backed project. Kept outside x/session's
+// allowed_msg_types (main key only) so an AI agent or hot wallet can draft
+// Expert/Epic initiatives at zero or low SPARK while the founder's main key
+// attaches full SPARK in one explicit approval transaction.
+message MsgReserveInitiativeSpark {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgReserveInitiativeSpark";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 initiative_id = 2;
+  string amount = 3 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+}
+
+// MsgReserveInitiativeSparkResponse defines the MsgReserveInitiativeSparkResponse message.
+message MsgReserveInitiativeSparkResponse {
+  string total = 1 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+}

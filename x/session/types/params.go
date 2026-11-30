@@ -403,6 +403,11 @@ var ForbiddenAllowlistMsgs = func() map[string]bool {
 	for _, url := range reptypes.IdentityMsgTypeURLs() {
 		m[url] = true
 	}
+	// x/rep: non-delegable value-moving messages (MsgReserveInitiativeSpark)
+	// intentionally require the main key to attach large project SPARK rewards.
+	for _, url := range reptypes.NonDelegableRepMsgTypeURLs() {
+		m[url] = true
+	}
 	// x/vault: a session hot key must never cast a co-signer's approval, open
 	// or execute a vault proposal, or create a vault (multisig-accounts plan
 	// §4.4). Built from x/vault's exported list.
@@ -542,19 +547,55 @@ var NarrowSessionMsgTypes = map[string]bool{
 	"/sparkdream.federation.v1.MsgVerifyContent":          true,
 }
 
-// IsNarrowSession reports whether a session key naming msgTypes counts as
-// narrow: 1..NarrowSessionMaxMsgTypes types, all in NarrowSessionMsgTypes,
-// and no allow_self_revoke.
-func IsNarrowSession(msgTypes []string, allowSelfRevoke bool) bool {
-	if allowSelfRevoke || len(msgTypes) == 0 || len(msgTypes) > NarrowSessionMaxMsgTypes {
-		return false
+// NarrowSessionProfiles are the message sets of unattended workers that
+// need more than NarrowSessionMaxMsgTypes types. A session key naming only
+// types of one profile is narrow however many of them it names; types of
+// two profiles, or a profile type beside any other, are not. A profile
+// follows the rule of NarrowSessionMsgTypes: its messages move none of the
+// granter's SPARK and each power over other people's requests is capped
+// per window by the owning module. Adding a profile is a chain upgrade.
+//
+// The one profile is the storage operator worker (cmd/storageworker,
+// x-storage-spec §10): the four operator messages of x/storage and the
+// checkpoint that says the worker runs.
+var NarrowSessionProfiles = []map[string]bool{
+	narrowProfile(storagetypes.OperatorWorkerMsgTypeURLs(), "/sparkdream.service.v1.MsgSubmitCheckpoint"),
+}
+
+func narrowProfile(msgTypes []string, more ...string) map[string]bool {
+	profile := make(map[string]bool, len(msgTypes)+len(more))
+	for _, t := range append(msgTypes, more...) {
+		profile[t] = true
 	}
+	return profile
+}
+
+func allIn(msgTypes []string, set map[string]bool) bool {
 	for _, t := range msgTypes {
-		if !NarrowSessionMsgTypes[t] {
+		if !set[t] {
 			return false
 		}
 	}
 	return true
+}
+
+// IsNarrowSession reports whether a session key naming msgTypes counts as
+// narrow: no allow_self_revoke, and either 1..NarrowSessionMaxMsgTypes
+// types, all in NarrowSessionMsgTypes, or any number of types of one of
+// the NarrowSessionProfiles.
+func IsNarrowSession(msgTypes []string, allowSelfRevoke bool) bool {
+	if allowSelfRevoke || len(msgTypes) == 0 {
+		return false
+	}
+	if len(msgTypes) <= NarrowSessionMaxMsgTypes && allIn(msgTypes, NarrowSessionMsgTypes) {
+		return true
+	}
+	for _, profile := range NarrowSessionProfiles {
+		if allIn(msgTypes, profile) {
+			return true
+		}
+	}
+	return false
 }
 
 // SessionMaxExpiration returns how long a session key naming msgTypes may

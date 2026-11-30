@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"cosmossdk.io/collections"
+	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"sparkdream/x/session/types"
@@ -129,6 +130,7 @@ func (k msgServer) CreateSession(ctx context.Context, msg *types.MsgCreateSessio
 	}
 
 	zeroCoin := sdk.NewInt64Coin(k.BondDenom(ctx), 0)
+	zeroInt := math.ZeroInt()
 	grant := types.Grant{
 		Id:        id,
 		Granter:   msg.Granter,
@@ -145,6 +147,10 @@ func (k msgServer) CreateSession(ctx context.Context, msg *types.MsgCreateSessio
 				MaxExecCount:    msg.MaxExecCount,
 				ExecCount:       0,
 				LastUsedAt:      blockTime,
+				MaxSparkPerExec: zeroInt,
+				MaxSparkTotal:   zeroInt,
+				MaxDreamPerExec: zeroInt,
+				MaxDreamTotal:   zeroInt,
 			},
 		},
 	}

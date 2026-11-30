@@ -306,6 +306,19 @@ disagree. Generated `*.pb.go` files are excluded.
   (`"%w: key ..."`), so `err == collections.ErrNotFound` is never true.
 - **Tests check setup writes** with `require.NoError(t, ...)`; a silently
   failed fixture makes a test pass or fail for the wrong reason.
+- **Run the app simulations with `make test-sim`**, not with the default
+  seed. The four simulation tests in `app/sim_test.go` only prove something
+  on a seed that runs to the end. The SDK simulator draws its own evidence
+  rate from the seed, double-sign evidence tombstones a validator for good,
+  and on many seeds (42, the default of `ignite chain simulate`, among them)
+  its mock validator set empties part-way; the run then ends with
+  `t.Skip("skipping: empty validator set")`, which `go test` reports as `ok`
+  although no import/export comparison and no end-of-run invariant was
+  evaluated. `test/run_simulations.sh` runs the four tests on a fixed list of
+  completing seeds at ignite's default size and fails on a skip. The list
+  goes stale when simulation operations are added or reweighted (the random
+  stream shifts): replace a seed that starts to skip with
+  `test/run_simulations.sh --scan 1 30`.
 - **Simulations deliver real transactions** (`GenAndDeliverTxWithRandFees`)
   wherever a sim account can satisfy the handler, prechecking every handler
   precondition; a delivered tx the handler rejects fails the whole

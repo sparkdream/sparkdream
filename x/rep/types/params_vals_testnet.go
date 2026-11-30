@@ -17,14 +17,14 @@ func getTrustLevelConfig() TrustLevelConfig {
 		EstablishedMinRep:            math.LegacyNewDec(200),  // production: 200
 		EstablishedMinInterims:       10,                      // production: 10
 		TrustedMinRep:                math.LegacyNewDec(500),  // production: 500
-		TrustedMinSeasons:            2,                       // production: 1
+		TrustedMinSeasons:            1,                       // production: 1 (2 until the season rescale, see getSeasonRescale)
 		CoreMinRep:                   math.LegacyNewDec(1000), // production: 1000
 		CoreMinSeasons:               2,                       // production: 2
 		NewInvitationCredits:         0,
-		ProvisionalInvitationCredits: 4,  // production: 1
-		EstablishedInvitationCredits: 8,  // production: 3
-		TrustedInvitationCredits:     14, // production: 5
-		CoreInvitationCredits:        30, // production: 10
+		ProvisionalInvitationCredits: 4,  // production: 5 (bootstrap)
+		EstablishedInvitationCredits: 8,  // production: 10 (bootstrap)
+		TrustedInvitationCredits:     14, // production: 10
+		CoreInvitationCredits:        30, // production: 20
 	}
 }
 
@@ -93,10 +93,46 @@ func getMigrationTimings() migrationTimings {
 	return t
 }
 
-// getAliasDedupHorizonEpochs is the production dedup horizon of the member
-// key migration: 240 epochs, which covers a 150-epoch season with its 7-epoch
-// transition and 14-epoch extension cap.
-func getAliasDedupHorizonEpochs() int64 { return 240 }
+// getAliasDedupHorizonEpochs is the dedup horizon of the member key
+// migration on the testnet: 450 epochs (production: 240). A testnet season
+// is 350 epochs (five weeks at 2.4-hour epochs, see getSeasonRescale), and
+// the horizon must cover the longest a season can run: 350 + the 7-epoch
+// transition + 3 extensions of 14 epochs + 2 abort grace periods of 5 epochs
+// = 409. In wall time 450 testnet epochs are 45 days, well under the 240
+// days the production horizon covers, and the number of aliases checked
+// stays bounded by MaxRecentAliases whatever the horizon.
+func getAliasDedupHorizonEpochs() int64 { return 450 }
+
+// getSeasonRescale lengthens the testnet season from 7.5 days to five weeks
+// (75 -> 350 epochs of 1,440 blocks), applied by the x/rep and x/season
+// v1 -> v2 migrations to a network still holding the old values. A week was
+// too short for testers to feel the reputation they build. With it:
+//
+//   - the invitation accountability window stays one season (75 -> 350);
+//   - TRUSTED needs one season since joining instead of two (production's
+//     value; two five-week seasons would be ten weeks). CORE stays at two;
+//   - reputation decays 0.2% per epoch instead of 0.5%, so about half of
+//     what a member held at the start of a season is left at its end
+//     (0.998^350 = 0.50; production keeps 0.995^150 = 0.47). At 0.5% a
+//     350-epoch season would leave 17%.
+//
+// The per-season caps (staking pool, initiative and interim mint ceilings,
+// per-season transfer limit, retro funding budget) are production values and
+// stay: one testnet season stands in for one production season. The season
+// already running ends on its own schedule; the next one is the first long
+// one.
+func getSeasonRescale() (SeasonRescale, bool) {
+	return SeasonRescale{
+		FromSeasonDurationEpochs:           75,
+		ToSeasonDurationEpochs:             350,
+		FromInvitationAccountabilityEpochs: 75,
+		ToInvitationAccountabilityEpochs:   350,
+		FromTrustedMinSeasons:              2,
+		ToTrustedMinSeasons:                1,
+		FromReputationDecayRate:            math.LegacyNewDecWithPrec(5, 3), // 0.5%
+		ToReputationDecayRate:              math.LegacyNewDecWithPrec(2, 3), // 0.2%
+	}, true
+}
 
 // getMaxAnonymousActionWindow is this network's ceiling on any window in
 // which one anonymous member may act once per item against the live member
@@ -112,3 +148,35 @@ func getMaxAnonymousActionWindow() time.Duration { return 24 * time.Hour }
 // max_pending_epochs (6) have passed, so seven intervals keep an honest
 // beacon from ever forcing a fallback.
 func getJuryBeaconWaitEpochs() uint64 { return 7 }
+
+// getDefaultRoleInactivityUnbondEpochs is how many consecutive epochs a
+// bonded-role holder may stay idle, while other holders of the role act,
+// before the uncommitted bond is queued for unbonding (about a month).
+func getDefaultRoleInactivityUnbondEpochs() uint64 {
+	return 30
+}
+
+// getDefaultMaxRoleBond returns the default bond cap for a role, given in
+// whole DREAM, as a micro-DREAM string.
+func getDefaultMaxRoleBond(dream int64) string {
+	return math.NewInt(dream).MulRaw(1_000_000).String()
+}
+
+// getMaxRoleRewardPerHolderPerEpoch is the per-holder role pay cap.
+func getMaxRoleRewardPerHolderPerEpoch() math.Int {
+	return ProductionMaxRoleRewardPerHolderPerEpoch
+}
+
+// getNewMemberExternalConvictionWeight and its PROVISIONAL counterpart are
+// the trust-level weights of external conviction.
+func getNewMemberExternalConvictionWeight() math.LegacyDec {
+	return ProductionNewMemberExternalConvictionWeight
+}
+
+func getProvisionalMemberExternalConvictionWeight() math.LegacyDec {
+	return ProductionProvisionalMemberExternalConvictionWeight
+}
+
+func getEstablishedMinReviewedInitiatives() uint32 { return 2 }
+
+func getPostCompletionAuditBps() uint32 { return 1000 }

@@ -439,22 +439,72 @@
     {
       "message_type_url": "/sparkdream.rep.v1.MsgCreateChallenge",
       "nullifier_domain": 41,
-      "nullifier_scope_type": "NULLIFIER_SCOPE_GLOBAL",
+      "nullifier_scope_type": "NULLIFIER_SCOPE_EPOCH",
       "scope_field_path": "",
       "epoch_window": "0",
-      "epoch": "5",
+      "epoch": "0",
       "fields": {},
       "scope": "0"
     },
     {
       "message_type_url": "/sparkdream.rep.v1.MsgCreateChallenge",
       "nullifier_domain": 41,
-      "nullifier_scope_type": "NULLIFIER_SCOPE_GLOBAL",
+      "nullifier_scope_type": "NULLIFIER_SCOPE_EPOCH",
+      "scope_field_path": "",
+      "epoch_window": "0",
+      "epoch": "1",
+      "fields": {},
+      "scope": "1"
+    },
+    {
+      "message_type_url": "/sparkdream.rep.v1.MsgCreateChallenge",
+      "nullifier_domain": 41,
+      "nullifier_scope_type": "NULLIFIER_SCOPE_EPOCH",
+      "scope_field_path": "",
+      "epoch_window": "0",
+      "epoch": "0",
+      "fields": {},
+      "scope": "0"
+    },
+    {
+      "message_type_url": "/sparkdream.rep.v1.MsgCreateChallenge",
+      "nullifier_domain": 41,
+      "nullifier_scope_type": "NULLIFIER_SCOPE_EPOCH",
+      "scope_field_path": "",
+      "epoch_window": "0",
+      "epoch": "1",
+      "fields": {},
+      "scope": "1"
+    },
+    {
+      "message_type_url": "/sparkdream.rep.v1.MsgCreateChallenge",
+      "nullifier_domain": 41,
+      "nullifier_scope_type": "NULLIFIER_SCOPE_EPOCH",
+      "scope_field_path": "",
+      "epoch_window": "0",
+      "epoch": "2",
+      "fields": {},
+      "scope": "2"
+    },
+    {
+      "message_type_url": "/sparkdream.rep.v1.MsgCreateChallenge",
+      "nullifier_domain": 41,
+      "nullifier_scope_type": "NULLIFIER_SCOPE_EPOCH",
+      "scope_field_path": "",
+      "epoch_window": "0",
+      "epoch": "3",
+      "fields": {},
+      "scope": "3"
+    },
+    {
+      "message_type_url": "/sparkdream.rep.v1.MsgCreateChallenge",
+      "nullifier_domain": 41,
+      "nullifier_scope_type": "NULLIFIER_SCOPE_EPOCH",
       "scope_field_path": "",
       "epoch_window": "0",
       "epoch": "1000003",
       "fields": {},
-      "scope": "0"
+      "scope": "1000003"
     },
     {
       "message_type_url": "/sparkdream.commons.v1.MsgSubmitAnonymousProposal",

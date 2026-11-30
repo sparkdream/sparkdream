@@ -3,6 +3,7 @@
 package types
 
 import (
+	reptypes "sparkdream/x/rep/types"
 	"time"
 
 	"cosmossdk.io/math"
@@ -39,10 +40,13 @@ func getFederationGenesisParams() federationGenesisParams {
 		IBCPacketTimeout: 5 * time.Minute,
 
 		// Verifier-bond economics — spec defaults
-		MinVerifierBond:           math.NewInt(500_000_000), // 500 DREAM
-		VerifierRecoveryThreshold: math.NewInt(250_000_000), // 250 DREAM
-		VerifierSlashAmount:       math.NewInt(50_000_000),  // 50 DREAM
-		OperatorRewardEpochBlocks: 3600,
+		MinVerifierBond:                   math.NewInt(500_000_000), // 500 DREAM
+		MaxVerifierBond:                   reptypes.DefaultMaxRoleBond(reptypes.DefaultMaxVerifierBondDream),
+		VerifierRecoveryThreshold:         math.NewInt(250_000_000), // 250 DREAM
+		VerifierSlashAmount:               math.NewInt(50_000_000),  // 50 DREAM
+		OperatorRewardEpochBlocks:         3600,
+		MaxOperatorRewardPerEpoch:         math.NewInt(25_000_000), // 25 SPARK per epoch
+		MaxVerificationsPerSourcePerEpoch: 1,
 	}
 }
 

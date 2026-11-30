@@ -841,6 +841,53 @@ see `genesis_bootstrap.go`), but cannot replace their peer with a second key
 of their own, or pack a council the committee elects: that would capture the
 body (or the council above it) in one vote.
 
+**Project approvals: one per proposal, creator recused.** Two rules apply to
+`/sparkdream.rep.v1.MsgApproveProjectBudget`.
+
+*At submission* (`MsgSubmitProposal` and `MsgSubmitAnonymousProposal`, the
+only two paths that store a proposal; `checkProjectApprovalProposal`):
+
+- The approval is the proposal's only message
+  (`ErrProjectApprovalNotAlone`, 1900). An approval next to any other
+  message, a second approval included, is refused. The recusal below covers
+  the whole proposal, so a bundled approval would let the proposer remove
+  other members from the vote on the other message.
+- The named project exists and is `PROPOSED` (`ErrProjectNotApprovable`,
+  1901). The recusal is read from the project's creator, so the project has
+  to exist before the first vote. If x/rep is wired but the project cannot be
+  read, the proposal is refused.
+
+*At the tally* (`checkThreshold`) and when a secret ballot opens
+(`startSecretBallot`): the project's creator is recused. Their vote is not
+counted and they are left out of the body the threshold is measured against
+(`yesWeight` and `groupWeight`; for a secret ballot, the voter tree and
+`ballot_member_count`). The recused addresses are the creator recorded on the
+project and the address that member acts under today (x/rep `Canonical`);
+seats are re-keyed to that address when a member migrates.
+
+The only exemption is a body with one member or fewer, such as an unstarted
+genesis committee that seats its founder alone. Every body with two or more
+members is subject to the recusal; if all of its members are recused the
+approval cannot pass. If the project cannot be read at the tally, the tally
+fails rather than run with nobody recused: a vote is refused and the
+EndBlocker rejects the proposal at its deadline.
+
+Neither rule is repeated at execution. Project ids are never reused and a
+project's creator never changes, so the creator read at submission is the one
+every later tally reads, and x/rep checks again that the project is
+`PROPOSED` when the approval executes.
+
+Cost inside `MsgVoteProposal`: a proposal without an approval message does no
+recusal work (the check reads the message type URLs only). With one, the vote
+makes one project read and one tombstone read in x/rep, about 2,600 gas for a
+small project record plus 3 gas per further byte of it, whatever the size of
+the body (`TestVoteRecusalCost`).
+
+**Parent/child conflict queries.** `IsGroupOrRelatedMember(ctx, policyAddr, addr)`
+checks whether `addr` is a member of the named group, its parent group, or any
+direct child body (e.g. a Council and its Operations Committee), used by
+`x/rep` when enforcing group sponsorship conflict rules.
+
 `NO_WITH_VETO` has no tally effect beyond withholding a YES; `TallyProposal`
 reports it as `no_with_veto_weight`.
 
@@ -1172,6 +1219,28 @@ a treasury: the three councils and their Operations Committees. The
 x/commons v3 → v4 migration (part of upgrade `storage-pinned-index-rep-sessions`) gives them to the
 same bodies on a running chain. A group registered later gets them from its
 parent or x/gov.
+
+**Paying contributors in SPARK.** The same six bodies hold x/rep's
+`MsgSponsorInitiative` and `MsgReclaimSponsorship` (bootstrap; the v4 → v5
+migration, part of upgrade `forum-category-index`, on a running chain), so a
+treasury can sponsor an initiative: SPARK escrowed in x/rep, paid to the
+assignee on completion and refunded otherwise. A sponsorship, and the SPARK
+an Operations Committee or council escrows when it approves a project with
+`approved_spark` (`MsgApproveProjectBudget`), pass the gates of
+`MsgSpendFromCommons` and count against `MaxSpendPerEpoch`: x/rep calls
+`CheckSpendPreconditions` before it moves the coins. x/rep refuses a group
+sponsoring an initiative assigned to one of its own members, or created by
+one of them, or in a project one of them created, and caps the
+treasury SPARK one initiative may carry by its tier. See
+docs/x-rep-spec.md, "SPARK Pay".
+
+The three councils also hold `MsgApproveProjectBudget` (bootstrap; the same
+v4 → v5 migration on a running chain), which their Operations Committees
+always held. x/rep takes a project approval from the project council's own
+policy as well as from its committee's, so a council can approve a project
+whose SPARK exceeds the committee's `MaxSpendPerEpoch`. It gives a council no
+new spending power: it already holds `MsgSpendFromCommons` under the same
+limit.
 
 **Deleted groups.** Nobody can sign for a deleted policy, and deletion must
 never wait for a group's stake (a group could shield itself from deletion
@@ -1525,6 +1594,8 @@ do not apply.
 | 1802 | `ErrTooManyTreasuryValidators` | The delegation or redelegation would leave the treasury staked with more than `MaxTreasuryValidatorsPerGroup` validators |
 | 1803 | `ErrNotTreasury` | The address is not the standard policy address of a registered group (nor, for reward withdrawal, a deleted group still winding down) |
 | 1804 | `ErrInvalidTreasuryStake` | The amount is not positive or not in the bond denom, or the validator is not bonded |
+| 1900 | `ErrProjectApprovalNotAlone` | A proposal carries `MsgApproveProjectBudget` together with another message |
+| 1901 | `ErrProjectNotApprovable` | The project named by a `MsgApproveProjectBudget` proposal does not exist, is not `PROPOSED`, or cannot be read |
 | 1700 | `ErrRecurringSpendNotFound` | Used internally; the wrapper layer now surfaces `codes.NotFound` for cancelled/declined schedules via projection (M9). Reserved for legacy use sites |
 | 1701 | `ErrRecurringSpendInactive` | Schedule is in a terminal state. Post-migration this is the translated error for session's `ErrGrantNotFound` and `ErrGrantTerminal` returned from cancel/decline on a grant that's been deleted or already COMPLETED |
 | 1705 | `ErrRecurringSpendInvalidWindow` | `start_time`/`end_time` malformed (past, out-of-order, shorter than one period). Other window errors (period below min, duration over max) bubble up as session errors — the wrapper does NOT translate them |

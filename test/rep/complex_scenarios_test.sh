@@ -168,7 +168,7 @@ echo "[ OK ] Project created: ID $PROJECT_ID"
 # Approve project with 100 DREAM budget
 # A member cannot approve their own project alone (REP-E-105): alice's
 # projects are approved by an Operations Committee proposal.
-ops_approve_project_budget "$PROJECT_ID" "1000000000" "100000000" > /dev/null 2>&1
+ops_approve_project_budget "$PROJECT_ID" "1000000000" "0" > /dev/null 2>&1
 
 PROJECT_DETAIL=$($BINARY query rep get-project "$PROJECT_ID" --output json)
 PROJECT_BUDGET=$(echo "$PROJECT_DETAIL" | jq -r '.project.approved_budget // "0"')
@@ -971,7 +971,7 @@ if [ -n "$BUDGET_TX" ] && [ "$BUDGET_TX" != "null" ]; then
 fi
 
 # Approve with specific budget (10,000 DREAM = 10000000000 micro-DREAM)
-ops_approve_project_budget "$BUDGET_PROJECT_ID" "10000000000" "50000000" > /dev/null 2>&1
+ops_approve_project_budget "$BUDGET_PROJECT_ID" "10000000000" "0" > /dev/null 2>&1
 
 echo "[ OK ] Limited budget project created: ID $BUDGET_PROJECT_ID (10,000 DREAM)"
 
@@ -1220,7 +1220,7 @@ if [ -n "$PROJECT2_TX" ] && [ "$PROJECT2_TX" != "null" ]; then
 fi
 
 # Approve with 100 DREAM budget
-ops_approve_project_budget "$PROJECT2_ID" "100000000" "50000000" > /dev/null 2>&1
+ops_approve_project_budget "$PROJECT2_ID" "100000000" "0" > /dev/null 2>&1
 
 echo "[ OK ] Secondary project created: ID $PROJECT2_ID"
 

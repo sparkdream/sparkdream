@@ -75,11 +75,16 @@ func (q queryServer) InitiativeReviews(ctx context.Context, req *types.QueryInit
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
+	required, err := q.k.requiredVerifiersForInitiative(ctx, params, initiative, project)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+
 	return &types.QueryInitiativeReviewsResponse{
 		Rounds:       rounds,
 		CurrentRound: initiative.ReviewRound,
 		Approvals:    approvalsNow,
-		Required:     RequiredVerifiersFor(params, initiative, project),
+		Required:     required,
 		Satisfied:    satisfied,
 	}, nil
 }

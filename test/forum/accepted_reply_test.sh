@@ -453,6 +453,58 @@ else
         || { echo "  $(echo "$R" | jq -r '.raw_log' | cut -c1-200)"; fail "author self-accept"; }
 fi
 
+# ------------------------------------------------------------------------
+# 10. CURATION ANTI-FARMING LIMITS (reciprocal pair cooldown + epoch/season caps)
+# ------------------------------------------------------------------------
+echo "--- 10. Curation anti-farming params and reciprocal pair cooldown ---"
+FPARAMS=$($BINARY query forum params --output json 2>/dev/null)
+CUR_COOLDOWN=$(echo "$FPARAMS" | jq -r '.params.curation_reciprocal_cooldown_epochs // "0"')
+CUR_EPOCH_CAP=$(echo "$FPARAMS" | jq -r '.params.max_rewarded_curations_per_epoch // "0"')
+CUR_SEASON_CAP=$(echo "$FPARAMS" | jq -r '.params.max_rewarded_curations_per_season // "0"')
+echo "  curation_reciprocal_cooldown_epochs=$CUR_COOLDOWN, max_per_epoch=$CUR_EPOCH_CAP, max_per_season=$CUR_SEASON_CAP"
+# Under testparams, max_rewarded_curations_per_epoch defaults to 10 while
+# curation_reciprocal_cooldown_epochs and max_rewarded_curations_per_season
+# default to 0 (disabled in testparams; 7 / 100 on mainnet/testnet/devnet).
+if [ "$CUR_EPOCH_CAP" -ge 1 ] 2>/dev/null && [ "$CUR_COOLDOWN" -ge 0 ] 2>/dev/null && [ "$CUR_SEASON_CAP" -ge 0 ] 2>/dev/null; then
+    pass "curation anti-farming params queryable (epoch_cap=$CUR_EPOCH_CAP, cooldown=$CUR_COOLDOWN, season_cap=$CUR_SEASON_CAP)"
+else
+    fail "curation anti-farming params invalid ($CUR_COOLDOWN / $CUR_EPOCH_CAP / $CUR_SEASON_CAP)"
+fi
+
+# Two back-to-back confirms for the same (sentinel1, poster1) pair in the same
+# x/rep epoch: the 2nd confirm must always set accepted_by = sentinel1, and
+# when pair cooldown is active (cooldown >= 1) it must suppress DREAM minting.
+read -r T10A R10A <<<"$(create_thread_and_reply)"
+read -r T10B R10B <<<"$(create_thread_and_reply)"
+R=$(submit sentinel1 mark-accepted-reply "$T10A" "$R10A")
+[ "$(tx_code "$R")" = "0" ] && R=$(submit poster1 confirm-proposed-reply "$T10A")
+if [ "$(tx_code "$R")" = "0" ]; then
+    BAL_BEFORE=$($BINARY query rep get-member "$SENTINEL1_ADDR" --output json 2>/dev/null | jq -r '.member.dream_balance // "0"')
+    R2P=$(submit sentinel1 mark-accepted-reply "$T10B" "$R10B")
+    [ "$(tx_code "$R2P")" = "0" ] && R2C=$(submit poster1 confirm-proposed-reply "$T10B")
+    if [ "$(tx_code "$R2C")" = "0" ]; then
+        BAL_AFTER=$($BINARY query rep get-member "$SENTINEL1_ADDR" --output json 2>/dev/null | jq -r '.member.dream_balance // "0"')
+        MD10B=$($BINARY query forum get-thread-metadata "$T10B" --output json 2>/dev/null)
+        ACC10B=$(echo "$MD10B" | jq -r '.thread_metadata.accepted_by // ""')
+        if [ "$CUR_COOLDOWN" -ge 1 ] 2>/dev/null; then
+            NO_MINT=$(python3 -c "print(1 if int('${BAL_AFTER:-0}') <= int('${BAL_BEFORE:-0}') else 0)" 2>/dev/null || echo 0)
+            if [ "$ACC10B" = "$SENTINEL1_ADDR" ] && [ "$NO_MINT" = "1" ]; then
+                pass "pair cooldown confirmed reply without minting DREAM ($BAL_BEFORE -> $BAL_AFTER)"
+            else
+                fail "pair cooldown unexpected state (accepted_by=$ACC10B, bal $BAL_BEFORE -> $BAL_AFTER)"
+            fi
+        elif [ "$ACC10B" = "$SENTINEL1_ADDR" ]; then
+            pass "back-to-back confirm credited accepted_by=$SENTINEL1_ADDR (pair cooldown disabled under testparams)"
+        else
+            fail "2nd confirm did not credit accepted_by (got $ACC10B)"
+        fi
+    else
+        fail "2nd confirm failed: $(echo "$R2C" | jq -r '.raw_log // ""' | cut -c1-160)"
+    fi
+else
+    fail "1st confirm for curation check setup failed"
+fi
+
 echo ""
 if [ "$FAILED" = "0" ]; then
     echo "--- ACCEPTED-REPLY CURATION TEST: ALL CHECKS PASSED ---"

@@ -214,6 +214,7 @@ if [ -n "$APPEAL_POST_ID" ]; then
         "$APPEAL_POST_ID" \
         "1" \
         "Testing appeal functionality" \
+        --gas 400000 \
         --from sentinel1 \
         --chain-id $CHAIN_ID \
         --keyring-backend test \
@@ -300,7 +301,7 @@ if [ "$POST_HIDDEN" = true ]; then
 
     # Hide it (starts the 15s expiry + 5s appeal-cooldown clock).
     TX_RES=$($BINARY tx forum hide-post "$APPEAL_POST_ID" "1" "Appeal flow" \
-        --from sentinel1 --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y --output json 2>&1)
+        --gas 400000 --from sentinel1 --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y --output json 2>&1)
     TXHASH=$(echo "$TX_RES" | jq -r '.txhash'); sleep 3; HIDE_RES=$(wait_for_tx $TXHASH)
 
     if [ "$(echo "$HIDE_RES" | jq -r '.code')" != "0" ]; then

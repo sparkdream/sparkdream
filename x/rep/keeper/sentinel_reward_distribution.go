@@ -116,7 +116,16 @@ func (k Keeper) DistributeSentinelRewards(ctx context.Context) error {
 		windowUpheld, windowOverturned := k.GetRoleWindowedAccuracy(
 			ctx, types.RoleType_ROLE_TYPE_CONTENT_SENTINEL, addr, epochNum, params.SentinelAccuracyWindowEpochs)
 		totalDecided := windowUpheld + windowOverturned
-		if totalDecided < params.MinAppealsForAccuracy {
+		// Never below 1: the accuracy rate in gate 5 divides by totalDecided,
+		// and a sentinel whose epoch work was locks or moves (no hides, so
+		// gate 4 does not apply) reaches it with nothing decided. Validate
+		// refuses a zero param; the clamp covers a stored value from before
+		// that check, as the curator and reviewer distributions do.
+		minDecided := params.MinAppealsForAccuracy
+		if minDecided == 0 {
+			minDecided = 1
+		}
+		if totalDecided < minDecided {
 			return false, nil
 		}
 
@@ -158,7 +167,11 @@ func (k Keeper) DistributeSentinelRewards(ctx context.Context) error {
 		}
 
 		// Gate 6: Bond status.
-		if br.BondStatus == types.BondedRoleStatus_BONDED_ROLE_STATUS_DEMOTED {
+		// A demotion that landed during an in-flight unbond keeps BondStatus as
+		// UNBONDING so MatureUnbonds still finalizes it (REP-R-104); the
+		// running DemotionCooldownUntil carries the demotion instead.
+		if br.BondStatus == types.BondedRoleStatus_BONDED_ROLE_STATUS_DEMOTED ||
+			br.DemotionCooldownUntil > sdkCtx.BlockTime().Unix() {
 			return false, nil
 		}
 
@@ -213,7 +226,9 @@ func (k Keeper) DistributeSentinelRewards(ctx context.Context) error {
 		))
 	default:
 		for _, c := range eligibles {
-			allocation := c.score.Quo(totalScore).MulInt(pool).TruncateInt()
+			// A holder's pro-rata share is capped (max_role_reward_per_holder_per_epoch);
+			// what the cap withholds stays in the pool.
+			allocation := params.CapRoleReward(c.score.Quo(totalScore).MulInt(pool).TruncateInt(), epochBlocks)
 			if !allocation.IsPositive() {
 				continue
 			}

@@ -163,12 +163,18 @@ func (m *mockBankKeeper) MintCoins(ctx context.Context, moduleName string, amt s
 
 // mockRepKeeper implements types.RepKeeper for testing
 type mockRepKeeper struct {
-	CreateAppealInitiativeFn        func(ctx context.Context, initiativeType string, payload []byte, deadline int64) (uint64, error)
-	CreateGovActionAppealFn         func(ctx context.Context, actionType reptypes.GovActionType, actionTarget string, appellant sdk.AccAddress, reason string) (uint64, uint64, error)
-	IsMemberFn                      func(ctx context.Context, addr sdk.AccAddress) bool
-	IsActiveMemberFn                func(ctx context.Context, addr sdk.AccAddress) bool
-	GetMemberFn                     func(ctx context.Context, addr sdk.AccAddress) (reptypes.Member, error)
-	CanActAsFn                      func(ctx context.Context, signer, stored string) bool
+	// bondedRoleConfig is the last config the keeper wrote through.
+	bondedRoleConfig *reptypes.BondedRoleConfig
+
+	CreateAppealInitiativeFn func(ctx context.Context, initiativeType string, payload []byte, deadline int64) (uint64, error)
+	CreateGovActionAppealFn  func(ctx context.Context, actionType reptypes.GovActionType, actionTarget string, appellant sdk.AccAddress, reason string) (uint64, uint64, error)
+	IsMemberFn               func(ctx context.Context, addr sdk.AccAddress) bool
+	IsActiveMemberFn         func(ctx context.Context, addr sdk.AccAddress) bool
+	GetMemberFn              func(ctx context.Context, addr sdk.AccAddress) (reptypes.Member, error)
+	CanActAsFn               func(ctx context.Context, signer, stored string) bool
+	// RecentAddressesOfFn overrides the alias set (canonical first) for
+	// tests that model a member key migration.
+	RecentAddressesOfFn             func(ctx context.Context, member string) []string
 	GetTrustLevelFn                 func(addr sdk.AccAddress) uint64
 	ValidateInitiativeReferenceFn   func(ctx context.Context, initiativeID uint64) error
 	RegisterContentInitiativeLinkFn func(ctx context.Context, initiativeID uint64, targetType int32, targetID uint64) error
@@ -401,9 +407,14 @@ func (m *mockRepKeeper) CanActAs(ctx context.Context, signer, stored string) boo
 	}
 	return signer == stored
 }
-func (m *mockRepKeeper) SameMember(_ context.Context, a, b string) bool         { return a == b }
-func (m *mockRepKeeper) RecentAddressesOf(_ context.Context, a string) []string { return []string{a} }
-func (m *mockRepKeeper) AllAddressesOf(_ context.Context, a string) []string    { return []string{a} }
+func (m *mockRepKeeper) SameMember(_ context.Context, a, b string) bool { return a == b }
+func (m *mockRepKeeper) RecentAddressesOf(ctx context.Context, a string) []string {
+	if m.RecentAddressesOfFn != nil {
+		return m.RecentAddressesOfFn(ctx, a)
+	}
+	return []string{a}
+}
+func (m *mockRepKeeper) AllAddressesOf(_ context.Context, a string) []string { return []string{a} }
 
 func (m *mockRepKeeper) ZeroMember(ctx context.Context, memberAddr sdk.AccAddress, reason string) error {
 	return nil
@@ -700,7 +711,8 @@ func (m *mockRepKeeper) SetBondStatus(_ context.Context, _ reptypes.RoleType, ad
 	return nil
 }
 
-func (m *mockRepKeeper) SetBondedRoleConfig(_ context.Context, _ reptypes.BondedRoleConfig) error {
+func (m *mockRepKeeper) SetBondedRoleConfig(_ context.Context, cfg reptypes.BondedRoleConfig) error {
+	m.bondedRoleConfig = &cfg
 	return nil
 }
 

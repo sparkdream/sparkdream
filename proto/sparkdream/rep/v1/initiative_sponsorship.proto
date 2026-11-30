@@ -1,0 +1,58 @@
+syntax = "proto3";
+package sparkdream.rep.v1;
+
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+
+option go_package = "sparkdream/x/rep/types";
+
+// InitiativeSponsorship is SPARK escrowed against one initiative by sponsors
+// who want the work done, paid to the assignee only if the initiative
+// completes and refunded otherwise.
+//
+// It is the SPARK counterpart of InitiativeBounty. SPARK is freely
+// transferable, so the throttles that keep the DREAM bounty from becoming a
+// way to sell DREAM (budget ratio, per-funder epoch cap, transfer tax,
+// recipient limits) do not apply; the self-dealing rules do. The SPARK sits
+// in the module's sponsorship escrow address, not on a member record.
+message InitiativeSponsorship {
+  uint64 initiative_id = 1;
+  // Total SPARK currently escrowed and unpaid.
+  string amount = 2 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+  // One entry per sponsor, so refunds return each sponsor's own SPARK. A
+  // second contribution from the same sponsor is added to their entry.
+  repeated SponsorshipContribution contributions = 3 [(gogoproto.nullable) = false];
+  // The part of amount that came from group policies. Together with the
+  // initiative's spark_reward it is what the tier's max_spark caps.
+  string treasury_amount = 4 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+}
+
+// SponsorshipContribution is one sponsor's stake in an initiative
+// sponsorship.
+message SponsorshipContribution {
+  string sponsor = 1;
+  string amount = 2 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+  // Block height of the sponsor's latest contribution, for
+  // initiative_bounty_reclaim_delay.
+  int64 funded_at = 3;
+  // True when the sponsor is a group policy: the amount counts toward
+  // treasury_amount and was recorded against the group's epoch spend.
+  bool group = 4;
+  // For a group sponsor: the policy address of the group's parent at its
+  // latest contribution, empty when it has none. A refund owed to a group
+  // that has since been deleted goes there, where the group's treasury was
+  // swept, before falling back to the project's council.
+  string refund_parent = 5;
+}

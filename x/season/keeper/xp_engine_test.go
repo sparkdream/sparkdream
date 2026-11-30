@@ -22,6 +22,12 @@ func engineFixture(t *testing.T) (*fixture, sdk.Context) {
 	params, err := f.keeper.Params.Get(ctx)
 	require.NoError(t, err)
 	params.EpochBlocks = 100
+	// Keep the abort grace period at its production share of an epoch (3.5
+	// epochs). Left at the default 50,400 blocks it would be 504 of these
+	// short epochs, and the longest possible season (which counts two grace
+	// periods) would exceed the alias dedup horizon the network builds
+	// compile in, so an exported genesis would not validate there.
+	params.TransitionGracePeriod = 350
 	// The bootstrap achievements pay hundreds of XP each; lift the epoch cap
 	// so tests can reason about exact totals (the cap has its own test).
 	params.MaxXpPerEpoch = 1_000_000

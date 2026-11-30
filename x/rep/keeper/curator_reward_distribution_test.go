@@ -36,6 +36,10 @@ func bondCurator(t *testing.T, k keeper.Keeper, ctx sdk.Context, addr sdk.AccAdd
 func mkScoredCurator(t *testing.T, f *fixture, addr sdk.AccAddress, upheld, overturned int) {
 	t.Helper()
 	bondCurator(t, f.keeper, f.ctx, addr, 100_000_000)
+	if upheld+overturned > 0 {
+		require.NoError(t, f.keeper.RecordRoleAction(f.ctx,
+			types.RoleType_ROLE_TYPE_COLLECT_CURATOR, addr.String(), types.ActionKindCollectCuration))
+	}
 	for i := 0; i < upheld; i++ {
 		require.NoError(t, f.keeper.RecordRoleOutcome(f.ctx,
 			types.RoleType_ROLE_TYPE_COLLECT_CURATOR, addr.String(), types.ActionKindCollectCuration, true))

@@ -148,6 +148,7 @@ func TestRetroRewards_DistributesProportionally(t *testing.T) {
 	// These tests use whole-unit stakes; the micro-DREAM threshold (SEA-07)
 	// has its own test.
 	lowerRetroMinConviction(t, f)
+	liftRetroRecipientCap(t, f)
 
 	// Setup season in ENDING status
 	season := types.Season{
@@ -900,9 +901,10 @@ func TestRetroRewardsAndReturnStakes_FullFlow(t *testing.T) {
 	// Verify reward was distributed to nominator (conviction = 200 + 100 = 300, only nomination)
 	// Budget = 0.25 * 60,000,000,000 = 15,000,000,000 micro-DREAM, only 1 eligible nomination
 	nominatorBalance := f.repKeeper.Balances[nominatorAddr]
-	require.True(t, nominatorBalance.IsPositive(), "nominator should have received the full reward budget")
-	require.Equal(t, int64(15000000000), nominatorBalance.Int64(),
-		"with a single nomination, the entire budget should go to the nominator")
+	// One member receives at most retro_reward_max_recipient_share (0.2) of
+	// the budget; the rest is not paid to anyone.
+	require.Equal(t, int64(3000000000), nominatorBalance.Int64(),
+		"a single nominator receives the per-member share of the budget, not all of it")
 
 	// Verify stakes still exist before return phase
 	_, err = f.keeper.NominationStake.Get(f.ctx, stakeKey1)
@@ -924,6 +926,16 @@ func TestRetroRewardsAndReturnStakes_FullFlow(t *testing.T) {
 	require.Error(t, err, "nominator stake should have been removed")
 	_, err = f.keeper.NominationStake.Get(f.ctx, stakeKey2)
 	require.Error(t, err, "staker stake should have been removed")
+}
+
+// liftRetroRecipientCap removes the per-member share cap, for tests about how
+// the budget is sized or divided.
+func liftRetroRecipientCap(t *testing.T, f *beginBlockFixture) {
+	t.Helper()
+	params, err := f.keeper.Params.Get(f.ctx)
+	require.NoError(t, err)
+	params.RetroRewardMaxRecipientShare = math.LegacyZeroDec()
+	require.NoError(t, f.keeper.Params.Set(f.ctx, params))
 }
 
 // lowerRetroMinConviction drops retro_reward_min_conviction to 1 so tests

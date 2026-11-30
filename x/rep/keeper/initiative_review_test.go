@@ -512,7 +512,8 @@ func TestDisapprovalReleasesCommittedReviewBonds(t *testing.T) {
 
 // REP-R-204: the reviewer path goes through the shared EligibleForRole gate
 // (min_age_blocks, demotion) instead of its own copy, and still demands a
-// NORMAL bond on top.
+// full bond on top: NORMAL, or UNBONDING with the staying bond at the minimum
+// (TestQualifiedReviewerAcceptsUnbondingWithAFullStayingBond).
 func TestQualifiedReviewerUsesTheSharedGate(t *testing.T) {
 	rf := setupReview(t, 1)
 	k, ctx := rf.f.keeper, rf.f.ctx.WithBlockHeight(50)
@@ -541,7 +542,7 @@ func TestQualifiedReviewerUsesTheSharedGate(t *testing.T) {
 	require.NoError(t, k.SetBondedRole(ctx, role))
 	err = k.QualifiedReviewer(ctx, initiative, project, rf.reviewer.String())
 	require.ErrorIs(t, err, types.ErrUnauthorized)
-	require.Contains(t, err.Error(), "not NORMAL")
+	require.Contains(t, err.Error(), "without a full staying bond")
 
 	// DEMOTED is refused by the shared gate.
 	role.BondStatus = types.BondedRoleStatus_BONDED_ROLE_STATUS_DEMOTED
@@ -549,4 +550,205 @@ func TestQualifiedReviewerUsesTheSharedGate(t *testing.T) {
 	err = k.QualifiedReviewer(ctx, initiative, project, rf.reviewer.String())
 	require.ErrorIs(t, err, types.ErrRoleDemoted)
 	require.ErrorIs(t, err, types.ErrUnauthorized)
+}
+
+func TestReviewerAssigneeMemberStakeConflict(t *testing.T) {
+	rf := setupReview(t, 1)
+	k, ctx := rf.f.keeper, rf.f.ctx
+
+	otherMember := sdk.AccAddress([]byte("rv-other-member--"))
+	mkReviewMember(t, k, ctx, otherMember, "100.0")
+
+	// Default off: a reviewer holding a member stake on the assignee may still
+	// review so early networks are not starved of reviewers.
+	params := gateParams(t, k, ctx)
+	require.False(t, params.BlockReviewerAssigneeMemberStake)
+
+	stakeID, err := k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_MEMBER,
+		0, rf.assignee.String(), math.NewInt(5000))
+	require.NoError(t, err)
+	initiative, err := k.GetInitiative(ctx, rf.initiative)
+	require.NoError(t, err)
+	project, err := k.GetProject(ctx, rf.projectID)
+	require.NoError(t, err)
+	require.NoError(t, k.QualifiedReviewer(ctx, initiative, project, rf.reviewer.String()))
+
+	// Governance flips the flag on: stake-then-review is now blocked.
+	params.BlockReviewerAssigneeMemberStake = true
+	require.NoError(t, k.Params.Set(ctx, params))
+
+	err = k.SubmitInitiativeReview(ctx, rf.initiative, rf.reviewer.String(), true, nil, "ok")
+	require.ErrorIs(t, err, types.ErrConflictOfInterest)
+
+	// Unstaking removes the financial conflict, and an unrelated member stake
+	// does not block reviewing.
+	require.NoError(t, k.RemoveStake(ctx, stakeID, rf.reviewer, math.NewInt(5000)))
+	_, err = k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_MEMBER,
+		0, otherMember.String(), math.NewInt(5000))
+	require.NoError(t, err)
+
+	require.NoError(t, k.SubmitInitiativeReview(ctx, rf.initiative, rf.reviewer.String(), true, nil, "looks done"))
+
+	// Reverse direction: while the review is unsettled, opening a member stake
+	// on the assignee is blocked (closes approve-then-stake before completion),
+	// while staking on an unrelated member still works.
+	_, err = k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_MEMBER,
+		0, rf.assignee.String(), math.NewInt(5000))
+	require.ErrorIs(t, err, types.ErrConflictOfInterest)
+
+	_, err = k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_MEMBER,
+		0, otherMember.String(), math.NewInt(5000))
+	require.NoError(t, err)
+
+	// Once the initiative settles, the block lifts (no permanent ban).
+	require.NoError(t, k.CloseInitiative(ctx, rf.initiative, "settled"))
+	_, err = k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_MEMBER,
+		0, rf.assignee.String(), math.NewInt(5000))
+	require.NoError(t, err)
+}
+
+func TestReviewerProjectStakeConflict(t *testing.T) {
+	rf := setupReview(t, 1)
+	k, ctx := rf.f.keeper, rf.f.ctx
+
+	otherProjID, err := k.CreateProject(ctx, rf.creator, "Other", "D", []string{"tag"},
+		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		math.NewInt(100_000), math.ZeroInt(), false)
+	require.NoError(t, err)
+	require.NoError(t, k.ApproveProject(ctx, otherProjID, rf.creator, math.NewInt(100_000), math.ZeroInt()))
+
+	// Default off: holding a project stake on the parent project does not block reviewing.
+	params := gateParams(t, k, ctx)
+	require.False(t, params.BlockReviewerProjectStake)
+
+	stakeID, err := k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_PROJECT,
+		rf.projectID, "", math.NewInt(5000))
+	require.NoError(t, err)
+	initiative, err := k.GetInitiative(ctx, rf.initiative)
+	require.NoError(t, err)
+	project, err := k.GetProject(ctx, rf.projectID)
+	require.NoError(t, err)
+	require.NoError(t, k.QualifiedReviewer(ctx, initiative, project, rf.reviewer.String()))
+
+	// Governance enables the flag: stake-then-review is blocked.
+	params.BlockReviewerProjectStake = true
+	require.NoError(t, k.Params.Set(ctx, params))
+
+	err = k.SubmitInitiativeReview(ctx, rf.initiative, rf.reviewer.String(), true, nil, "ok")
+	require.ErrorIs(t, err, types.ErrConflictOfInterest)
+
+	// Unstaking lifts the block; staking on an unrelated project is allowed.
+	require.NoError(t, k.RemoveStake(ctx, stakeID, rf.reviewer, math.NewInt(5000)))
+	_, err = k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_PROJECT,
+		otherProjID, "", math.NewInt(5000))
+	require.NoError(t, err)
+
+	require.NoError(t, k.SubmitInitiativeReview(ctx, rf.initiative, rf.reviewer.String(), true, nil, "looks done"))
+
+	// Reverse direction: while the review is unsettled, opening a stake on the
+	// parent project is blocked, while staking on another project still works.
+	_, err = k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_PROJECT,
+		rf.projectID, "", math.NewInt(5000))
+	require.ErrorIs(t, err, types.ErrConflictOfInterest)
+
+	_, err = k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_PROJECT,
+		otherProjID, "", math.NewInt(5000))
+	require.NoError(t, err)
+
+	// Once the initiative settles, project staking is allowed again.
+	require.NoError(t, k.CloseInitiative(ctx, rf.initiative, "settled"))
+	_, err = k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_PROJECT,
+		rf.projectID, "", math.NewInt(5000))
+	require.NoError(t, err)
+}
+
+func TestReviewerIndirectStakeFlagsAreGovernanceOnly(t *testing.T) {
+	p := types.DefaultParams()
+	require.False(t, p.BlockReviewerAssigneeMemberStake)
+	require.False(t, p.BlockReviewerProjectStake)
+
+	p.BlockReviewerAssigneeMemberStake = true
+	p.BlockReviewerProjectStake = true
+
+	// Applying operational params must preserve both governance-only flags.
+	merged := p.ApplyOperationalParams(p.ExtractOperationalParams())
+	require.True(t, merged.BlockReviewerAssigneeMemberStake)
+	require.True(t, merged.BlockReviewerProjectStake)
+}
+
+// The stake-conflict gates read a reviewer's open verdicts from
+// UnsettledReviewsByReviewer. An entry exists exactly while the review is
+// unsettled, and the upgrade migration writes the entries of reviews stored
+// before the index existed.
+func TestUnsettledReviewIndexFollowsTheReview(t *testing.T) {
+	rf := setupReview(t, 1)
+	k, ctx := rf.f.keeper, rf.f.ctx
+	idx := collections.Join3(rf.reviewer.String(), rf.initiative, uint32(0))
+
+	has, err := k.UnsettledReviewsByReviewer.Has(ctx, idx)
+	require.NoError(t, err)
+	require.False(t, has)
+
+	require.NoError(t, k.SubmitInitiativeReview(ctx, rf.initiative, rf.reviewer.String(), true, nil, "looks done"))
+	has, err = k.UnsettledReviewsByReviewer.Has(ctx, idx)
+	require.NoError(t, err)
+	require.True(t, has, "an unsettled review is indexed under its reviewer")
+
+	// A chain upgraded with the review already stored: the migration
+	// restores the entry, and the gate sees the review again.
+	require.NoError(t, k.UnsettledReviewsByReviewer.Remove(ctx, idx))
+	params := gateParams(t, k, ctx)
+	params.BlockReviewerAssigneeMemberStake = true
+	require.NoError(t, k.Params.Set(ctx, params))
+	_, found, err := k.HasUnsettledReviewOnAssignee(ctx, rf.reviewer.String(), rf.assignee.String())
+	require.NoError(t, err)
+	require.False(t, found)
+	require.NoError(t, k.MigrateSparkPay(ctx))
+	id, found, err := k.HasUnsettledReviewOnAssignee(ctx, rf.reviewer.String(), rf.assignee.String())
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, rf.initiative, id)
+	id, found, err = k.HasUnsettledReviewOnProject(ctx, rf.reviewer.String(), rf.projectID)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, rf.initiative, id)
+
+	// Settling the review removes the entry.
+	require.NoError(t, k.CloseInitiative(ctx, rf.initiative, "settled"))
+	has, err = k.UnsettledReviewsByReviewer.Has(ctx, idx)
+	require.NoError(t, err)
+	require.False(t, has, "a settled review leaves the index")
+	_, found, err = k.HasUnsettledReviewOnAssignee(ctx, rf.reviewer.String(), rf.assignee.String())
+	require.NoError(t, err)
+	require.False(t, found)
+}
+
+// Turning a flag on does not reach back: a reviewer who already holds both an
+// unsettled verdict and the stake keeps both, and only new verdicts and new
+// stakes are refused (spec "Reviewer stake conflicts", grandfathering).
+func TestReviewerStakeConflictFlagIsNotRetroactive(t *testing.T) {
+	rf := setupReview(t, 1)
+	k, ctx := rf.f.keeper, rf.f.ctx
+
+	stakeID, err := k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_MEMBER,
+		0, rf.assignee.String(), math.NewInt(5000))
+	require.NoError(t, err)
+	require.NoError(t, k.SubmitInitiativeReview(ctx, rf.initiative, rf.reviewer.String(), true, nil, "looks done"))
+
+	params := gateParams(t, k, ctx)
+	params.BlockReviewerAssigneeMemberStake = true
+	require.NoError(t, k.Params.Set(ctx, params))
+
+	// Both records stand as they were.
+	_, err = k.Stake.Get(ctx, stakeID)
+	require.NoError(t, err)
+	review, err := k.InitiativeReview.Get(ctx, collections.Join3(rf.initiative, uint32(0), rf.reviewer.String()))
+	require.NoError(t, err)
+	require.True(t, review.Approved)
+	require.False(t, review.Settled)
+
+	// A further stake on the assignee is refused from now on.
+	_, err = k.CreateStake(ctx, rf.reviewer, types.StakeTargetType_STAKE_TARGET_MEMBER,
+		0, rf.assignee.String(), math.NewInt(5000))
+	require.ErrorIs(t, err, types.ErrConflictOfInterest)
 }

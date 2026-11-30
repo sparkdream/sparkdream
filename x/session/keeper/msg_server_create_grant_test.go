@@ -10,6 +10,7 @@ import (
 
 	"sparkdream/x/session/keeper"
 	"sparkdream/x/session/types"
+	storagetypes "sparkdream/x/storage/types"
 )
 
 func TestCreateGrant_SessionKey(t *testing.T) {
@@ -259,6 +260,9 @@ func TestCreateGrant_SessionKeyExpirationCaps(t *testing.T) {
 		{"narrow 1 type, 30 days", []string{checkpoint}, false, 30 * day, false},
 		{"narrow 2 types, 30 days", []string{checkpoint, verify}, false, 30 * day, false},
 		{"narrow past 30 days", []string{checkpoint}, false, 31 * day, true},
+		{"storage worker profile, 30 days", append(storagetypes.OperatorWorkerMsgTypeURLs(), checkpoint), false, 30 * day, false},
+		{"storage worker profile past 30 days", append(storagetypes.OperatorWorkerMsgTypeURLs(), checkpoint), false, 31 * day, true},
+		{"storage worker profile plus another daemon type, 8 days", append(storagetypes.OperatorWorkerMsgTypeURLs(), checkpoint, verify), false, 8 * day, true},
 		{"single value-moving type, 8 days", []string{mint}, false, 8 * day, true},
 		{"daemon type plus another, 8 days", []string{checkpoint, mint}, false, 8 * day, true},
 		{"1 non-daemon type, 7 days", types.DefaultAllowedMsgTypes[:1], false, 7 * day, false},

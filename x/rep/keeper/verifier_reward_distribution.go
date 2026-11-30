@@ -131,10 +131,13 @@ func (k Keeper) DistributeVerifierRewards(ctx context.Context) error {
 
 		// Gate 1: bond status. RECOVERY still earns -- that is the whole
 		// point of the auto-bond path below, which lets a slashed verifier
-		// rebuild by working rather than by fronting DREAM. UNBONDING and
-		// DEMOTED mean the bond is not standing behind new work.
-		if br.BondStatus != types.BondedRoleStatus_BONDED_ROLE_STATUS_NORMAL &&
-			br.BondStatus != types.BondedRoleStatus_BONDED_ROLE_STATUS_RECOVERY {
+		// rebuild by working rather than by fronting DREAM. UNBONDING earns
+		// while the staying bond still covers the minimum (a partial unbond,
+		// or the idle-bond sweep releasing excess above max_bond). Otherwise
+		// UNBONDING, and DEMOTED, mean the bond is not standing behind new
+		// work.
+		if br.BondStatus != types.BondedRoleStatus_BONDED_ROLE_STATUS_RECOVERY &&
+			!k.roleBacksNewWork(ctx, types.RoleType_ROLE_TYPE_FEDERATION_VERIFIER, br) {
 			return false, nil
 		}
 
@@ -213,7 +216,7 @@ func (k Keeper) DistributeVerifierRewards(ctx context.Context) error {
 			sdk.NewAttribute("reason", "no_eligible_verifiers"),
 		))
 	default:
-		k.payVerifierSpark(ctx, eligible, totalScore, epochNum)
+		k.payVerifierSpark(ctx, params, eligible, totalScore, epochNum)
 		k.payVerifierDream(ctx, params, eligible, epochNum)
 	}
 
@@ -231,6 +234,7 @@ func (k Keeper) DistributeVerifierRewards(ctx context.Context) error {
 // are logged and skipped so one bad address cannot abort the distribution.
 func (k Keeper) payVerifierSpark(
 	ctx context.Context,
+	params types.Params,
 	eligible []verifierRewardCandidate,
 	totalScore math.LegacyDec,
 	epochNum uint64,
@@ -241,7 +245,9 @@ func (k Keeper) payVerifierSpark(
 		return
 	}
 	for _, c := range eligible {
-		allocation := c.score.Quo(totalScore).MulInt(pool).TruncateInt()
+		// A holder's pro-rata share is capped (max_role_reward_per_holder_per_epoch);
+		// what the cap withholds stays in the pool.
+		allocation := params.CapRoleReward(c.score.Quo(totalScore).MulInt(pool).TruncateInt(), k.verifierRewardEpochBlocks(params))
 		if !allocation.IsPositive() {
 			continue
 		}

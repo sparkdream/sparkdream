@@ -53,6 +53,14 @@ test-production:
 	@for net in devnet testnet mainnet; do go test -mod=readonly -count=1 -tags $$net -run 'TestCheckNetworkBuild' ./app/ || exit 1; done
 	@for net in devnet testnet mainnet; do go test -mod=readonly -count=1 -tags $$net -run 'TestNetworkBoundsActive|TestGovVotingPeriodFloorsPerNetwork|TestExecRejectsShortVotingPeriod' ./x/guardian/keeper/ || exit 1; done
 
+# The four app simulations (app/sim_test.go) on seeds that run to the end.
+# `ignite chain simulate` uses seed 42, on which the SDK simulator empties its
+# own validator set and ends the run as skipped, which go test reports as ok
+# while nothing was checked; this target fails on a skip instead. About 30
+# minutes. See test/run_simulations.sh (SIM_SEEDS, --scan).
+test-sim:
+	@test/run_simulations.sh
+
 test: govet test-unit test-production
 
 # Purge per-module E2E `post-setup` snapshots so the next run of any
@@ -63,7 +71,7 @@ test: govet test-unit test-production
 clean-snapshots:
 	@test/clean-test-snapshots.sh $(MODULES)
 
-.PHONY: test test-unit test-production test-race test-cover bench clean-snapshots
+.PHONY: test test-unit test-production test-sim test-race test-cover bench clean-snapshots
 
 #################
 ###  Install  ###

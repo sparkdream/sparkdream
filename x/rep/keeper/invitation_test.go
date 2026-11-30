@@ -189,10 +189,12 @@ func TestAcceptInvitation(t *testing.T) {
 	require.Equal(t, types.InvitationStatus_INVITATION_STATUS_ACCEPTED, invitation.Status)
 	require.NotZero(t, invitation.AcceptedAt)
 
-	// Verify stake returned to inviter
+	// The stake stays locked until the outcome is known.
+	require.True(t, invitation.StakeHeld)
 	inviterMember, err := k.Member.Get(ctx, inviter.String())
 	require.NoError(t, err)
-	require.Equal(t, math.ZeroInt().String(), inviterMember.StakedDream.String())
+	require.Equal(t, stakedAmount.String(), inviterMember.StakedDream.String())
+	require.Equal(t, "1000000000", inviterMember.DreamBalance.String())
 }
 
 func TestAcceptInvitationErrors(t *testing.T) {

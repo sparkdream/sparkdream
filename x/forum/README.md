@@ -425,7 +425,22 @@ sentinel. This gives rejection a cost (lowered reward accuracy → eventual
 demotion) and — together with the per-thread cap and the author's durable
 `MsgSetThreadProposalsLock` — disarms the re-propose harassment loop. An author's
 direct accept/clear always supersedes a pending proposal, and the auto-confirm
-EndBlocker never overwrites an existing acceptance.
+EndBlocker never overwrites an existing acceptance. Curation DREAM rewards are
+further bounded by three governance-only anti-farming params:
+`curation_reciprocal_cooldown_epochs` (symmetric canonical pair cooldown keyed
+by x/rep epoch, default `7` / `1` under `testparams`),
+`max_rewarded_curations_per_epoch` (default `5` / `10` under `testparams`), and
+`max_rewarded_curations_per_season` (default `100`). When any limit is reached,
+the accepted reply is still confirmed, but no DREAM is minted. The pair
+cooldown and the season count are written under each member's canonical
+address and read across the member's recent addresses (x/rep
+`RecentAddressesOf`: the canonical address plus the addresses migrated away
+from inside the alias dedup horizon), for the sentinel and the thread author
+alike: the season count is the sum over the sentinel's addresses and the
+cooldown is the latest epoch over every pair of addresses, so a key migration
+resets neither. An auto-confirm in the EndBlocker runs in a cache context
+written only when the whole confirmation succeeds; a failed one (the reward
+mint fails) leaves no counter behind and frees the thread.
 
 #### Post Conviction-Stakes & Accountability
 
@@ -457,6 +472,8 @@ All operational (editable via `MsgUpdateOperationalParams`). Defaults are the sa
 | `min_sentinel_bond` | 500 DREAM | Minimum to become sentinel |
 | `sentinel_slash_amount` | 100 DREAM | Per overturned appeal |
 | `sentinel_demotion_threshold` | 250 DREAM | Bond floor below which a sentinel goes DEMOTED rather than RECOVERY |
+| `max_sentinel_bond` | 2,500 DREAM | Cap on a sentinel's staying bond; `"0"` = no cap (the test build). Governance only |
+| `sentinel_inactivity_unbond_epochs` | 30 | Idle epochs after which a sentinel's uncommitted bond is queued for unbonding; 0 = off (the test build). Governance only |
 | `min_rep_tier_sentinel` | 0 | No rep-tier floor; the trust-level gate, bond and accuracy metrics filter eligibility |
 | `min_rep_tier_tags` | 2 | Rep tier required to create tags |
 | `min_rep_tier_thread_lock` | 4 | Rep tier required to lock threads |

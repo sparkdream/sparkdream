@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"cosmossdk.io/collections"
+	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"sparkdream/x/session/types"
@@ -243,10 +244,48 @@ func (k Keeper) validateSessionKeyPayload(
 		return nil, types.ErrMaxExecCountTooHigh
 	}
 
+	// Optional per-session SPARK/DREAM value caps (Layer 3 defense). Unset or
+	// zero fields mean no extra per-session limit beyond module protocol caps.
+	normCap := func(v math.Int, name string) (math.Int, error) {
+		if v.IsNil() {
+			return math.ZeroInt(), nil
+		}
+		if v.IsNegative() {
+			return math.ZeroInt(), types.ErrInvalidPayload.Wrapf("%s cannot be negative: %s", name, v)
+		}
+		return v, nil
+	}
+	maxSparkPerExec, err := normCap(p.MaxSparkPerExec, "max_spark_per_exec")
+	if err != nil {
+		return nil, err
+	}
+	maxSparkTotal, err := normCap(p.MaxSparkTotal, "max_spark_total")
+	if err != nil {
+		return nil, err
+	}
+	if maxSparkPerExec.IsPositive() && maxSparkTotal.IsPositive() && maxSparkPerExec.GT(maxSparkTotal) {
+		return nil, types.ErrInvalidPayload.Wrap("max_spark_per_exec cannot exceed max_spark_total")
+	}
+	maxDreamPerExec, err := normCap(p.MaxDreamPerExec, "max_dream_per_exec")
+	if err != nil {
+		return nil, err
+	}
+	maxDreamTotal, err := normCap(p.MaxDreamTotal, "max_dream_total")
+	if err != nil {
+		return nil, err
+	}
+	if maxDreamPerExec.IsPositive() && maxDreamTotal.IsPositive() && maxDreamPerExec.GT(maxDreamTotal) {
+		return nil, types.ErrInvalidPayload.Wrap("max_dream_per_exec cannot exceed max_dream_total")
+	}
+
 	zero := sdk.NewInt64Coin(k.BondDenom(ctx), 0)
 	out := *p
 	out.Spent = zero
 	out.ExecCount = 0
 	out.LastUsedAt = blockTime
+	out.MaxSparkPerExec = maxSparkPerExec
+	out.MaxSparkTotal = maxSparkTotal
+	out.MaxDreamPerExec = maxDreamPerExec
+	out.MaxDreamTotal = maxDreamTotal
 	return &out, nil
 }

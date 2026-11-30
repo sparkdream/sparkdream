@@ -2,17 +2,24 @@ package types
 
 import sdk "github.com/cosmos/cosmos-sdk/types"
 
-// DelegableMsgTypeURLs are the messages an operator or scanner worker signs
-// with an x/session key. None moves the signer's funds, and each closing
-// power among them is capped per window.
-func DelegableMsgTypeURLs() []string {
+// OperatorWorkerMsgTypeURLs are the messages a storage operator's worker
+// signs with an x/session key. x/session lets a key naming only these and
+// the worker's checkpoint live as long as a daemon key
+// (sessiontypes.NarrowSessionProfiles).
+func OperatorWorkerMsgTypeURLs() []string {
 	return []string{
 		sdk.MsgTypeURL(&MsgClaimRequest{}),
 		sdk.MsgTypeURL(&MsgExtendClaim{}),
 		sdk.MsgTypeURL(&MsgCompleteRequest{}),
 		sdk.MsgTypeURL(&MsgDeclineRequest{}),
-		sdk.MsgTypeURL(&MsgFlagRemoved{}),
 	}
+}
+
+// DelegableMsgTypeURLs are the messages an operator or scanner worker signs
+// with an x/session key. None moves the signer's funds, and each closing
+// power among them is capped per window.
+func DelegableMsgTypeURLs() []string {
+	return append(OperatorWorkerMsgTypeURLs(), sdk.MsgTypeURL(&MsgFlagRemoved{}))
 }
 
 // NonDelegableMsgTypeURLs are the messages that may never be in the x/session

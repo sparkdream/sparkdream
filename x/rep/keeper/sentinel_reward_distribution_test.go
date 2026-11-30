@@ -570,3 +570,40 @@ func TestDistributeSentinelRewards_WindowDrivesAccuracy(t *testing.T) {
 	require.Equal(t, pool, got, "high-accuracy window alone makes the sentinel eligible")
 	_ = addr
 }
+
+// TestDistributeSentinelRewards_DemotedDuringUnbondIneligible verifies that a
+// sentinel demoted while an unbond is in flight (BondStatus stays UNBONDING per
+// REP-R-104, carrying an active DemotionCooldownUntil) is excluded by Gate 6,
+// while a RECOVERY sentinel without an active cooldown remains eligible.
+func TestDistributeSentinelRewards_DemotedDuringUnbondIneligible(t *testing.T) {
+	rf := newSentinelRewardFixture(t)
+	rf.ctx = rf.ctx.WithBlockHeight(10)
+	now := rf.ctx.BlockTime().Unix()
+
+	demotedUnbonding := rf.seedSentinel(t, []byte("demoted-unbond-aaaa"),
+		types.BondedRoleStatus_BONDED_ROLE_STATUS_UNBONDING, happyCounters())
+	key := collections.Join(int32(types.RoleType_ROLE_TYPE_CONTENT_SENTINEL), demotedUnbonding)
+	br, err := rf.keeper.BondedRoles.Get(rf.ctx, key)
+	require.NoError(t, err)
+	br.DemotionCooldownUntil = now + 3600
+	require.NoError(t, rf.keeper.BondedRoles.Set(rf.ctx, key, br))
+
+	recovery := rf.seedSentinel(t, []byte("recovery-sent-bbbbb"),
+		types.BondedRoleStatus_BONDED_ROLE_STATUS_RECOVERY, happyCounters())
+
+	pool := math.NewInt(100_000)
+	rf.bankKeeper.GetBalanceFn = func(_ context.Context, _ sdk.AccAddress, denom string) sdk.Coin {
+		return sdk.NewCoin(denom, pool)
+	}
+	sent := map[string]math.Int{}
+	rf.bankKeeper.SendCoinsFn = func(_ context.Context, _ sdk.AccAddress, recipientAddr sdk.AccAddress, amt sdk.Coins) error {
+		s, _ := rf.addressCodec.BytesToString(recipientAddr)
+		sent[s] = amt.AmountOf("uspark")
+		return nil
+	}
+
+	require.NoError(t, rf.keeper.DistributeSentinelRewards(rf.ctx))
+	require.NotContains(t, sent, demotedUnbonding, "demoted-while-unbonding sentinel must not earn rewards")
+	require.Equal(t, pool, sent[recovery], "RECOVERY sentinel without active cooldown remains eligible")
+	require.Empty(t, rf.epochActions(t, demotedUnbonding), "epoch counters still reset on ineligible sentinel")
+}

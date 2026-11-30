@@ -65,7 +65,28 @@ func (k Keeper) RecordRoleAction(ctx context.Context, roleType types.RoleType, a
 	ra := k.getOrInitRoleActivity(ctx, roleType, addr)
 	ra.EpochActions[kind]++
 	ra.TotalActions[kind]++
-	return k.RoleActivities.Set(ctx, roleActivityKey(roleType, addr), ra)
+	if err := k.RoleActivities.Set(ctx, roleActivityKey(roleType, addr), ra); err != nil {
+		return err
+	}
+	// Every action the holder takes counts as activity for the idle-bond
+	// rule (role_idle_sweep.go), whichever module reports it. An appeal
+	// filed against the holder is counted here too but is someone else's
+	// act, so it does not.
+	if isAppealFiledKind(kind) {
+		return nil
+	}
+	return k.RecordActivity(ctx, roleType, addr)
+}
+
+// isAppealFiledKind reports whether kind counts an appeal filed against the
+// role holder, as opposed to something the holder did.
+func isAppealFiledKind(kind string) bool {
+	for _, k := range types.AppealFiledKinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // RecordRoleOutcome records a verdict on one of the role holder's actions:
@@ -92,12 +113,15 @@ func (k Keeper) RecordRoleOutcome(ctx context.Context, roleType types.RoleType, 
 	}
 
 	ra := k.getOrInitRoleActivity(ctx, roleType, addr)
-	ra.EpochAppealsResolved++
-	bumpRoleAccuracyWindow(&ra, epoch, upheld)
 
 	if upheld && types.UpheldKeepsStreak[kind] {
+		// Uncontested counterparty agreement (e.g. confirmed forum curation):
+		// record lifetime count only — do not credit the contested-verdict
+		// accuracy ring, EpochAppealsResolved, or overturn-streak reset.
 		ra.UpheldActions[kind]++
 	} else if upheld {
+		ra.EpochAppealsResolved++
+		bumpRoleAccuracyWindow(&ra, epoch, true)
 		ra.UpheldActions[kind]++
 		ra.ConsecutiveUpheld++
 		// How many consecutive upheld verdicts clear an overturn streak.
@@ -113,6 +137,8 @@ func (k Keeper) RecordRoleOutcome(ctx context.Context, roleType types.RoleType, 
 			ra.ConsecutiveOverturns = 0
 		}
 	} else {
+		ra.EpochAppealsResolved++
+		bumpRoleAccuracyWindow(&ra, epoch, false)
 		ra.OverturnedActions[kind]++
 		ra.ConsecutiveOverturns++
 		ra.ConsecutiveUpheld = 0

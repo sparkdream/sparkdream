@@ -76,6 +76,26 @@ message GenesisState {
   // (the registry no longer knows the tag), so an import without it would
   // leave the tag on every post not yet scanned.
   repeated TagPruneEntry tag_prune_queue = 24 [(gogoproto.nullable) = false];
+  // Per-(sentinel, author) last rewarded curation epoch for reciprocal cooldown.
+  repeated CurationPairCooldownEntry curation_pair_cooldown_list = 25 [(gogoproto.nullable) = false];
+  // Per-(season, sentinel) rewarded curation count for seasonal cap.
+  repeated CurationSeasonCountEntry curation_season_count_list = 26 [(gogoproto.nullable) = false];
+}
+
+// CurationPairCooldownEntry records the last epoch a sentinel earned curation
+// DREAM on a thread authored by author.
+message CurationPairCooldownEntry {
+  string sentinel = 1;
+  string author = 2;
+  int64 last_epoch = 3;
+}
+
+// CurationSeasonCountEntry records how many rewarded curations a sentinel
+// received in a given season.
+message CurationSeasonCountEntry {
+  uint64 season = 1;
+  string sentinel = 2;
+  uint32 count = 3;
 }
 
 // TagPruneEntry is one in-flight tag prune: the removed tag and the next

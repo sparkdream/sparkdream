@@ -51,7 +51,8 @@ type Params struct {
 	MaxExecCount uint64 `protobuf:"varint,7,opt,name=max_exec_count,json=maxExecCount,proto3" json:"max_exec_count,omitempty"`
 	// Maximum duration of a narrow session: one that names 1 to
 	// NarrowSessionMaxMsgTypes (2) message types, all in the compiled
-	// NarrowSessionMsgTypes daemon set, and does not set
+	// NarrowSessionMsgTypes daemon set, or only the types of one compiled
+	// worker profile (NarrowSessionProfiles), and does not set
 	// allow_self_revoke. Unattended daemons (bridge, verifier, content
 	// scanner) sign through such keys; renewing one needs the granter's main
 	// key, which stays off the daemon's host. Must be >= max_expiration.

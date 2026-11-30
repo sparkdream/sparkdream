@@ -250,15 +250,59 @@ func (k Keeper) ReleaseBond(ctx context.Context, roleType types.RoleType, addr s
 	return k.BondedRoles.Set(ctx, key, br)
 }
 
+// roleBacksNewWork reports whether a role record stands behind new work the
+// way a NORMAL one does: it is NORMAL, or it is UNBONDING with a staying bond
+// (current_bond - pending_unbond_amount) at or above the role's min_bond and
+// no demotion cooldown running. This is EligibleForRole's UNBONDING rule
+// without RECOVERY, for the gates and reward distributions that want a full
+// bond behind the work (initiative verdicts; reviewer, curator and verifier
+// pay). They used to test for NORMAL alone, which put a holder out of work
+// and pay for the whole unbond cooldown whenever the idle-bond sweep released
+// only the excess above max_bond.
+//
+// A missing config reads as a zero minimum, like EligibleForRole. A corrupt
+// record or config reads as not backing work.
+func (k Keeper) roleBacksNewWork(ctx context.Context, roleType types.RoleType, br types.BondedRole) bool {
+	switch br.BondStatus {
+	case types.BondedRoleStatus_BONDED_ROLE_STATUS_NORMAL:
+		return true
+	case types.BondedRoleStatus_BONDED_ROLE_STATUS_UNBONDING:
+	default:
+		return false
+	}
+	if br.DemotionCooldownUntil > sdk.UnwrapSDKContext(ctx).BlockTime().Unix() {
+		return false
+	}
+	current, err := parseIntOrZero(br.CurrentBond)
+	if err != nil {
+		return false
+	}
+	pending, err := parseIntOrZero(br.PendingUnbondAmount)
+	if err != nil {
+		return false
+	}
+	minBond := math.ZeroInt()
+	if cfg, cfgErr := k.BondedRoleConfigs.Get(ctx, int32(roleType)); cfgErr == nil {
+		if minBond, err = parseIntOrZero(cfg.MinBond); err != nil {
+			return false
+		}
+	}
+	staying := current.Sub(pending)
+	return staying.IsPositive() && staying.GTE(minBond)
+}
+
 // IncreaseBond locks `amount` DREAM from the role-holder's available balance
 // and credits it to current_bond on the BondedRole record. Used by reward
 // flows that auto-bond DREAM payouts (e.g. federation verifier rewards in
 // RECOVERY status). Recomputes bond_status against the role's thresholds so
 // crossing min_bond auto-promotes RECOVERY → NORMAL.
 //
-// Rejects when an unbond is in flight (state-machine linearity matches
-// MsgBondRole's rule) and when the role record is missing. Does not enforce
-// trust-level / rep-tier gates — those apply only to user-initiated bonding.
+// Follows MsgBondRole's rules for an existing record: the role's max_bond
+// caps the whole of current_bond (ErrBondAboveMax), and a top-up while an
+// unbond is in flight is accepted without touching the status, so the queued
+// unbond still matures. Rejects when the role record is missing. Does not
+// enforce trust-level / rep-tier gates — those apply only to user-initiated
+// bonding.
 func (k Keeper) IncreaseBond(ctx context.Context, roleType types.RoleType, addr string, amount math.Int) error {
 	if err := validateRoleType(roleType); err != nil {
 		return err
@@ -272,9 +316,21 @@ func (k Keeper) IncreaseBond(ctx context.Context, roleType types.RoleType, addr 
 	if err != nil {
 		return errorsmod.Wrapf(types.ErrBondedRoleNotFound, "%s:%s", roleType.String(), addr)
 	}
-	if br.BondStatus == types.BondedRoleStatus_BONDED_ROLE_STATUS_UNBONDING {
-		return errorsmod.Wrap(types.ErrInvalidRequest,
-			"cannot increase bond while UNBONDING is in flight")
+	current, err := parseIntOrZero(br.CurrentBond)
+	if err != nil {
+		return err
+	}
+	newBond := current.Add(amount)
+	// A missing config means no cap, as everywhere else.
+	if cfg, cfgErr := k.BondedRoleConfigs.Get(ctx, int32(roleType)); cfgErr == nil {
+		maxBond, mErr := types.ParseMaxRoleBond(cfg.MaxBond)
+		if mErr != nil {
+			return mErr
+		}
+		if maxBond.IsPositive() && newBond.GT(maxBond) {
+			return errorsmod.Wrapf(types.ErrBondAboveMax,
+				"bond would be %s, the role's maximum is %s", newBond, maxBond)
+		}
 	}
 	roleAddr, addrErr := sdk.AccAddressFromBech32(addr)
 	if addrErr != nil {
@@ -283,13 +339,12 @@ func (k Keeper) IncreaseBond(ctx context.Context, roleType types.RoleType, addr 
 	if err := k.LockDREAM(ctx, roleAddr, amount); err != nil {
 		return fmt.Errorf("failed to lock DREAM for bond increase: %w", err)
 	}
-	current, err := parseIntOrZero(br.CurrentBond)
-	if err != nil {
-		return err
-	}
-	newBond := current.Add(amount)
 	br.CurrentBond = newBond.String()
-	br.BondStatus = k.computeBondStatus(ctx, roleType, newBond)
+	// An unbond in flight keeps UNBONDING: MatureUnbonds only matures
+	// UNBONDING records and recomputes the status when it does.
+	if br.BondStatus != types.BondedRoleStatus_BONDED_ROLE_STATUS_UNBONDING {
+		br.BondStatus = k.computeBondStatus(ctx, roleType, newBond)
+	}
 	if err := k.BondedRoles.Set(ctx, key, br); err != nil {
 		return err
 	}
@@ -539,6 +594,12 @@ func (k Keeper) SetBondedRoleConfig(ctx context.Context, cfg types.BondedRoleCon
 	}
 	if _, ok := math.NewIntFromString(cfg.DemotionThreshold); !ok {
 		return errorsmod.Wrapf(types.ErrInvalidAmount, "demotion_threshold %q", cfg.DemotionThreshold)
+	}
+	if cfg.MaxBond == "" {
+		cfg.MaxBond = "0"
+	}
+	if _, err := types.ParseMaxRoleBond(cfg.MaxBond); err != nil {
+		return errorsmod.Wrapf(types.ErrInvalidAmount, "max_bond %q", cfg.MaxBond)
 	}
 	return k.BondedRoleConfigs.Set(ctx, int32(cfg.RoleType), cfg)
 }

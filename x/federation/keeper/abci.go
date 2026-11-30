@@ -1033,7 +1033,7 @@ func (k Keeper) cleanStaleRateLimitCounters(ctx context.Context, now int64, para
 		return err
 	}
 
-	return k.OutboundRateLimits.Walk(ctx, nil, func(key collections.Pair[string, int64], _ uint64) (bool, error) {
+	if err := k.OutboundRateLimits.Walk(ctx, nil, func(key collections.Pair[string, int64], _ uint64) (bool, error) {
 		if pruned >= maxPrune {
 			return true, nil
 		}
@@ -1044,7 +1044,30 @@ func (k Keeper) cleanStaleRateLimitCounters(ctx context.Context, now int64, para
 			pruned++
 		}
 		return false, nil
-	})
+	}); err != nil {
+		return err
+	}
+
+	// Prune closed verifier-epoch source counters so VerifierEpochSourceCount
+	// stays bounded to the active verifier reward epoch.
+	currentVerifierEpoch := k.currentVerifierRewardEpoch(ctx, params)
+	if currentVerifierEpoch > 0 && pruned < maxPrune {
+		rng := new(collections.Range[collections.Triple[uint64, string, string]]).
+			EndExclusive(collections.Join3(currentVerifierEpoch, "", ""))
+		if err := k.VerifierEpochSourceCount.Walk(ctx, rng, func(key collections.Triple[uint64, string, string], _ uint32) (bool, error) {
+			if pruned >= maxPrune {
+				return true, nil
+			}
+			if err := k.VerifierEpochSourceCount.Remove(ctx, key); err != nil {
+				sdk.UnwrapSDKContext(ctx).Logger().Error("cleanStaleRateLimitCounters: VerifierEpochSourceCount.Remove failed", "err", err)
+			}
+			pruned++
+			return false, nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // --- Helpers ---

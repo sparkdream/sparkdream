@@ -244,6 +244,36 @@ func TestTreasuryBodiesHoldStakingMessages(t *testing.T) {
 	require.Equal(t, len(commonskeeper.TreasuryStakingGroups), seen, "a treasury body is missing from genesis")
 }
 
+// TestTreasuryBodiesHoldSponsorshipMessages checks the bootstrap against the
+// list the v4 -> v5 migration grants (keeper.SponsorshipMsgs): every body
+// with a treasury can sponsor an x/rep initiative from it, no body without
+// funds holds the messages, and a new chain and an upgraded one end up with
+// the same grants.
+func TestTreasuryBodiesHoldSponsorshipMessages(t *testing.T) {
+	app, ctx := newAppFromDefaultGenesis(t)
+	holds := map[string]bool{}
+	for _, b := range commonskeeper.TreasuryStakingGroups {
+		holds[b] = true
+	}
+	seen := 0
+	require.NoError(t, app.CommonsKeeper.Groups.Walk(ctx, nil, func(name string, g commonsmoduletypes.Group) (bool, error) {
+		perms, err := app.CommonsKeeper.GetPolicyPermissions(ctx, g.PolicyAddress)
+		require.NoError(t, err, name)
+		if holds[name] {
+			seen++
+		}
+		for _, m := range commonskeeper.SponsorshipMsgs {
+			if holds[name] {
+				require.Contains(t, perms.AllowedMessages, m, name)
+			} else {
+				require.NotContains(t, perms.AllowedMessages, m, name)
+			}
+		}
+		return false, nil
+	}))
+	require.Equal(t, len(commonskeeper.TreasuryStakingGroups), seen, "a treasury body is missing from genesis")
+}
+
 // TestNoPolicyHoldsForbiddenMessage checks that no bootstrap allowlist
 // (standard or veto policy) carries a globally forbidden message: such an
 // entry could never be proposed or executed.
@@ -255,4 +285,35 @@ func TestNoPolicyHoldsForbiddenMessage(t *testing.T) {
 		}
 		return false, nil
 	}))
+}
+
+// TestProjectApprovalHolders checks who can approve a budget-backed x/rep
+// project by proposal: the three councils (the list the v4 -> v5 migration
+// grants from) and the three Operations Committees, and no other body. x/rep
+// accepts the approval from the project council's policy or from its
+// Operations Committee's, so a body outside these could never use it.
+func TestProjectApprovalHolders(t *testing.T) {
+	app, ctx := newAppFromDefaultGenesis(t)
+	holds := map[string]bool{
+		"Commons Operations Committee":   true,
+		"Technical Operations Committee": true,
+		"Ecosystem Operations Committee": true,
+	}
+	for _, c := range commonskeeper.ProjectApprovalCouncils {
+		holds[c] = true
+	}
+	seen := 0
+	require.NoError(t, app.CommonsKeeper.Groups.Walk(ctx, nil, func(name string, g commonsmoduletypes.Group) (bool, error) {
+		perms, err := app.CommonsKeeper.GetPolicyPermissions(ctx, g.PolicyAddress)
+		require.NoError(t, err, name)
+		if holds[name] {
+			seen++
+			require.Contains(t, perms.AllowedMessages, commonskeeper.ProjectApprovalMsg, name)
+			require.Positive(t, g.FundingWeight, "%s approves SPARK budgets but has no revenue share", name)
+		} else {
+			require.NotContains(t, perms.AllowedMessages, commonskeeper.ProjectApprovalMsg, name)
+		}
+		return false, nil
+	}))
+	require.Equal(t, len(holds), seen, "a body that approves projects is missing from genesis")
 }

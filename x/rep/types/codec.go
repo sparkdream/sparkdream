@@ -8,6 +8,18 @@ import (
 
 func RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgReserveInitiativeSpark{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgReclaimSponsorship{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgSponsorInitiative{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgEndorseExpertWitness{},
 	)
 

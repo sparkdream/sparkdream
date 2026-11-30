@@ -288,17 +288,9 @@ for URL in "${ENCRYPTED_URLS[@]}"; do
     ACTIVE=$(echo "$OP" | jq -r '.registration.active // false')
 
     if [ "$ACTIVE" != "true" ]; then
-        # rep's MsgCreateChallenge ships registered but INACTIVE: x/rep refuses
-        # a shield-module challenger until the identity-derived challenger
-        # exists, so governance activates it later. It must still be
-        # ENCRYPTED_ONLY so activation cannot open an immediate path.
-        # commons' MsgAnonymousVoteProposal is INACTIVE too: x/commons refuses
-        # anonymous council votes.
-        if [ "$URL" == "/sparkdream.rep.v1.MsgCreateChallenge" ] && \
-           { [ "$BATCH" == "SHIELD_BATCH_MODE_ENCRYPTED_ONLY" ] || [ "$BATCH" == "1" ]; }; then
-            echo "  $URL: INACTIVE by default, ENCRYPTED_ONLY (correct)"
-        elif [ "$URL" == "/sparkdream.commons.v1.MsgAnonymousVoteProposal" ]; then
-            echo "  $URL: INACTIVE by default (correct: commons refuses anonymous votes)"
+        # commons' MsgAnonymousVoteProposal may be inactive on older configs.
+        if [ "$URL" == "/sparkdream.commons.v1.MsgAnonymousVoteProposal" ]; then
+            echo "  $URL: INACTIVE by default"
         else
             echo "  $URL: INACTIVE (batch_mode=$BATCH)"
             TEST4_OK=false

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"cosmossdk.io/collections"
+	collcodec "cosmossdk.io/collections/codec"
 	"cosmossdk.io/core/address"
 	corestore "cosmossdk.io/core/store"
 	"github.com/cosmos/cosmos-sdk/codec"
@@ -105,6 +106,13 @@ type Keeper struct {
 	// TagPruneQueue: removed tag -> next post id to scan (see
 	// PruneTagReferences).
 	TagPruneQueue collections.Map[string, uint64]
+	// CurationPairCooldown maps (sentinel, thread_author) -> last rewarded UTC day.
+	CurationPairCooldown collections.Map[collections.Pair[string, string], int64]
+	// CurationSeasonCount maps (season, sentinel) -> rewarded curation count.
+	CurationSeasonCount collections.Map[collections.Pair[uint64, string], uint32]
+	// CurationPairPruneCursor is where the capped prune pass over
+	// CurationPairCooldown resumes (PruneCurationLimits).
+	CurationPairPruneCursor collections.Item[collections.Pair[string, string]]
 	// late holds the keepers wired after depinject (app.go Set*Keeper).
 	// It is a pointer so the AppModule's value copy of the keeper sees
 	// them too (docs/development-conventions.md, AppModule value-copy bug).
@@ -226,6 +234,12 @@ func NewKeeper(
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
 		TagPruneQueue: collections.NewMap(sb, types.TagPruneQueueKey, "tagPruneQueue",
 			collections.StringKey, collections.Uint64Value),
+		CurationPairCooldown: collections.NewMap(sb, types.CurationPairCooldownKey, "curationPairCooldown",
+			collections.PairKeyCodec(collections.StringKey, collections.StringKey), collections.Int64Value),
+		CurationSeasonCount: collections.NewMap(sb, types.CurationSeasonCountKey, "curationSeasonCount",
+			collections.PairKeyCodec(collections.Uint64Key, collections.StringKey), collections.Uint32Value),
+		CurationPairPruneCursor: collections.NewItem(sb, types.CurationPairPruneCursorKey, "curationPairPruneCursor",
+			collcodec.KeyToValueCodec(collections.PairKeyCodec(collections.StringKey, collections.StringKey))),
 	}
 	schema, err := sb.Build()
 	if err != nil {

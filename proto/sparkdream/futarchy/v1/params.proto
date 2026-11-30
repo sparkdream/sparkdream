@@ -34,6 +34,21 @@ message Params {
 
   // Maximum allowed exponent value for LMSR calculations (for numerical stability)
   string max_lmsr_exponent = 6;
+
+  // Minimum cumulative trading volume (base denom units) required for a market
+  // to resolve YES or NO. Below this floor, the market resolves
+  // RESOLVED_INVALID to prevent dust-volume TWAP squatting. Zero disables.
+  // Governance only.
+  string min_resolution_volume = 7 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+
+  // Fraction of a market's duration (in basis points, 0..5000) excluded from
+  // the start of TWAP accumulation so block-1 price moves do not lock in the
+  // time-weighted average before other participants react. Zero disables.
+  // Governance only.
+  uint64 twap_warmup_bps = 8;
 }
 
 // FutarchyOperationalParams defines the operational parameters that can be updated

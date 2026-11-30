@@ -80,6 +80,9 @@ func (k Keeper) CreateInitiative(
 			fee = params.InitiativeCreationFeeStandard // fallback (shouldn't happen due to tier cap)
 		}
 		if fee.IsPositive() {
+			if err := k.debitSessionDream(ctx, creator, fee, "initiative creation fee"); err != nil {
+				return 0, err
+			}
 			if err := k.BurnDREAM(ctx, creator, fee); err != nil {
 				return 0, fmt.Errorf("failed to burn initiative creation fee: %w", types.ErrInsufficientCreationFee)
 			}
@@ -237,6 +240,9 @@ func (k Keeper) CreateInitiative(
 	// creation if the creator cannot cover it — which is the point: the brake
 	// is meant to bite at creation, not to be discovered later.
 	if minBounty.IsPositive() {
+		if err := k.debitSessionDream(ctx, creator, minBounty, "permissionless review bounty"); err != nil {
+			return 0, err
+		}
 		if _, err := k.EscrowReviewBounty(ctx, creator, initiativeID, minBounty); err != nil {
 			return 0, fmt.Errorf("permissionless initiative requires a review bounty of %s: %w", minBounty, err)
 		}
@@ -335,6 +341,11 @@ func (k Keeper) AssignInitiativeToMember(
 	if k.HasInitiativeBountyContribution(ctx, initiativeID, assignee.String()) {
 		return errorsmod.Wrap(types.ErrUnauthorized, "a funder of this initiative's bounty cannot be assigned to it")
 	}
+	// The same for SPARK: neither a sponsor nor a member of a sponsoring
+	// group may take the work.
+	if k.SponsorsInitiative(ctx, initiativeID, assignee.String()) {
+		return errorsmod.Wrap(types.ErrUnauthorized, "a sponsor of this initiative, or a member of a group that sponsors it, cannot be assigned to it")
+	}
 
 	// Validate member is qualified for tier
 	params, err := k.Params.Get(ctx)
@@ -416,18 +427,8 @@ func (k Keeper) AssignInitiativeToMember(
 		return err
 	}
 	if k.isSelfAssigned(ctx, initiative, project, assignee.String()) {
-		bondRate := params.SelfAssignedBondRate
-		if project.Permissionless {
-			bondRate = params.PermissionlessSelfAssignedBondRate
-		}
-		if bondRate.IsPositive() {
-			bond := DerefInt(initiative.Budget).ToLegacyDec().Mul(bondRate).TruncateInt()
-			if bond.IsPositive() {
-				if err := k.LockDREAM(ctx, assignee, bond); err != nil {
-					return fmt.Errorf("failed to lock self-assign bond of %s DREAM: %w", bond, err)
-				}
-				initiative.SelfAssignBond = PtrInt(bond)
-			}
+		if err := k.lockSelfAssignBond(ctx, params, &initiative, project, assignee); err != nil {
+			return err
 		}
 	}
 
@@ -509,8 +510,16 @@ func (k Keeper) SubmitInitiativeWork(
 	// Open a reviewer window for this round when the parent project asks for
 	// sign-off. Past the deadline with the gate unmet, the EndBlocker escalates
 	// to the Operations Committee rather than letting the work sit forever.
-	if project, pErr := k.GetProject(ctx, initiative.ProjectId); pErr == nil &&
-		ReviewRequired(params, initiative, project) {
+	project, pErr := k.GetProject(ctx, initiative.ProjectId)
+	requiredVerifiers := uint32(0)
+	if pErr == nil {
+		var rErr error
+		requiredVerifiers, rErr = k.requiredVerifiersForInitiative(ctx, params, initiative, project)
+		if rErr != nil {
+			return rErr
+		}
+	}
+	if pErr == nil && requiredVerifiers > 0 {
 		reviewEpochs := params.DefaultReviewPeriodEpochs
 		// The policy may be nil: the chain-wide budget threshold gates an
 		// initiative whether or not its project declared a policy of its own.
@@ -545,6 +554,33 @@ func (k Keeper) SubmitInitiativeWork(
 		),
 	)
 
+	return nil
+}
+
+// lockSelfAssignBond locks the self-assign bond of an initiative from its
+// assignee and records it on the initiative (the caller stores it). The bond
+// is the initiative's DREAM budget at self_assigned_bond_rate, or at the
+// heavier permissionless rate. A zero rate or a bond that rounds to zero
+// locks nothing.
+func (k Keeper) lockSelfAssignBond(ctx context.Context, params types.Params, initiative *types.Initiative, project types.Project, assignee sdk.AccAddress) error {
+	bondRate := params.SelfAssignedBondRate
+	if project.Permissionless {
+		bondRate = params.PermissionlessSelfAssignedBondRate
+	}
+	if bondRate.IsNil() || !bondRate.IsPositive() {
+		return nil
+	}
+	bond := DerefInt(initiative.Budget).ToLegacyDec().Mul(bondRate).TruncateInt()
+	if !bond.IsPositive() {
+		return nil
+	}
+	if err := k.debitSessionDream(ctx, assignee, bond, "self-assignment bond"); err != nil {
+		return err
+	}
+	if err := k.LockDREAM(ctx, assignee, bond); err != nil {
+		return fmt.Errorf("failed to lock self-assign bond of %s DREAM: %w", bond, err)
+	}
+	initiative.SelfAssignBond = PtrInt(bond)
 	return nil
 }
 
@@ -803,6 +839,11 @@ func (k Keeper) CloseInitiative(ctx context.Context, initiativeID uint64, reason
 	if err := k.RefundInitiativeBounty(ctx, initiativeID, "initiative closed"); err != nil {
 		return fmt.Errorf("failed to refund initiative bounty: %w", err)
 	}
+	// Likewise the SPARK: the project reservation is released and the
+	// sponsors get theirs back.
+	if err := k.RefundInitiativeSpark(ctx, initiative, "initiative closed"); err != nil {
+		return fmt.Errorf("failed to refund initiative SPARK: %w", err)
+	}
 	if _, feeErr := k.PayReviewFees(ctx, initiative); feeErr != nil {
 		return fmt.Errorf("failed to pay review fees: %w", feeErr)
 	}
@@ -1005,6 +1046,14 @@ func (k Keeper) CompleteInitiative(ctx context.Context, initiativeID uint64) err
 			seasonRewardsMinted.String(), types.ErrInitiativeRewardCapReached)
 	}
 
+	// One member's completions may mint only a share of the season cap
+	// (max_member_initiative_reward_share), so the first members to complete
+	// cannot use up what the cap leaves for everyone. Charged before the
+	// mints below, which read the member record again.
+	if err := k.chargeMemberInitiativeReward(ctx, params, initiative.Assignee, totalInitiativeMint); err != nil {
+		return err
+	}
+
 	// Mint DREAM to assignee (completer)
 	assigneeAddr, err := sdk.AccAddressFromBech32(initiative.Assignee)
 	if err != nil {
@@ -1063,6 +1112,14 @@ func (k Keeper) CompleteInitiative(ctx context.Context, initiativeID uint64) err
 	// goes to the assignee, taxed and within their transfer receive limits.
 	if _, err := k.PayInitiativeBounty(ctx, initiative); err != nil {
 		return fmt.Errorf("failed to pay initiative bounty: %w", err)
+	}
+	// SPARK reserved from the project and escrowed by sponsors is paid on the
+	// same condition, in full and liquid (spark_pay.go). Snapshot the total
+	// before PayInitiativeSpark clears the sponsorship record so the
+	// post-completion random audit check knows whether SPARK moved.
+	totalSparkPaid := DerefInt(initiative.SparkReward).Add(k.GetInitiativeSponsorship(ctx, initiativeID).Amount)
+	if err := k.PayInitiativeSpark(ctx, initiative); err != nil {
+		return fmt.Errorf("failed to pay initiative SPARK: %w", err)
 	}
 	// Completion is gated on the challenge window having elapsed with no active
 	// challenge, so these verdicts are no longer contestable and the bond
@@ -1131,6 +1188,21 @@ func (k Keeper) CompleteInitiative(ctx context.Context, initiativeID uint64) err
 
 	// Increment completed initiatives count for potential future use (O(1) lookup)
 	member.CompletedInitiativesCount++
+	// Count toward verified work for ESTABLISHED when the initiative was either
+	// externally assigned or approved by at least one independent reviewer.
+	if projForCount, pErr := k.GetProject(ctx, initiative.ProjectId); pErr == nil {
+		verified := !k.isSelfAssigned(ctx, initiative, projForCount, initiative.Assignee)
+		if !verified {
+			approved, aErr := k.hasApprovingReview(ctx, initiative.Id, initiative.ReviewRound)
+			if aErr != nil {
+				return fmt.Errorf("failed to read reviews of initiative %d: %w", initiative.Id, aErr)
+			}
+			verified = approved
+		}
+		if verified {
+			member.CompletedVerifiedInitiativesCount++
+		}
+	}
 
 	// Update member
 	if err := k.Member.Set(ctx, assigneeAddr.String(), member); err != nil {
@@ -1197,6 +1269,10 @@ func (k Keeper) CompleteInitiative(ctx context.Context, initiativeID uint64) err
 	if err := k.UpdateInitiative(ctx, initiative); err != nil {
 		return err
 	}
+
+	// Best-effort random independent audit trigger on unchallenged SPARK-paying
+	// initiatives (never blocks initiative completion).
+	k.maybeTriggerPostCompletionAudit(ctx, params, initiative, totalSparkPaid)
 
 	// Emit event
 	sdkCtx.EventManager().EmitEvent(

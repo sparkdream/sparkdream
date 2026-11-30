@@ -285,6 +285,8 @@ func NewParams() Params {
 		SentinelDemotionThreshold:              math.NewInt(DefaultSentinelDemotionThresholdAmount).String(),
 		SentinelUnhideWindow:                   DefaultSentinelUnhideWindow,
 		SentinelUnbondCooldown:                 DefaultSentinelUnbondCooldown,
+		MaxSentinelBond:                        reptypes.DefaultMaxRoleBond(reptypes.DefaultMaxSentinelBondDream),
+		SentinelInactivityUnbondEpochs:         reptypes.DefaultRoleInactivityUnbondEpochs(),
 		MakePermanentMinTrustLevel:             DefaultMakePermanentMinTrustLevel,
 		MaxPromotionsPerBlock:                  DefaultMaxPromotionsPerBlock,
 		AuthorRepSlash:                         DefaultAuthorRepSlash,
@@ -307,6 +309,9 @@ func NewParams() Params {
 		MediaMinTrustLevel:                     commontypes.DefaultMediaMinTrustLevel,
 		MediaAuthorBondMin:                     commontypes.DefaultMediaAuthorBondMin,
 		MediaScanFee:                           math.ZeroInt(),
+		CurationReciprocalCooldownEpochs:       curationReciprocalCooldownDefault(),
+		MaxRewardedCurationsPerEpoch:           maxRewardedCurationsPerEpochDefault(),
+		MaxRewardedCurationsPerSeason:          maxRewardedCurationsPerSeasonDefault(),
 	}
 }
 
@@ -345,6 +350,10 @@ func (p Params) Validate() error {
 		if _, ok := reptypes.TrustLevel_value[p.MinSentinelTrustLevel]; !ok {
 			return fmt.Errorf("invalid min_sentinel_trust_level: %s", p.MinSentinelTrustLevel)
 		}
+	}
+	if err := reptypes.ValidateRoleBondLimits("sentinel", p.MaxSentinelBond, p.MinSentinelBondInt(),
+		p.SentinelInactivityUnbondEpochs); err != nil {
+		return err
 	}
 	if p.MakePermanentMinTrustLevel > 4 {
 		return fmt.Errorf("make_permanent_min_trust_level must be 0-4, got %d", p.MakePermanentMinTrustLevel)

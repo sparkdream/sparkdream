@@ -521,10 +521,21 @@ func TestCompoundStakingRewards_ZeroRewards(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(f.ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(1000), math.NewInt(100)))
 
+	// A member stake needs an active member as its target.
+	targetAddr := sdk.AccAddress([]byte("compound_zero_targt_"))
+	require.NoError(t, k.Member.Set(f.ctx, targetAddr.String(), types.Member{
+		Address:        targetAddr.String(),
+		DreamBalance:   PtrInt(math.ZeroInt()),
+		StakedDream:    PtrInt(math.ZeroInt()),
+		LifetimeEarned: PtrInt(math.ZeroInt()),
+		LifetimeBurned: PtrInt(math.ZeroInt()),
+		TrustLevel:     types.TrustLevel_TRUST_LEVEL_ESTABLISHED,
+	}))
+
 	stakeID, err := k.CreateStake(
 		f.ctx, stakerAddr,
 		types.StakeTargetType_STAKE_TARGET_MEMBER,
-		0, sdk.AccAddress([]byte("compound_zero_targt_")).String(), math.NewInt(1000000),
+		0, targetAddr.String(), math.NewInt(1000000),
 	)
 	require.NoError(t, err)
 

@@ -48,4 +48,29 @@ message Market {
   int64 twap_last_height = 18;
   // Height at which the market was created (start of the TWAP window).
   int64 start_height = 19;
+
+  // For governance Confidence Vote markets, the policy address of the target
+  // council/group. Members of this group are blocked from trading in their own
+  // Confidence Vote market. Empty for regular user markets.
+  string target_group_policy = 20;
+
+  // Cumulative gross input volume traded on this market (base denom units).
+  // Compared against min_resolution_volume at resolution time.
+  string total_volume = 21 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+
+  // Height at which TWAP accumulation begins, snapshotted at market creation
+  // from params.twap_warmup_bps (start_height for pre-upgrade markets or when
+  // warmup is 0). Snapshotting prevents upgrade skew and mid-market param flips.
+  int64 twap_start_height = 22;
+
+  // Minimum cumulative gross volume required for a YES/NO resolution,
+  // snapshotted at market creation from params.min_resolution_volume (0 for
+  // pre-upgrade markets whose prior volume was never tracked).
+  string min_resolution_volume = 23 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
 }

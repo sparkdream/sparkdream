@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"cosmossdk.io/collections"
+
 	"sparkdream/x/rep/types"
 
 	errorsmod "cosmossdk.io/errors"
@@ -31,6 +33,13 @@ import (
 // enforced on every increment, so committed (reserved) bond stays fully
 // collateralized and the pending total can never exceed the staying bond.
 // Resetting the clock only ever lengthens the lock, never shortens it.
+//
+// The one exception to incremental unbonds: while an unbond is in flight on a
+// bond the role's idle-bond limits are releasing (current_bond above max_bond,
+// or the holder idle past inactivity_unbond_epochs), a further MsgUnbondRole
+// is refused (ErrRoleReleaseInFlight) until it matures, because the clock
+// reset would otherwise keep the released DREAM locked, and out of decay,
+// indefinitely.
 func (k msgServer) UnbondRole(ctx context.Context, msg *types.MsgUnbondRole) (*types.MsgUnbondRoleResponse, error) {
 	if err := validateRoleType(msg.RoleType); err != nil {
 		return nil, err
@@ -79,10 +88,61 @@ func (k msgServer) UnbondRole(ctx context.Context, msg *types.MsgUnbondRole) (*t
 			available.String(), committed.String(), existingPending.String())
 	}
 
+	// An incremental unbond restarts the one maturity clock for the whole
+	// pending amount. On a bond the role's limits are releasing (above
+	// max_bond, or idle past the role's window) that would let the holder hold
+	// the release open for good with a small unbond per cooldown, so the
+	// increment is refused until the unbond in flight matures. The first
+	// unbond (nothing pending) is always accepted.
+	if existingPending.IsPositive() {
+		if cfg, cfgErr := k.GetBondedRoleConfig(ctx, msg.RoleType); cfgErr == nil {
+			maxBond, mErr := types.ParseMaxRoleBond(cfg.MaxBond)
+			if mErr != nil {
+				return nil, errorsmod.Wrap(mErr, "invalid max_bond in bonded role config")
+			}
+			if idleReleased(cfg, br) || (maxBond.IsPositive() && currentBond.GT(maxBond)) {
+				return nil, errorsmod.Wrapf(types.ErrRoleReleaseInFlight,
+					"%s pending until %d", existingPending, br.UnbondCompletionTime)
+			}
+		}
+	}
+
+	if err := k.unbondFromRole(ctx, key, br, creatorAddr, amount, currentBond, committed, existingPending, false); err != nil {
+		return nil, err
+	}
+	return &types.MsgUnbondRoleResponse{}, nil
+}
+
+// unbondFromRole withdraws amount from a role's bond: queued behind the
+// role's unbond cooldown (or behind an unbond already in flight), or unlocked
+// at once when the role has no cooldown. The caller has checked that amount
+// fits in the staying, uncommitted bond. Shared by MsgUnbondRole and the
+// idle-bond sweep (role_idle_sweep.go), so both release bond the same way.
+//
+// forced marks a release the sweep makes, which differs in two ways:
+//   - It joins an unbond already in flight on that unbond's clock instead of
+//     restarting it. Otherwise anything that hands the sweep a little more to
+//     release (a top-up, a freed reservation, a cancelled crumb) would push
+//     back the maturity of everything already pending, every epoch.
+//   - On a role with no unbond cooldown it may leave a holder DEMOTED with
+//     bond still committed. The holder's own unbond refuses that; the sweep
+//     must not, or it fails for that holder every epoch. The committed bond
+//     stays locked either way, as it does when a queued release matures.
+func (k Keeper) unbondFromRole(
+	ctx context.Context,
+	key collections.Pair[int32, string],
+	br types.BondedRole,
+	holder sdk.AccAddress,
+	amount, currentBond, committed, existingPending math.Int,
+	forced bool,
+) error {
+	roleType := types.RoleType(key.K1())
+	holderStr := key.K2()
+
 	// Load config to determine cooldown + thresholds. Graceful no-config
 	// fallback preserves the legacy immediate-withdrawal behavior so test
 	// harnesses without a config seed still pass.
-	cfg, cfgErr := k.GetBondedRoleConfig(ctx, msg.RoleType)
+	cfg, cfgErr := k.GetBondedRoleConfig(ctx, roleType)
 
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	now := sdkCtx.BlockTime().Unix()
@@ -102,40 +162,42 @@ func (k msgServer) UnbondRole(ctx context.Context, msg *types.MsgUnbondRole) (*t
 		}
 		newPending := existingPending.Add(amount)
 		br.PendingUnbondAmount = newPending.String()
-		br.UnbondCompletionTime = now + cooldown
+		if !forced || !isUnbonding || br.UnbondCompletionTime == 0 {
+			br.UnbondCompletionTime = now + cooldown
+		}
 		br.BondStatus = types.BondedRoleStatus_BONDED_ROLE_STATUS_UNBONDING
 
 		if err := k.setBondedRoleAt(ctx, key, br); err != nil {
-			return nil, errorsmod.Wrap(err, "failed to store bonded role")
+			return errorsmod.Wrap(err, "failed to store bonded role")
 		}
 
 		sdkCtx.EventManager().EmitEvent(
 			sdk.NewEvent(
 				"bonded_role_unbond_initiated",
-				sdk.NewAttribute("role_type", msg.RoleType.String()),
-				sdk.NewAttribute("address", msg.Creator),
+				sdk.NewAttribute("role_type", roleType.String()),
+				sdk.NewAttribute("address", holderStr),
 				sdk.NewAttribute("amount", amount.String()),
 				sdk.NewAttribute("pending_unbond_amount", newPending.String()),
 				sdk.NewAttribute("completion_time", fmt.Sprintf("%d", br.UnbondCompletionTime)),
 				sdk.NewAttribute("bond_status", br.BondStatus.String()),
 			),
 		)
-		return &types.MsgUnbondRoleResponse{}, nil
+		return nil
 	}
 
 	// Path B: no cooldown — legacy immediate unlock.
-	if err := k.UnlockDREAM(ctx, creatorAddr, amount); err != nil {
-		return nil, errorsmod.Wrap(err, "failed to unlock DREAM bond")
+	if err := k.UnlockDREAM(ctx, holder, amount); err != nil {
+		return errorsmod.Wrap(err, "failed to unlock DREAM bond")
 	}
 
 	newBond := currentBond.Sub(amount)
 	br.CurrentBond = newBond.String()
 
 	prevStatus := br.BondStatus
-	newStatus := k.computeBondStatus(ctx, msg.RoleType, newBond)
+	newStatus := k.computeBondStatus(ctx, roleType, newBond)
 
-	if newStatus == types.BondedRoleStatus_BONDED_ROLE_STATUS_DEMOTED && committed.IsPositive() {
-		return nil, errorsmod.Wrap(types.ErrInvalidRequest, "cannot unbond below required threshold while bond is committed")
+	if !forced && newStatus == types.BondedRoleStatus_BONDED_ROLE_STATUS_DEMOTED && committed.IsPositive() {
+		return errorsmod.Wrap(types.ErrInvalidRequest, "cannot unbond below required threshold while bond is committed")
 	}
 	br.BondStatus = newStatus
 
@@ -146,19 +208,19 @@ func (k msgServer) UnbondRole(ctx context.Context, msg *types.MsgUnbondRole) (*t
 	}
 
 	if err := k.setBondedRoleAt(ctx, key, br); err != nil {
-		return nil, errorsmod.Wrap(err, "failed to store bonded role")
+		return errorsmod.Wrap(err, "failed to store bonded role")
 	}
 
 	sdkCtx.EventManager().EmitEvent(
 		sdk.NewEvent(
 			"bonded_role_unbonded",
-			sdk.NewAttribute("role_type", msg.RoleType.String()),
-			sdk.NewAttribute("address", msg.Creator),
+			sdk.NewAttribute("role_type", roleType.String()),
+			sdk.NewAttribute("address", holderStr),
 			sdk.NewAttribute("amount", amount.String()),
 			sdk.NewAttribute("remaining_bond", br.CurrentBond),
 			sdk.NewAttribute("bond_status", br.BondStatus.String()),
 		),
 	)
 
-	return &types.MsgUnbondRoleResponse{}, nil
+	return nil
 }

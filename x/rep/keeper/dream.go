@@ -137,11 +137,75 @@ func memberWithinDecayGrace(member types.Member, params types.Params, currentEpo
 	return currentEpoch-joinEpoch < params.NewMemberDecayGraceEpochs
 }
 
+// ReleaseEscrowWithStakedDecay releases a user-reclaimed DREAM escrow after
+// burning staked decay accrued since fundedAtHeight (capped at 500 epochs).
+// Prevents refundable escrows (initiative bounties, review bounties, retro
+// nomination stakes) from acting as zero-decay DREAM vaults. Returns
+// (unlockedNet, burnedDecay, error).
+func (k Keeper) ReleaseEscrowWithStakedDecay(
+	ctx context.Context,
+	owner sdk.AccAddress,
+	amount math.Int,
+	fundedAtHeight int64,
+) (math.Int, math.Int, error) {
+	if amount.IsNil() || !amount.IsPositive() {
+		return math.ZeroInt(), math.ZeroInt(), nil
+	}
+	params, err := k.Params.Get(ctx)
+	if err != nil {
+		return math.ZeroInt(), math.ZeroInt(), err
+	}
+	decay := math.ZeroInt()
+	if params.EpochBlocks > 0 && !params.StakedDecayRate.IsNil() && params.StakedDecayRate.IsPositive() && fundedAtHeight > 0 {
+		currentHeight := sdk.UnwrapSDKContext(ctx).BlockHeight()
+		if currentHeight > fundedAtHeight {
+			elapsed := (currentHeight - fundedAtHeight) / params.EpochBlocks
+			if elapsed > 0 {
+				const maxDecayEpochs int64 = 500
+				if elapsed > maxDecayEpochs {
+					elapsed = maxDecayEpochs
+				}
+				currentEpoch := currentHeight / params.EpochBlocks
+				member, mErr := k.Member.Get(ctx, k.Canonical(ctx, owner.String()))
+				if mErr == nil && !memberWithinDecayGrace(member, params, currentEpoch) {
+					multiplier := math.LegacyOneDec().Sub(params.StakedDecayRate).Power(commontypes.Saturate[uint64](elapsed))
+					net := math.LegacyNewDecFromInt(amount).Mul(multiplier).TruncateInt()
+					if net.IsNegative() {
+						net = math.ZeroInt()
+					}
+					decay = amount.Sub(net)
+				}
+			}
+		}
+	}
+	if decay.IsPositive() {
+		if err := k.BurnLockedDREAM(ctx, owner, decay); err != nil {
+			return math.ZeroInt(), math.ZeroInt(), err
+		}
+	}
+	net := amount.Sub(decay)
+	if net.IsPositive() {
+		if err := k.UnlockDREAM(ctx, owner, net); err != nil {
+			return math.ZeroInt(), math.ZeroInt(), err
+		}
+	}
+	return net, decay, nil
+}
+
 // decayStakesBatch decays stake records with id >= from, reading at most
 // budget records (0 = no limit), by `epochs` epochs of staked decay. It
 // returns the id to resume at and whether the walk reached the last record.
 // The per-member burn of the batch is settled before it returns, so a pass
 // split across blocks leaves every member consistent between batches.
+//
+// The walk only reads; the writes follow it, one stake at a time, each in its
+// own cache context. A stake whose record or pool cannot be written is logged
+// and left as it was (stake, pool and member aggregate all untouched), and
+// the batch moves on: one bad record must not stop decay for every other
+// member, and a half-written stake must not be charged again on a retry.
+// Errors that are not about one stake (params, the member burn, the burn
+// counter) are returned; MaybeApplyBulkDecay runs the batch in a cache
+// context, so nothing of a failed batch is committed.
 func (k Keeper) decayStakesBatch(ctx context.Context, from uint64, budget int, epochs uint64) (uint64, bool, error) {
 	params, err := k.Params.Get(ctx)
 	if err != nil {
@@ -160,6 +224,14 @@ func (k Keeper) decayStakesBatch(ctx context.Context, from uint64, budget int, e
 	if err != nil {
 		return from, false, err
 	}
+
+	type decayedStake struct {
+		id     uint64
+		stake  types.Stake // already carrying the decayed amount and debt
+		owner  string
+		burned math.Int
+	}
+	var pending []decayedStake
 
 	graceCache := make(map[string]bool)
 	projectExempt := make(map[uint64]bool) // project id -> exempt because PROPOSED
@@ -261,22 +333,31 @@ func (k Keeper) decayStakesBatch(ctx context.Context, from uint64, budget int, e
 
 		stake.RewardDebt = scaleRewardDebt(stakeRewardDebt(stake), stake.Amount, newAmount)
 		stake.Amount = newAmount
-		if err := k.Stake.Set(ctx, id, stake); err != nil {
-			return true, err
-		}
-		if err := k.updateStakePoolTotals(ctx, stake, burned.Neg()); err != nil {
-			return true, err
-		}
-		if cur, ok := memberDecay[owner]; ok {
-			memberDecay[owner] = cur.Add(burned)
-		} else {
-			memberDecay[owner] = burned
-		}
-		decayedStakes++
+		pending = append(pending, decayedStake{id: id, stake: stake, owner: owner, burned: burned})
 		return false, nil
 	})
 	if err != nil {
 		return from, false, err
+	}
+
+	for _, d := range pending {
+		cacheCtx, write := sdkCtx.CacheContext()
+		wErr := k.Stake.Set(cacheCtx, d.id, d.stake)
+		if wErr == nil {
+			wErr = k.updateStakePoolTotals(cacheCtx, d.stake, d.burned.Neg())
+		}
+		if wErr != nil {
+			sdkCtx.Logger().Error("stake decay skipped: record or pool could not be written",
+				"stake_id", d.id, "staker", d.stake.Staker, "target_type", d.stake.TargetType.String(), "error", wErr)
+			continue
+		}
+		write()
+		if cur, ok := memberDecay[d.owner]; ok {
+			memberDecay[d.owner] = cur.Add(d.burned)
+		} else {
+			memberDecay[d.owner] = d.burned
+		}
+		decayedStakes++
 	}
 
 	// Sorted keys: map iteration order is random, and the writes below must be

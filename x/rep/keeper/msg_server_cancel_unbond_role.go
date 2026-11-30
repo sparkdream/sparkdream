@@ -23,6 +23,11 @@ import (
 // (the role returns to NORMAL / RECOVERY as its bond warrants). A partial
 // cancel leaves the role UNBONDING with the remaining pending on its existing
 // clock (reducing the amount never shortens a tail, so the clock is untouched).
+//
+// A cancel is bounded by the role's idle-bond limits (docs/x-rep-spec.md,
+// "Idle-bond limits"): the staying bond it leaves may not exceed max_bond
+// (ErrBondAboveMax), and a holder whose idle count has reached the role's
+// window cannot cancel at all (ErrRoleIdleReleased).
 func (k msgServer) CancelUnbondRole(ctx context.Context, msg *types.MsgCancelUnbondRole) (*types.MsgCancelUnbondRoleResponse, error) {
 	if err := validateRoleType(msg.RoleType); err != nil {
 		return nil, err
@@ -59,14 +64,37 @@ func (k msgServer) CancelUnbondRole(ctx context.Context, msg *types.MsgCancelUnb
 
 	newPending := pending.Sub(amount)
 
+	currentBond, err := parseIntOrZero(br.CurrentBond)
+	if err != nil {
+		return nil, errorsmod.Wrap(err, "invalid current_bond in bonded role record")
+	}
+
+	// A cancel puts bond back behind the role, so it answers to the role's
+	// idle-bond limits like a deposit does. A missing config means no limits.
+	if cfg, cfgErr := k.GetBondedRoleConfig(ctx, msg.RoleType); cfgErr == nil {
+		// A release for inactivity is undone by doing the role's work, which
+		// clears the idle count, never by cancelling: a cancel in full would
+		// void the release, and a cancelled crumb would be released again by
+		// the next sweep.
+		if idleReleased(cfg, br) {
+			return nil, errorsmod.Wrapf(types.ErrRoleIdleReleased,
+				"%d consecutive idle epochs, the role allows %d",
+				br.ConsecutiveInactiveEpochs, cfg.InactivityUnbondEpochs)
+		}
+		maxBond, mErr := types.ParseMaxRoleBond(cfg.MaxBond)
+		if mErr != nil {
+			return nil, errorsmod.Wrap(mErr, "invalid max_bond in bonded role config")
+		}
+		if staying := currentBond.Sub(newPending); maxBond.IsPositive() && staying.GT(maxBond) {
+			return nil, errorsmod.Wrapf(types.ErrBondAboveMax,
+				"staying bond would be %s, the role's maximum is %s", staying, maxBond)
+		}
+	}
+
 	now := sdk.UnwrapSDKContext(ctx).BlockTime().Unix()
 
 	if newPending.IsZero() {
 		// Full cancel: clear the unbond and return the role to active status.
-		currentBond, err := parseIntOrZero(br.CurrentBond)
-		if err != nil {
-			return nil, errorsmod.Wrap(err, "invalid current_bond in bonded role record")
-		}
 		br.PendingUnbondAmount = "0"
 		br.UnbondCompletionTime = 0
 		// Cancelling an unbond must not launder away an unexpired demotion:

@@ -178,26 +178,35 @@ func (k Keeper) WithdrawInitiativeBounty(ctx context.Context, funder sdk.AccAddr
 	}
 	height := sdk.UnwrapSDKContext(ctx).BlockHeight()
 
-	refund := math.ZeroInt()
+	refundGross := math.ZeroInt()
+	var maturedEntries []types.InitiativeBountyContribution
 	remaining := make([]types.InitiativeBountyContribution, 0, len(bounty.Contributions))
 	for _, c := range bounty.Contributions {
 		matured := height >= c.FundedAt+commontypes.Saturate[int64](params.InitiativeBountyReclaimDelay)
 		if k.CanActAs(ctx, funder.String(), c.Funder) && matured {
-			refund = refund.Add(c.Amount)
+			refundGross = refundGross.Add(c.Amount)
+			maturedEntries = append(maturedEntries, c)
 			continue
 		}
 		remaining = append(remaining, c)
 	}
-	if !refund.IsPositive() {
+	if !refundGross.IsPositive() {
 		return math.ZeroInt(), errorsmod.Wrapf(types.ErrInvalidRequest,
 			"nothing reclaimable for %s on initiative %d (delay is %d blocks)",
 			funder, initiativeID, params.InitiativeBountyReclaimDelay)
 	}
-	if err := k.UnlockDREAM(ctx, funder, refund); err != nil {
-		return math.ZeroInt(), fmt.Errorf("failed to release bounty: %w", err)
+	refundNet := math.ZeroInt()
+	decayBurned := math.ZeroInt()
+	for _, c := range maturedEntries {
+		net, decay, err := k.ReleaseEscrowWithStakedDecay(ctx, funder, c.Amount, c.FundedAt)
+		if err != nil {
+			return math.ZeroInt(), fmt.Errorf("failed to release bounty: %w", err)
+		}
+		refundNet = refundNet.Add(net)
+		decayBurned = decayBurned.Add(decay)
 	}
 
-	bounty.Amount = bounty.Amount.Sub(refund)
+	bounty.Amount = bounty.Amount.Sub(refundGross)
 	bounty.Contributions = remaining
 	if err := k.persistOrClearInitiativeBounty(ctx, initiativeID, bounty); err != nil {
 		return math.ZeroInt(), err
@@ -207,9 +216,10 @@ func (k Keeper) WithdrawInitiativeBounty(ctx context.Context, funder sdk.AccAddr
 		"initiative_bounty_reclaimed",
 		sdk.NewAttribute("initiative_id", fmt.Sprintf("%d", initiativeID)),
 		sdk.NewAttribute("funder", funder.String()),
-		sdk.NewAttribute("amount", refund.String()),
+		sdk.NewAttribute("amount", refundNet.String()),
+		sdk.NewAttribute("decay_burned", decayBurned.String()),
 	))
-	return refund, nil
+	return refundNet, nil
 }
 
 // PayInitiativeBounty releases the bounty to the assignee of a completing

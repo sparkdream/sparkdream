@@ -99,6 +99,82 @@ var All = []Upgrade{
 	// Commons Operations Committee; x/storage takes MsgUpdateOperationalParams
 	// from the Technical committee with this release (no stored state).
 	//
+	// Idle-bond limits (x/rep/keeper/role_idle_sweep.go, docs/x-rep-spec.md
+	// "Idle-bond limits"): every bonded role gets a bond cap and an idle
+	// window, as two governance-only params in the role's owning module
+	// (x/forum sentinel, x/collect curator, x/federation verifier, x/rep
+	// reviewer) projected into BondedRoleConfig. x/forum v2 (the same
+	// migration as above), x/collect v2, x/federation v2 and x/rep v2 set
+	// the params to the build's defaults, since new params decode as unset
+	// on a running network, and write the role configs through again. The
+	// release also carries the per-epoch sweep that queues an idle or
+	// over-cap bond for unbonding (a new item in the rep store, written on
+	// the first block), the cap check in MsgBondRole, and the x/forum and
+	// x/collect MsgUpdateParams handlers now writing their role config
+	// through.
+	//
+	// Invitations and trust levels (docs/x-rep-spec.md "Invitation stake"),
+	// logic only, no migration: an accepted invitation's stake now stays
+	// locked until the invitee reaches PROVISIONAL, is zeroed or the
+	// accountability window closes (a new field on the invitation record
+	// and a new index in the rep store, both empty for invitations accepted
+	// before the upgrade, which keep the old rule); a proven invitee returns
+	// an invitation credit; and completed initiatives count with interims
+	// toward PROVISIONAL and ESTABLISHED. invitation_stake_burn_rate leaves
+	// RepOperationalParams (governance only) and its default moves from 10%
+	// to 15%: the x/rep v2 migration moves a network still on 10%.
+	//
+	// Per-member limits on shared budgets (docs/x-rep-spec.md, same title):
+	// a per-holder cap on what a bonded role's SPARK pool pays per epoch,
+	// one member's share of the season's initiative mint cap (counted on
+	// two new member fields, read as zero on existing records), and
+	// trust-level weights on external conviction, which lower what an
+	// initiative already open holds toward its external floor wherever its
+	// backers are NEW or PROVISIONAL. All are new governance-only x/rep
+	// params, set to the build's defaults by the x/rep v2 migration. x/season
+	// v2 sets retro_reward_max_recipient_share, the share of a season's
+	// retro funding budget one member may receive.
+	//
+	// SPARK pay for completed initiatives (x/rep/keeper/spark_pay.go,
+	// docs/x-rep-spec.md "SPARK pay"): a council that approves a
+	// budget-backed project with approved_spark now escrows that SPARK from
+	// its treasury, initiatives reserve from it (new fields on the project
+	// and initiative records, read as zero on existing ones) and the
+	// assignee is paid on completion; any member or group may also sponsor
+	// an initiative with its own SPARK (a new collection in the rep store).
+	// The x/rep v2 migration sets the per-tier max_spark caps and
+	// min_initiative_sponsorship, which decode as unset, and clears every
+	// approved_spark recorded before this release, for which no SPARK was
+	// ever escrowed. x/commons v5 gives the six bodies with a treasury the
+	// two sponsorship messages, and the three councils
+	// MsgApproveProjectBudget, which their Operations Committees always
+	// held and x/rep already accepts from a council's policy.
+	//
+	// Testnet season length (reptypes.SeasonRescale, docs/x-season-spec.md
+	// "Testnet season length"): on the testnet build only, the x/season and
+	// x/rep v2 migrations move the season from 75 to 350 epochs (7.5 days to
+	// five weeks) together with the invitation accountability window, the
+	// seasons required for TRUSTED and the reputation decay rate, each only
+	// where the network still holds the old value. The testnet binary
+	// compiles a wider alias dedup horizon (450 epochs) to admit it. A no-op
+	// on every other build.
+	//
+	// Pre-upgrade economic & anti-collusion hardening (folded into this
+	// unapplied release): x/rep v2 adds spark_conviction_weight, Layer 1
+	// session-key SPARK/stake ceilings, established_min_reviewed_initiatives,
+	// post_completion_audit_bps, and max_treasury_sponsorship_slots; x/season
+	// v2 locks epoch_blocks/season_duration_epochs to gov-only and sets
+	// retro_reward_min_stakers_for_full_floor; x/forum v2 sets curation pair
+	// cooldown and epoch/season caps; x/federation v2 sets
+	// max_verifications_per_source_per_epoch; x/futarchy v1->v2 sets
+	// min_resolution_volume and twap_warmup_bps; x/shield v1->v2 activates
+	// ESTABLISHED+ anonymous whistleblower challenges on MsgCreateChallenge.
+	//
+	// Storage worker session keys (sessiontypes.NarrowSessionProfiles,
+	// docs/x-session-spec.md §8.3), logic only, no migration: a session key
+	// naming only the storage operator worker's five messages may live up
+	// to narrow_session_max_expiration (30 days) instead of max_expiration.
+	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.
 	{

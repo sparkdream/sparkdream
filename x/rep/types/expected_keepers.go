@@ -94,6 +94,18 @@ type CommonsKeeper interface {
 	// individual committee member. MsgForceMigration requires the Commons HR
 	// committee as a body, so it uses this rather than IsCouncilAuthorized.
 	IsCouncilOrCommitteePolicy(ctx context.Context, addr string, council string, committee string) bool
+
+	// CheckSpendPreconditions runs a group's treasury spend gates
+	// (activation, term, per-epoch limit) for a disbursement from its policy
+	// address and records it against the epoch. The caller moves the coins.
+	// Used when a council escrows SPARK for a project it approves and when a
+	// group sponsors an initiative.
+	CheckSpendPreconditions(ctx context.Context, authority string, amount sdk.Coins) error
+
+	// GetCouncilPolicyAddress returns the policy address of a council, or of
+	// one of its committees when committee is not empty. Used to return
+	// escrowed SPARK when the group that paid it no longer exists.
+	GetCouncilPolicyAddress(ctx context.Context, council string, committee string) (string, bool)
 }
 
 // SeasonKeeper defines the expected interface for the Season module.
@@ -280,6 +292,9 @@ type DistrKeeper interface {
 	// to the canonical address so rewards keep reaching the member.
 	SetWithdrawAddr(ctx context.Context, delegatorAddr, withdrawAddr sdk.AccAddress) error
 	GetCommunityPool(ctx context.Context) (sdk.DecCoins, error)
+	// FundCommunityPool moves coins from sender into the community pool.
+	// Last resort for escrowed SPARK whose payer no longer exists.
+	FundCommunityPool(ctx context.Context, amount sdk.Coins, sender sdk.AccAddress) error
 	// GetCommunityTax is the fraction of block rewards routed to the community
 	// pool. Together with annual provisions it gives the pool's income rate,
 	// which is what role_reward_inflation_share is a share OF.

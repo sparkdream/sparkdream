@@ -15,7 +15,7 @@ echo ""
 # this runner refuses to start when the two disagree (see the check after
 # argument parsing).
 # ============================================================================
-# TEST_ORDER: member_test.sh genesis_test.sh content_challenge_test.sh invitation_test.sh dream_token_test.sh initiative_test.sh staking_test.sh interim_test.sh challenge_test.sh complex_scenarios_test.sh edge_cases_test.sh endblocker_test.sh operational_params_test.sh bond_locked_test.sh bonded_role_test.sh self_assign_test.sh staking_errors_test.sh validation_test.sh anon_challenge_test.sh trust_level_test.sh member_report_test.sh gov_action_appeal_test.sh jury_participation_test.sh initiative_review_test.sh review_bounty_test.sh initiative_bounty_test.sh role_reward_funding_test.sh jury_duty_test.sh tag_budget_test.sh tag_moderation_test.sh project_approval_test.sh project_lifecycle_test.sh interim_authorization_test.sh member_migration_test.sh
+# TEST_ORDER: member_test.sh genesis_test.sh content_challenge_test.sh invitation_test.sh dream_token_test.sh initiative_test.sh staking_test.sh interim_test.sh challenge_test.sh complex_scenarios_test.sh edge_cases_test.sh endblocker_test.sh operational_params_test.sh bond_locked_test.sh bonded_role_test.sh self_assign_test.sh staking_errors_test.sh validation_test.sh anon_challenge_test.sh trust_level_test.sh member_report_test.sh gov_action_appeal_test.sh jury_participation_test.sh initiative_review_test.sh review_bounty_test.sh initiative_bounty_test.sh spark_pay_test.sh role_reward_funding_test.sh jury_duty_test.sh tag_budget_test.sh tag_moderation_test.sh project_approval_test.sh project_lifecycle_test.sh interim_authorization_test.sh member_migration_test.sh
 
 # ========================================================================
 # Configuration
@@ -1319,6 +1319,28 @@ if [ -f "$SCRIPT_DIR/initiative_bounty_test.sh" ]; then
 fi
 
 # ========================================================================
+# Step 22g: Run SPARK Pay Test (project SPARK escrow + initiative sponsorship)
+# ========================================================================
+if [ -f "$SCRIPT_DIR/spark_pay_test.sh" ]; then
+    echo "========================================================================="
+    echo "STEP 22g: SPARK PAY TEST (project SPARK escrow + initiative sponsorship)"
+    echo "========================================================================="
+    echo ""
+
+    bash "$SCRIPT_DIR/spark_pay_test.sh"
+    SPARK_PAY_EXIT_CODE=$?
+
+    echo ""
+    if [ $SPARK_PAY_EXIT_CODE -eq 0 ]; then
+        echo "SPARK pay test completed"
+    else
+        echo "[FAIL] SPARK pay test exited with code: $SPARK_PAY_EXIT_CODE"
+    fi
+    echo ""
+    sleep 2
+fi
+
+# ========================================================================
 # Step 22d: Run Role Reward Funding Test (automatic bonded-role pool funding)
 # ========================================================================
 if [ -f "$SCRIPT_DIR/role_reward_funding_test.sh" ]; then
@@ -1597,6 +1619,7 @@ print_row "$RUN_TESTS"                     "${SELF_ASSIGN_EXIT_CODE:-0}" "Self-A
 print_row "$RUN_TESTS"                     "${INITIATIVE_REVIEW_EXIT_CODE:-0}" "Initiative Review Test"
 print_row "$RUN_TESTS"                     "${REVIEW_BOUNTY_EXIT_CODE:-0}" "Review Bounty Test"
 print_row "$RUN_TESTS"                     "${INITIATIVE_BOUNTY_EXIT_CODE:-0}" "Initiative Bounty Test"
+print_row "$RUN_TESTS"                     "${SPARK_PAY_EXIT_CODE:-0}" "SPARK Pay Test"
 print_row "$RUN_TESTS"                     "${ROLE_REWARD_FUNDING_EXIT_CODE:-0}" "Role Reward Funding"
 print_row "$RUN_TESTS"                     "${JURY_DUTY_EXIT_CODE:-0}" "Jury Duty Test"
 print_row "$RUN_TESTS"                     "${INTERIM_AUTH_EXIT_CODE:-0}" "Interim Authorization"
@@ -1632,6 +1655,7 @@ check_test "$RUN_TESTS"                     "${SELF_ASSIGN_EXIT_CODE:-0}" "Self-
 check_test "$RUN_TESTS"                     "${INITIATIVE_REVIEW_EXIT_CODE:-0}" "Initiative Review Test"
 check_test "$RUN_TESTS"                     "${REVIEW_BOUNTY_EXIT_CODE:-0}" "Review Bounty Test"
 check_test "$RUN_TESTS"                     "${INITIATIVE_BOUNTY_EXIT_CODE:-0}" "Initiative Bounty Test"
+check_test "$RUN_TESTS"                     "${SPARK_PAY_EXIT_CODE:-0}" "SPARK Pay Test"
 check_test "$RUN_TESTS"                     "${ROLE_REWARD_FUNDING_EXIT_CODE:-0}" "Role Reward Funding"
 check_test "$RUN_TESTS"                     "${JURY_DUTY_EXIT_CODE:-0}" "Jury Duty Test"
 check_test "$RUN_TESTS"                     "${INTERIM_AUTH_EXIT_CODE:-0}" "Interim Authorization"

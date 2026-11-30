@@ -192,7 +192,7 @@ DEC_FIELDS = [
     'member_stake_revenue_share', 'tag_stake_revenue_share',
     'content_challenge_reward_share', 'conviction_propagation_ratio',
     'reputation_decay_rate', 'max_conviction_share_per_member',
-    'invitation_stake_burn_rate', 'max_reputation_gain_per_epoch',
+    'max_reputation_gain_per_epoch',
     'juror_reward_rate',
     'abandoned_jury_seat_penalty',
     'min_juror_selection_weight', 'initiative_completion_bonus_rate',
@@ -255,7 +255,7 @@ build_op_params_with_override() {
       author_bond_slash_on_moderation: (.author_bond_slash_on_moderation // false),
       content_challenge_reward_share, conviction_propagation_ratio,
       reputation_decay_rate, max_conviction_share_per_member,
-      invitation_stake_burn_rate, max_reputation_gain_per_epoch,
+      max_reputation_gain_per_epoch,
       max_tags_per_initiative, max_staking_rewards_per_season,
       staking_reward_yield_per_epoch, staking_pool_mint_share,
       staking_pool_cap_base, staking_pool_cap_rate,
@@ -322,7 +322,8 @@ build_op_params_with_override() {
       max_initiative_bounty_per_funder_epoch,
       min_initiative_bounty_contribution,
       max_initiative_bounty_contributions,
-      initiative_bounty_reclaim_delay
+      initiative_bounty_reclaim_delay,
+      min_initiative_sponsorship
     }')
 
     # Apply the override. int64 fields are JSON numbers in the query output;

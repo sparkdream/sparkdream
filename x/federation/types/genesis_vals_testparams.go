@@ -3,6 +3,7 @@
 package types
 
 import (
+	reptypes "sparkdream/x/rep/types"
 	"time"
 
 	"cosmossdk.io/math"
@@ -53,10 +54,13 @@ func getFederationGenesisParams() federationGenesisParams {
 		// (between recovery_threshold and min_bond). The reward cap
 		// (7 DREAM) is set so 2 eligible verifiers (each entitled to
 		// 5 DREAM) trigger pro-rata scaling.
-		MinVerifierBond:           math.NewInt(100_000_000), // 100 DREAM (prod: 500)
-		VerifierRecoveryThreshold: math.NewInt(50_000_000),  // 50 DREAM  (prod: 250)
-		VerifierSlashAmount:       math.NewInt(20_000_000),  // 20 DREAM  (prod: 50)
-		OperatorRewardEpochBlocks: 10,
+		MinVerifierBond:                   math.NewInt(100_000_000), // 100 DREAM (prod: 500)
+		MaxVerifierBond:                   reptypes.DefaultMaxRoleBond(reptypes.DefaultMaxVerifierBondDream),
+		VerifierRecoveryThreshold:         math.NewInt(50_000_000), // 50 DREAM  (prod: 250)
+		VerifierSlashAmount:               math.NewInt(20_000_000), // 20 DREAM  (prod: 50)
+		OperatorRewardEpochBlocks:         10,
+		MaxOperatorRewardPerEpoch:         math.ZeroInt(), // uncapped in test build unless set
+		MaxVerificationsPerSourcePerEpoch: 0,              // uncapped in test build unless set
 	}
 }
 

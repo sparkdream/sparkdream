@@ -48,6 +48,23 @@ message GenesisState {
   // access-class grants. Per-granter pending counts are recomputed from the
   // grants list on InitGenesis.
   repeated PendingGrantDeposit pending_grant_deposits = 9 [(gogoproto.nullable) = false];
+  // Stored-only cumulative SPARK/DREAM budget usage per SESSION_KEY grant
+  // (Layer 3 session budgets). Kept out of the signed SessionKeyPayload.
+  repeated SessionBudgetUsageEntry session_budget_usages = 10 [(gogoproto.nullable) = false];
+}
+
+// SessionBudgetUsageEntry records cumulative SPARK and DREAM spent under a
+// SESSION_KEY grant's Layer 3 value budget.
+message SessionBudgetUsageEntry {
+  uint64 grant_id = 1;
+  string spark_spent = 2 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+  string dream_spent = 3 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
 }
 
 // AllowedGranter is one (grantee, granter) consent entry.

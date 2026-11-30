@@ -1243,6 +1243,8 @@ Invoked as `tx rep bond-role ROLE_TYPE_COLLECT_CURATOR <amount>` / `tx rep unbon
 
 When `curator_unbond_cooldown == 0` the legacy immediate-unlock path applies: DREAM is released in the same transaction and `bond_status` is recomputed from the new `current_bond` (NORMAL / RECOVERY / DEMOTED).
 
+**Idle-bond limits.** Two governance-only params, `max_curator_bond` (field 72, math.Int string, default 2,500 DREAM, empty or 0 = no cap) and `curator_inactivity_unbond_epochs` (field 73, default 30, 0 = never), are projected into the curator's `BondedRoleConfig`; `MsgUpdateParams` writes the config through. A curator bond cannot exceed the cap, and a curator who rates nothing for that many x/rep epochs, while other curators do, has the uncommitted bond queued for unbonding by x/rep. See "Idle-bond limits" in [x-rep-spec.md](x-rep-spec.md).
+
 ### 5.15. MsgRateCollection
 
 ```protobuf
@@ -2788,11 +2790,11 @@ Collections (both regular and anonymous) can optionally reference an x/rep initi
 
 2. **Conviction staking:** Community members stake DREAM on collections via x/rep's `Stake` message with `target_type = STAKE_TARGET_COLLECT_CONTENT` and `target_id = collection_id`. Conviction is time-weighted: `conviction = amount * min(1, t / (2 * half_life))` where `half_life = 14 epochs`.
 
-3. **Propagation:** When x/rep evaluates an initiative's completion, it calls `GetPropagatedConviction(initiativeID)` which:
+3. **Propagation:** When x/rep evaluates an initiative's conviction, it calls `GetPropagatedRawConvictionByStakerIn()` which:
    - Iterates all content items linked to the initiative (across blog, forum, and collect modules)
-   - For each linked item, queries `GetContentConviction()` to get its current conviction score
-   - Sums all content conviction and multiplies by `conviction_propagation_ratio` (default 10%, configurable via x/rep params)
-   - The propagated conviction counts as **external conviction** on the initiative (satisfying the 50% external requirement)
+   - Aggregates external (non-affiliated, outside 1 invitation hop) content conviction × `conviction_propagation_ratio` (default 10%) per **canonical staker**
+   - Folds each staker's raw propagated conviction into that staker's direct initiative raw conviction before applying `sqrt` dampening, the `max_conviction_share_per_member` (35%) cap, and trust-level external conviction weights
+   - The resulting marginal external conviction counts toward **external conviction** on the initiative without bypassing quadratic dampening or per-member caps
 
 4. **Link cleanup:** When a collection is pruned (TTL expiry with insufficient conviction), deleted by its owner, or hidden-expired, the keeper calls `repKeeper.RemoveContentInitiativeLink()` to clean up the propagation link.
 

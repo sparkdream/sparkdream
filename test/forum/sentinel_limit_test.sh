@@ -376,6 +376,7 @@ if [ "$SENTINEL_BONDED" = true ]; then
             "$HIDE_TEST_POST_ID" \
             "1" \
             "First hide for test" \
+            --gas 400000 \
             --from sentinel1 \
             --chain-id $CHAIN_ID \
             --keyring-backend test \
@@ -535,6 +536,7 @@ if [ "$SENTINEL_BONDED" = true ]; then
             "$TRACK_POST_ID" \
             "1" \
             "Activity tracking test" \
+            --gas 400000 \
             --from sentinel1 \
             --chain-id $CHAIN_ID \
             --keyring-backend test \

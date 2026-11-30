@@ -13,11 +13,14 @@ import (
 
 // newActiveProject creates and approves a budget-backed project owned by
 // creator, returning its ID. The default fixture authorizes the approver.
+// Approved with no SPARK: callers use fixtures where the approver is a single
+// committee member, who cannot escrow a treasury's SPARK (spark_pay_test.go
+// covers approvals that do).
 func newActiveProject(t *testing.T, k keeper.Keeper, ctx sdk.Context, creator sdk.AccAddress) uint64 {
 	t.Helper()
 	projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(100000), math.NewInt(1000), false)
 	require.NoError(t, err)
-	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(100000), math.NewInt(1000)))
+	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(100000), math.ZeroInt()))
 	return projectID
 }
 

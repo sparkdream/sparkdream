@@ -1,11 +1,13 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"cosmossdk.io/collections"
 	"cosmossdk.io/core/header"
+	"cosmossdk.io/math"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -15,12 +17,18 @@ import (
 	"sparkdream/app/upgrades"
 	blogkeeper "sparkdream/x/blog/keeper"
 	blogtypes "sparkdream/x/blog/types"
+	collecttypes "sparkdream/x/collect/types"
 	commonskeeper "sparkdream/x/commons/keeper"
 	commonstypes "sparkdream/x/commons/types"
+	federationtypes "sparkdream/x/federation/types"
 	forumkeeper "sparkdream/x/forum/keeper"
 	forumtypes "sparkdream/x/forum/types"
+	futarchytypes "sparkdream/x/futarchy/types"
+	reptypes "sparkdream/x/rep/types"
+	seasontypes "sparkdream/x/season/types"
 	servicetypes "sparkdream/x/service/types"
 	sessiontypes "sparkdream/x/session/types"
+	shieldtypes "sparkdream/x/shield/types"
 	storagekeeper "sparkdream/x/storage/keeper"
 	storagetypes "sparkdream/x/storage/types"
 )
@@ -362,7 +370,8 @@ func TestForumCategoryIndexUpgradePrunes(t *testing.T) {
 
 // forum-category-index on a chain at x/commons v4 runs the v4 -> v5
 // migration: the Technical and Ecosystem Operations Committees and their
-// councils gain the x/service controller messages and keep what they held.
+// councils gain the x/service controller messages and the x/rep sponsorship
+// messages, and keep what they held.
 func TestUpgradeGrantsServiceControllerMessages(t *testing.T) {
 	app := testApp(t)
 	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
@@ -385,10 +394,315 @@ func TestUpgradeGrantsServiceControllerMessages(t *testing.T) {
 	for _, grant := range commonskeeper.ControllerGrants {
 		perms, err := app.CommonsKeeper.PolicyPermissions.Get(ctx, policyOf(grant.Group))
 		require.NoError(t, err)
-		require.Equal(t, append([]string{held}, grant.Msgs...), perms.AllowedMessages, grant.Group)
+		// Every controller body has a treasury, so the same migration also
+		// gives it the x/rep sponsorship messages, after its grant.
+		require.Contains(t, commonskeeper.TreasuryStakingGroups, grant.Group)
+		want := append(append([]string{held}, grant.Msgs...), commonskeeper.SponsorshipMsgs...)
+		// ...and a council the project approval message.
+		if slices.Contains(commonskeeper.ProjectApprovalCouncils, grant.Group) {
+			want = append(want, commonskeeper.ProjectApprovalMsg)
+		}
+		require.Equal(t, want, perms.AllowedMessages, grant.Group)
 	}
 
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
 	require.Equal(t, uint64(5), after[commonstypes.ModuleName])
+}
+
+// forum-category-index on a chain whose role-owning modules are still at v1
+// sets every role's idle-bond limits (bond cap and idle window), which are
+// new params that decode as unset on a running network, and writes them
+// through to the role configs in x/rep.
+func TestUpgradeSetsRoleBondLimits(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
+		WithHeaderInfo(header.Info{Height: 10})
+
+	// Stored params as a network that predates the fields holds them. The
+	// idle windows get a value no default uses, so a migration that left
+	// them alone would show.
+	const stale = uint64(77)
+	forumParams := forumtypes.DefaultParams()
+	forumParams.MaxSentinelBond, forumParams.SentinelInactivityUnbondEpochs = "", stale
+	require.NoError(t, app.ForumKeeper.Params.Set(ctx, forumParams))
+	collectParams := collecttypes.DefaultParams()
+	collectParams.MaxCuratorBond, collectParams.CuratorInactivityUnbondEpochs = "", stale
+	require.NoError(t, app.CollectKeeper.Params.Set(ctx, collectParams))
+	federationParams := federationtypes.DefaultParams()
+	federationParams.MaxVerifierBond, federationParams.VerifierInactivityUnbondEpochs = "", stale
+	require.NoError(t, app.FederationKeeper.Params.Set(ctx, federationParams))
+	repParams := reptypes.DefaultParams()
+	repParams.MaxReviewerBond, repParams.ReviewerInactivityUnbondEpochs = "", stale
+	require.NoError(t, app.RepKeeper.Params.Set(ctx, repParams))
+
+	vm := app.ModuleManager.GetVersionMap()
+	modules := []string{forumtypes.ModuleName, collecttypes.ModuleName, federationtypes.ModuleName, reptypes.ModuleName}
+	for _, name := range modules {
+		vm[name] = 1
+	}
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "forum-category-index", Height: 10}))
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	for _, name := range modules {
+		require.Equal(t, uint64(2), after[name], name)
+	}
+
+	gotForum, err := app.ForumKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	gotCollect, err := app.CollectKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	gotFederation, err := app.FederationKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	gotRep, err := app.RepKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+
+	want := []struct {
+		role      reptypes.RoleType
+		maxBond   string
+		idle      uint64
+		gotMax    string
+		gotEpochs uint64
+	}{
+		{reptypes.RoleType_ROLE_TYPE_CONTENT_SENTINEL, forumtypes.DefaultParams().MaxSentinelBond,
+			forumtypes.DefaultParams().SentinelInactivityUnbondEpochs, gotForum.MaxSentinelBond, gotForum.SentinelInactivityUnbondEpochs},
+		{reptypes.RoleType_ROLE_TYPE_COLLECT_CURATOR, collecttypes.DefaultParams().MaxCuratorBond,
+			collecttypes.DefaultParams().CuratorInactivityUnbondEpochs, gotCollect.MaxCuratorBond, gotCollect.CuratorInactivityUnbondEpochs},
+		{reptypes.RoleType_ROLE_TYPE_FEDERATION_VERIFIER, federationtypes.DefaultParams().MaxVerifierBond,
+			federationtypes.DefaultParams().VerifierInactivityUnbondEpochs, gotFederation.MaxVerifierBond, gotFederation.VerifierInactivityUnbondEpochs},
+		{reptypes.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, reptypes.DefaultParams().MaxReviewerBond,
+			reptypes.DefaultParams().ReviewerInactivityUnbondEpochs, gotRep.MaxReviewerBond, gotRep.ReviewerInactivityUnbondEpochs},
+	}
+	for _, w := range want {
+		require.NotEmpty(t, w.maxBond, w.role)
+		require.Equal(t, w.maxBond, w.gotMax, w.role)
+		require.Equal(t, w.idle, w.gotEpochs, w.role)
+
+		cfg, err := app.RepKeeper.GetBondedRoleConfig(ctx, w.role)
+		require.NoError(t, err, w.role)
+		require.Equal(t, w.maxBond, cfg.MaxBond, w.role)
+		require.Equal(t, w.idle, cfg.InactivityUnbondEpochs, w.role)
+	}
+}
+
+// forum-category-index on a chain whose x/rep is still at v1 sets the SPARK
+// pay values, which are new and decode as unset on a running network (unset,
+// no initiative could carry treasury SPARK and nobody could sponsor one), and
+// clears an approved_spark recorded before SPARK was escrowed for it.
+func TestUpgradeSetsSparkPay(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
+		WithHeaderInfo(header.Info{Height: 10})
+
+	params := reptypes.DefaultParams()
+	params.ApprenticeTier.MaxSpark = math.Int{}
+	params.StandardTier.MaxSpark = math.Int{}
+	params.ExpertTier.MaxSpark = math.Int{}
+	params.EpicTier.MaxSpark = math.Int{}
+	params.MinInitiativeSponsorship = math.Int{}
+	require.NoError(t, app.RepKeeper.Params.Set(ctx, params))
+
+	const projectID = uint64(900)
+	recorded, requested := math.NewInt(700), math.NewInt(800)
+	zero := math.ZeroInt()
+	require.NoError(t, app.RepKeeper.Project.Set(ctx, projectID, reptypes.Project{
+		Id: projectID, Name: "aurora", Council: "technical",
+		Status:        reptypes.ProjectStatus_PROJECT_STATUS_ACTIVE,
+		ApprovedSpark: &recorded, RequestedSpark: &requested, SpentSpark: &zero,
+	}))
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[reptypes.ModuleName] = 1
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "forum-category-index", Height: 10}))
+
+	got, err := app.RepKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, got.Validate())
+	want := reptypes.DefaultParams()
+	require.True(t, want.EpicTier.MaxSpark.IsPositive())
+	require.True(t, got.ApprenticeTier.MaxSpark.Equal(want.ApprenticeTier.MaxSpark))
+	require.True(t, got.StandardTier.MaxSpark.Equal(want.StandardTier.MaxSpark))
+	require.True(t, got.ExpertTier.MaxSpark.Equal(want.ExpertTier.MaxSpark))
+	require.True(t, got.EpicTier.MaxSpark.Equal(want.EpicTier.MaxSpark))
+	require.True(t, got.MinInitiativeSponsorship.Equal(want.MinInitiativeSponsorship))
+
+	project, err := app.RepKeeper.Project.Get(ctx, projectID)
+	require.NoError(t, err)
+	require.True(t, project.ApprovedSpark.IsZero(), "no SPARK was ever escrowed for the recorded figure")
+	require.True(t, project.RequestedSpark.Equal(requested), "what the proposal asked for is kept")
+}
+
+// forum-category-index on a chain whose x/rep and x/season are still at v1
+// sets the per-member limit params, which are new and decode as unset on a
+// running network: unset, they would read as no role pay cap, no per-member
+// share of the initiative cap, full external weight at every trust level and
+// no per-member share of the retro funding budget.
+func TestUpgradeSetsPerMemberLimits(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
+		WithHeaderInfo(header.Info{Height: 10})
+
+	repParams := reptypes.DefaultParams()
+	repParams.MaxRoleRewardPerHolderPerEpoch = math.Int{}
+	repParams.MaxMemberInitiativeRewardShare = math.LegacyDec{}
+	repParams.NewMemberExternalConvictionWeight = math.LegacyDec{}
+	repParams.ProvisionalMemberExternalConvictionWeight = math.LegacyDec{}
+	require.NoError(t, app.RepKeeper.Params.Set(ctx, repParams))
+	seasonParams := seasontypes.DefaultParams()
+	seasonParams.RetroRewardMaxRecipientShare = math.LegacyDec{}
+	require.NoError(t, app.SeasonKeeper.Params.Set(ctx, seasonParams))
+	federationParams := federationtypes.DefaultParams()
+	federationParams.MaxOperatorRewardPerEpoch = math.Int{}
+	require.NoError(t, app.FederationKeeper.Params.Set(ctx, federationParams))
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[reptypes.ModuleName] = 1
+	vm[seasontypes.ModuleName] = 1
+	vm[federationtypes.ModuleName] = 1
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "forum-category-index", Height: 10}))
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), after[reptypes.ModuleName])
+	require.Equal(t, uint64(2), after[seasontypes.ModuleName])
+	require.Equal(t, uint64(2), after[federationtypes.ModuleName])
+
+	gotRep, err := app.RepKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, gotRep.Validate())
+	wantRep := reptypes.DefaultParams()
+	require.True(t, gotRep.MaxRoleRewardPerHolderPerEpoch.Equal(wantRep.MaxRoleRewardPerHolderPerEpoch))
+	require.True(t, gotRep.MaxMemberInitiativeRewardShare.Equal(wantRep.MaxMemberInitiativeRewardShare))
+	require.True(t, gotRep.NewMemberExternalConvictionWeight.Equal(wantRep.NewMemberExternalConvictionWeight))
+	require.True(t, gotRep.ProvisionalMemberExternalConvictionWeight.Equal(wantRep.ProvisionalMemberExternalConvictionWeight))
+
+	gotSeason, err := app.SeasonKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, gotSeason.Validate())
+	require.True(t, gotSeason.RetroRewardMaxRecipientShare.Equal(seasontypes.DefaultRetroRewardMaxRecipientShare))
+
+	gotFed, err := app.FederationKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, gotFed.Validate())
+	require.True(t, gotFed.MaxOperatorRewardPerEpoch.Equal(federationtypes.DefaultParams().MaxOperatorRewardPerEpoch))
+}
+
+// forum-category-index populates all Priority 1–3 pre-upgrade hardening params
+// across x/rep, x/season, x/forum, x/federation, x/futarchy (v1->v2), and
+// activates anonymous whistleblower challenges in x/shield (v1->v2).
+func TestUpgradeSetsPreUpgradeHardening(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
+		WithHeaderInfo(header.Info{Height: 10})
+
+	// Seed pre-upgrade v1 params with the new fields unset.
+	repParams := reptypes.DefaultParams()
+	repParams.SparkConvictionWeight = math.LegacyDec{}
+	repParams.MaxSessionSparkReward = math.Int{}
+	repParams.MaxSessionStakeAmount = math.Int{}
+	repParams.EstablishedMinReviewedInitiatives = 0
+	repParams.PostCompletionAuditBps = 0
+	repParams.MaxTreasurySponsorshipSlots = 0
+	require.NoError(t, app.RepKeeper.Params.Set(ctx, repParams))
+
+	seasonParams := seasontypes.DefaultParams()
+	seasonParams.RetroRewardMinStakersForFullFloor = 0
+	require.NoError(t, app.SeasonKeeper.Params.Set(ctx, seasonParams))
+
+	forumParams := forumtypes.DefaultParams()
+	forumParams.CurationReciprocalCooldownEpochs = 0
+	forumParams.MaxRewardedCurationsPerEpoch = 0
+	forumParams.MaxRewardedCurationsPerSeason = 0
+	require.NoError(t, app.ForumKeeper.Params.Set(ctx, forumParams))
+
+	fedParams := federationtypes.DefaultParams()
+	fedParams.MaxVerificationsPerSourcePerEpoch = 0
+	require.NoError(t, app.FederationKeeper.Params.Set(ctx, fedParams))
+
+	futParams := futarchytypes.DefaultParams()
+	futParams.MinResolutionVolume = math.Int{}
+	futParams.TwapWarmupBps = 0
+	require.NoError(t, app.FutarchyKeeper.Params.Set(ctx, futParams))
+
+	// Pre-upgrade x/shield had MsgCreateChallenge inactive with GLOBAL scope.
+	const challengeURL = "/sparkdream.rep.v1.MsgCreateChallenge"
+	require.NoError(t, app.ShieldKeeper.ShieldedOps.Set(ctx, challengeURL, shieldtypes.ShieldedOpRegistration{
+		MessageTypeUrl:     challengeURL,
+		ProofDomain:        shieldtypes.ProofDomain_PROOF_DOMAIN_TRUST_TREE,
+		MinTrustLevel:      0,
+		NullifierDomain:    41,
+		NullifierScopeType: shieldtypes.NullifierScopeType_NULLIFIER_SCOPE_GLOBAL,
+		Active:             false,
+		BatchMode:          shieldtypes.ShieldBatchMode_SHIELD_BATCH_MODE_ENCRYPTED_ONLY,
+	}))
+
+	vm := app.ModuleManager.GetVersionMap()
+	for _, mod := range []string{
+		reptypes.ModuleName,
+		seasontypes.ModuleName,
+		forumtypes.ModuleName,
+		federationtypes.ModuleName,
+		futarchytypes.ModuleName,
+		shieldtypes.ModuleName,
+	} {
+		vm[mod] = 1
+	}
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "forum-category-index", Height: 10}))
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	for _, mod := range []string{
+		reptypes.ModuleName,
+		seasontypes.ModuleName,
+		forumtypes.ModuleName,
+		federationtypes.ModuleName,
+		futarchytypes.ModuleName,
+		shieldtypes.ModuleName,
+	} {
+		require.Equal(t, uint64(2), after[mod], mod)
+	}
+
+	gotRep, err := app.RepKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, gotRep.Validate())
+	wantRep := reptypes.DefaultParams()
+	require.True(t, gotRep.SparkConvictionWeight.Equal(wantRep.SparkConvictionWeight))
+	require.True(t, gotRep.MaxSessionSparkReward.Equal(wantRep.MaxSessionSparkReward))
+	require.True(t, gotRep.MaxSessionStakeAmount.Equal(wantRep.MaxSessionStakeAmount))
+	require.Equal(t, wantRep.EstablishedMinReviewedInitiatives, gotRep.EstablishedMinReviewedInitiatives)
+	require.Equal(t, wantRep.PostCompletionAuditBps, gotRep.PostCompletionAuditBps)
+	require.Equal(t, wantRep.MaxTreasurySponsorshipSlots, gotRep.MaxTreasurySponsorshipSlots)
+
+	gotSeason, err := app.SeasonKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.Equal(t, seasontypes.DefaultRetroRewardMinStakersForFullFloor, gotSeason.RetroRewardMinStakersForFullFloor)
+
+	gotForum, err := app.ForumKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	wantForum := forumtypes.DefaultParams()
+	require.Equal(t, wantForum.CurationReciprocalCooldownEpochs, gotForum.CurationReciprocalCooldownEpochs)
+	require.Equal(t, wantForum.MaxRewardedCurationsPerEpoch, gotForum.MaxRewardedCurationsPerEpoch)
+	require.Equal(t, wantForum.MaxRewardedCurationsPerSeason, gotForum.MaxRewardedCurationsPerSeason)
+
+	gotFed, err := app.FederationKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.Equal(t, federationtypes.DefaultParams().MaxVerificationsPerSourcePerEpoch, gotFed.MaxVerificationsPerSourcePerEpoch)
+
+	gotFut, err := app.FutarchyKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, gotFut.Validate())
+	require.True(t, gotFut.MinResolutionVolume.Equal(futarchytypes.DefaultMinResolutionVolume))
+	require.Equal(t, futarchytypes.DefaultTwapWarmupBps, gotFut.TwapWarmupBps)
+
+	reg, err := app.ShieldKeeper.ShieldedOps.Get(ctx, challengeURL)
+	require.NoError(t, err)
+	require.True(t, reg.Active)
+	require.Equal(t, uint32(2), reg.MinTrustLevel)
+	require.Equal(t, shieldtypes.NullifierScopeType_NULLIFIER_SCOPE_EPOCH, reg.NullifierScopeType)
+	require.Equal(t, shieldtypes.ShieldBatchMode_SHIELD_BATCH_MODE_EITHER, reg.BatchMode)
 }

@@ -119,26 +119,35 @@ func (k Keeper) WithdrawReviewBounty(ctx context.Context, funder sdk.AccAddress,
 	}
 	height := sdk.UnwrapSDKContext(ctx).BlockHeight()
 
-	refund := math.ZeroInt()
+	refundGross := math.ZeroInt()
+	var maturedEntries []types.ReviewBountyContribution
 	remaining := make([]types.ReviewBountyContribution, 0, len(bounty.Contributions))
 	for _, c := range bounty.Contributions {
 		matured := height >= c.FundedAt+commontypes.Saturate[int64](params.ReviewBountyReclaimDelay)
 		if k.CanActAs(ctx, funder.String(), c.Funder) && matured {
-			refund = refund.Add(c.Amount)
+			refundGross = refundGross.Add(c.Amount)
+			maturedEntries = append(maturedEntries, c)
 			continue
 		}
 		remaining = append(remaining, c)
 	}
-	if !refund.IsPositive() {
+	if !refundGross.IsPositive() {
 		return math.ZeroInt(), fmt.Errorf("%w: nothing reclaimable for %s on initiative %d (delay is %d blocks)",
 			types.ErrInvalidRequest, funder, initiativeID, params.ReviewBountyReclaimDelay)
 	}
 
-	if err := k.UnlockDREAM(ctx, funder, refund); err != nil {
-		return math.ZeroInt(), fmt.Errorf("failed to release bounty: %w", err)
+	refundNet := math.ZeroInt()
+	decayBurned := math.ZeroInt()
+	for _, c := range maturedEntries {
+		net, decay, err := k.ReleaseEscrowWithStakedDecay(ctx, funder, c.Amount, c.FundedAt)
+		if err != nil {
+			return math.ZeroInt(), fmt.Errorf("failed to release bounty: %w", err)
+		}
+		refundNet = refundNet.Add(net)
+		decayBurned = decayBurned.Add(decay)
 	}
 
-	bounty.Amount = bounty.Amount.Sub(refund)
+	bounty.Amount = bounty.Amount.Sub(refundGross)
 	bounty.Contributions = remaining
 	if err := k.persistOrClearBounty(ctx, initiativeID, bounty); err != nil {
 		return math.ZeroInt(), err
@@ -148,9 +157,10 @@ func (k Keeper) WithdrawReviewBounty(ctx context.Context, funder sdk.AccAddress,
 		"review_bounty_reclaimed",
 		sdk.NewAttribute("initiative_id", fmt.Sprintf("%d", initiativeID)),
 		sdk.NewAttribute("funder", funder.String()),
-		sdk.NewAttribute("amount", refund.String()),
+		sdk.NewAttribute("amount", refundNet.String()),
+		sdk.NewAttribute("decay_burned", decayBurned.String()),
 	))
-	return refund, nil
+	return refundNet, nil
 }
 
 // PayReviewBounty splits the escrowed bounty across the reviewers who filed on

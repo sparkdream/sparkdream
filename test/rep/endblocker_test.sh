@@ -152,7 +152,7 @@ echo "[ OK ] Project created: ID $PROJECT_ID"
 # Approve project with 100 DREAM budget (100000000 micro-DREAM)
 # A member cannot approve their own project alone (REP-E-105): alice's
 # projects are approved by an Operations Committee proposal.
-ops_approve_project_budget "$PROJECT_ID" "100000000" "10000000" > /dev/null 2>&1
+ops_approve_project_budget "$PROJECT_ID" "100000000" "0" > /dev/null 2>&1
 
 # Create initiatives
 echo "Creating initiatives for conviction testing..."

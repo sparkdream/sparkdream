@@ -250,6 +250,16 @@ func TestAutoConfirmRewardFailureFreesThread(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, has, "queue entry dropped")
 
+	// The failed confirmation ran in a discarded cache context: no counter
+	// it wrote before the mint failed is kept.
+	_, err = f.keeper.CurationPairCooldown.Get(f.ctx, pairKey(testSentinel, testCreator))
+	require.ErrorIs(t, err, collections.ErrNotFound, "pair cooldown not written")
+	_, err = f.keeper.CurationSeasonCount.Get(f.ctx, collections.Join(uint64(0), testSentinel))
+	require.ErrorIs(t, err, collections.ErrNotFound, "season count not written")
+	act, err := f.keeper.SentinelActivity.Get(f.ctx, testSentinel)
+	require.NoError(t, err)
+	require.Equal(t, uint64(0), act.ConfirmedProposals, "confirmed_proposals not incremented")
+
 	// And the thread accepts a fresh proposal afterwards (not wedged).
 	f.repKeeper.mintDreamErr = nil
 	md2 := proposeReply(t, f, testSentinel, thread.PostId, reply.PostId)

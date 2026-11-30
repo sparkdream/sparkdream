@@ -105,6 +105,11 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 			return err
 		}
 	}
+	for _, u := range genState.SessionBudgetUsages {
+		if err := k.SessionBudgetUsage.Set(ctx, u.GrantId, u); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
@@ -178,6 +183,13 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	}
 	err = k.PendingGrantDeposit.Walk(ctx, nil, func(id uint64, c sdk.Coin) (bool, error) {
 		genesis.PendingGrantDeposits = append(genesis.PendingGrantDeposits, types.PendingGrantDeposit{GrantId: id, Amount: c})
+		return false, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = k.SessionBudgetUsage.Walk(ctx, nil, func(_ uint64, u types.SessionBudgetUsageEntry) (bool, error) {
+		genesis.SessionBudgetUsages = append(genesis.SessionBudgetUsages, u)
 		return false, nil
 	})
 	if err != nil {

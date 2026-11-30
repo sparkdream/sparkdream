@@ -252,7 +252,7 @@ func TestREPE22_RejectResubmitCompletePaysBothRoundsOnce(t *testing.T) {
 	require.Equal(t, share.String(), earned(t, rf.f, rf.reviewer).Sub(firstBefore).String(),
 		"the rejecting round is paid once, not again at completion")
 	require.Equal(t, share.String(), earned(t, rf.f, second).Sub(secondBefore).String(),
-		"the resolving round is paid at completion")
+		"a new reviewer on the resubmitted round is paid that round's pool")
 	require.Equal(t, share.String(), feePaidOn(t, rf, 1, second).String())
 
 	total, err := k.ReviewFeesPaid(ctx, rf.initiative)
@@ -295,9 +295,12 @@ func TestREPE22_RoundExhaustionPaysEveryRoundAndChargesProject(t *testing.T) {
 	}
 	require.Equal(t, int(params.MaxReviewRounds), rounds)
 
-	paid := share.MulRaw(int64(rounds))
+	// Anti-reject-loop cap: a reviewer is paid at most once per initiative,
+	// so the same reviewer rejecting every round earns one pool, not one a
+	// round.
+	paid := share
 	require.Equal(t, paid.String(), earned(t, rf.f, rf.reviewer).Sub(before).String(),
-		"each rejected round is paid exactly once, the last one on the close")
+		"a reviewer who rejects every round is paid once")
 	total, err := k.ReviewFeesPaid(ctx, rf.initiative)
 	require.NoError(t, err)
 	require.Equal(t, paid.String(), total.String())
@@ -306,7 +309,7 @@ func TestREPE22_RoundExhaustionPaysEveryRoundAndChargesProject(t *testing.T) {
 	require.NoError(t, err)
 	returned := allocatedBefore.Sub(keeper.DerefInt(projectAfter.AllocatedBudget))
 	require.Equal(t, math.NewInt(1000).Sub(paid).String(), returned.String(),
-		"the returned budget is net of every round's fee")
+		"the returned budget is net of the review fee paid")
 }
 
 func TestREPE22_ProjectCancellationChargesEveryRound(t *testing.T) {
@@ -329,7 +332,7 @@ func TestREPE22_ProjectCancellationChargesEveryRound(t *testing.T) {
 	project, err := k.GetProject(ctx, rf.projectID)
 	require.NoError(t, err)
 	require.Equal(t, share.MulRaw(2).String(), keeper.DerefInt(project.AllocatedBudget).String(),
-		"only the two rounds' fees stay charged to the project")
+		"the fee of both rounds stays charged to the project")
 }
 
 func TestREPE22_RejectionNeverBlockedByTheCap(t *testing.T) {

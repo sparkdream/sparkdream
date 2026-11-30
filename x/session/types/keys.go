@@ -97,6 +97,10 @@ var (
 	// acceptance (PendingGrantsForGrantee query, SES-202). Query-only: no
 	// on-chain consumer walks it, so it bounds nothing and is not capped.
 	PendingGrantsByGranteeKey = collections.NewPrefix(19)
+	// SessionBudgetUsage: grant_id -> SessionBudgetUsageEntry. Stored-only
+	// cumulative SPARK/DREAM spent counters for SESSION_KEY Layer 3 value
+	// budgets, kept out of the signed SessionKeyPayload message.
+	SessionBudgetUsageKey = collections.NewPrefix(20)
 )
 
 // NonDelegableSessionMsgs are session module messages that can never appear in the

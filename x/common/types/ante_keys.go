@@ -1,5 +1,7 @@
 package types
 
+import "cosmossdk.io/math"
+
 // feePaidCtxKey is the private type of ContextKeyFeePaid. A typed key cannot
 // collide with any other package's context value, and x/shield and x/session
 // share this one value instead of two string constants that merely agree.
@@ -52,4 +54,49 @@ var ContextKeyExecutingProposal = executingProposalCtxKey{}
 func ExecutingProposalID(ctx interface{ Value(key any) any }) (uint64, bool) {
 	id, ok := ctx.Value(ContextKeyExecutingProposal).(uint64)
 	return id, ok && id != 0
+}
+
+// sessionBudgetCtxKey is the private type of ContextKeySessionBudget.
+type sessionBudgetCtxKey struct{}
+
+// ContextKeySessionBudget is set (to a SessionBudgetConsumer) on the context
+// x/session's MsgExecSession hands each inner message. Modules that reserve
+// SPARK or lock/stake DREAM under a delegated session key debit their amounts
+// through this callback so user-chosen per-session budgets are enforced
+// atomically without x/session importing any downstream module.
+var ContextKeySessionBudget = sessionBudgetCtxKey{}
+
+// SessionBudgetConsumer enforces and debits user-chosen per-session SPARK and
+// DREAM value caps (Layer 3 session-key defense). Implementations are supplied
+// by x/session inside MsgExecSession.
+type SessionBudgetConsumer interface {
+	ConsumeSpark(amount math.Int) error
+	ConsumeDream(amount math.Int) error
+}
+
+// SessionBudgetFromContext returns the SessionBudgetConsumer attached by
+// MsgExecSession, or nil when not executing under a session key.
+func SessionBudgetFromContext(ctx interface{ Value(key any) any }) SessionBudgetConsumer {
+	if c, ok := ctx.Value(ContextKeySessionBudget).(SessionBudgetConsumer); ok {
+		return c
+	}
+	return nil
+}
+
+// shieldExecCtxKey is the private type of ContextKeyShieldExec.
+type shieldExecCtxKey struct{}
+
+// ContextKeyShieldExec is set (to true) on the context x/shield's
+// executeInnerMessage hands each inner message after ZK proof verification,
+// nullifier consumption, and inner-signer validation have all succeeded.
+// Handlers that support anonymous shielded execution (e.g. x/rep anonymous
+// challenges) check IsShieldExec(ctx) so a direct transaction can never spoof
+// the shield module path.
+var ContextKeyShieldExec = shieldExecCtxKey{}
+
+// IsShieldExec reports whether the current handler call was dispatched through
+// x/shield's verified shielded execution pipeline.
+func IsShieldExec(ctx interface{ Value(key any) any }) bool {
+	v, ok := ctx.Value(ContextKeyShieldExec).(bool)
+	return ok && v
 }

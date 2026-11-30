@@ -261,7 +261,7 @@ else
 fi
 
 # =========================================================================
-# PART 6: Query rep challenge operation (ENCRYPTED_ONLY, GLOBAL scope)
+# PART 6: Query rep challenge operation (EITHER, EPOCH scope, active, min_trust=2)
 # =========================================================================
 echo "--- PART 6: Query rep MsgCreateChallenge registration ---"
 
@@ -275,16 +275,24 @@ if echo "$REP_OP" | grep -qi "error\|not found"; then
     echo "  Skipping..."
 else
     R_TYPE=$(echo "$REP_OP" | jq -r '.registration.message_type_url // "null"')
-    R_SCOPE=$(echo "$REP_OP" | jq -r '.registration.nullifier_scope_type // "null"')
+    # Proto3 JSON omits enum value 0 (NULLIFIER_SCOPE_EPOCH)
+    R_SCOPE=$(echo "$REP_OP" | jq -r '.registration.nullifier_scope_type // "NULLIFIER_SCOPE_EPOCH"')
     R_BATCH=$(echo "$REP_OP" | jq -r '.registration.batch_mode // "null"')
+    R_ACTIVE=$(echo "$REP_OP" | jq -r '.registration.active // "false"')
+    R_TRUST=$(echo "$REP_OP" | jq -r '.registration.min_trust_level // "0"')
 
     echo "  Message type: $R_TYPE"
     echo "  Nullifier scope type: $R_SCOPE"
     echo "  Batch mode: $R_BATCH"
+    echo "  Active: $R_ACTIVE, min_trust_level: $R_TRUST"
 
-    # Should be GLOBAL scope
-    if [ "$R_SCOPE" != "NULLIFIER_SCOPE_GLOBAL" ] && [ "$R_SCOPE" != "2" ]; then
-        echo "  Expected NULLIFIER_SCOPE_GLOBAL, got: $R_SCOPE"
+    # Should be EPOCH scope, active, EITHER batch mode, min_trust_level=2
+    if [ "$R_SCOPE" != "NULLIFIER_SCOPE_EPOCH" ] && [ "$R_SCOPE" != "0" ]; then
+        echo "  Expected NULLIFIER_SCOPE_EPOCH, got: $R_SCOPE"
+        PART6_OK=false
+    fi
+    if [ "$R_ACTIVE" != "true" ] || [ "$R_TRUST" != "2" ]; then
+        echo "  Expected active=true and min_trust_level=2, got active=$R_ACTIVE trust=$R_TRUST"
         PART6_OK=false
     fi
 
@@ -399,25 +407,25 @@ for URL in "/sparkdream.commons.v1.MsgAnonymousVoteProposal" "/sparkdream.common
 done
 
 echo ""
-echo "  Checking ENCRYPTED_ONLY operations (sensitive actions)..."
+echo "  Checking rep whistleblower challenge batch mode (EITHER)..."
 
-ENCRYPTED_URLS=(
+REP_WHISTLEBLOWER_URLS=(
     "/sparkdream.rep.v1.MsgCreateChallenge"
 )
 
 ENCRYPTED_OK=true
-for URL in "${ENCRYPTED_URLS[@]}"; do
+for URL in "${REP_WHISTLEBLOWER_URLS[@]}"; do
     OP=$($BINARY query shield shielded-op "$URL" --output json 2>&1)
     if echo "$OP" | grep -qi "not found\|error"; then
         echo "    $URL: not registered (skipping)"
         continue
     fi
     BATCH=$(echo "$OP" | jq -r '.registration.batch_mode // "0"')
-    if [ "$BATCH" != "SHIELD_BATCH_MODE_ENCRYPTED_ONLY" ] && [ "$BATCH" != "1" ]; then
-        echo "    $URL: Expected ENCRYPTED_ONLY, got $BATCH"
+    if [ "$BATCH" != "SHIELD_BATCH_MODE_EITHER" ] && [ "$BATCH" != "2" ]; then
+        echo "    $URL: Expected EITHER, got $BATCH"
         ENCRYPTED_OK=false
     else
-        echo "    $URL: ENCRYPTED_ONLY (correct)"
+        echo "    $URL: EITHER (correct)"
     fi
 done
 

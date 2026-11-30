@@ -92,6 +92,11 @@ var (
 	// their treasury (the addresses the stake cap and the x/gov tally read).
 	TreasuryStakersKey = collections.NewPrefix("treasuryStakers/value/")
 
+	// GroupsByParent: (parent_policy_address, child_group_name) -> empty.
+	// Derived index of direct child groups for O(children) parent/child
+	// membership checks without scanning the full Groups table.
+	GroupsByParentKey = collections.NewPrefix("groupsByParent/value/")
+
 	// --- Recurring Spend collections (M10 removed) ---
 	// The parallel commons.RecurringSpends storage was deleted by the
 	// RecurringSpend migration. Schedules now live in session.Grants.

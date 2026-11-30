@@ -197,6 +197,8 @@ func DefaultParams() Params {
 		CuratorDemotionThreshold:        DefaultCuratorDemotionThreshold,
 		CuratorOverturnDemotionStreak:   DefaultCuratorOverturnDemotionStreak,
 		CuratorUnbondCooldown:           DefaultCuratorUnbondCooldown,
+		MaxCuratorBond:                  reptypes.DefaultMaxRoleBond(reptypes.DefaultMaxCuratorBondDream),
+		CuratorInactivityUnbondEpochs:   reptypes.DefaultRoleInactivityUnbondEpochs(),
 
 		NonMemberCollabDreamStake:              DefaultNonMemberCollabDreamStake,
 		NonMemberCollabBurnFraction:            DefaultNonMemberCollabBurnFraction,
@@ -283,6 +285,10 @@ func (p Params) Validate() error {
 	}
 	if p.MinCuratorBond.IsNil() || !p.MinCuratorBond.IsPositive() {
 		return fmt.Errorf("min_curator_bond must be positive: %s", p.MinCuratorBond)
+	}
+	if err := reptypes.ValidateRoleBondLimits("curator", p.MaxCuratorBond, p.MinCuratorBond,
+		p.CuratorInactivityUnbondEpochs); err != nil {
+		return err
 	}
 	if p.MinCuratorTrustLevel == "" {
 		return fmt.Errorf("min_curator_trust_level must not be empty")

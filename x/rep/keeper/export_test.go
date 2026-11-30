@@ -69,3 +69,34 @@ func (k Keeper) JurorCandidatesForTest(ctx context.Context, minRep math.LegacyDe
 func (k Keeper) VoidPendingJuryReviewForChallengeForTest(ctx context.Context, challengeID uint64, reason string) error {
 	return k.voidPendingJuryReviewForChallenge(ctx, challengeID, reason)
 }
+
+// RoleBacksNewWorkForTest exposes the standing rule shared by the reviewer
+// gate and the reviewer, curator and verifier reward distributions.
+func (k Keeper) RoleBacksNewWorkForTest(ctx context.Context, roleType types.RoleType, br types.BondedRole) bool {
+	return k.roleBacksNewWork(ctx, roleType, br)
+}
+
+// SettleHeldInvitationStakeProvenForTest settles an invitation's held stake
+// with the PROVEN outcome, the path a promotion to PROVISIONAL takes.
+func (k Keeper) SettleHeldInvitationStakeProvenForTest(ctx context.Context, inv types.Invitation) error {
+	return k.settleHeldInvitationStake(ctx, inv, invitationOutcomeProven, "test")
+}
+
+// SparkEffectiveBudgetForTest exposes the DREAM figure required conviction
+// is taken from.
+func SparkEffectiveBudgetForTest(params types.Params, budget, treasurySpark, memberSpark math.Int) math.Int {
+	return sparkEffectiveBudget(params, budget, treasurySpark, memberSpark)
+}
+
+// Per-block and per-epoch caps the bounded sweeps are tested against.
+const (
+	MaxReviewSweepVisitsPerBlockForTest    = maxReviewSweepVisitsPerBlock
+	MaxReviewEscalationsPerBlockForTest    = maxReviewEscalationsPerBlock
+	MaxHeldStakeSettlementsPerEpochForTest = maxHeldStakeSettlementsPerEpoch
+)
+
+// BackfillVerifiedInitiativeCountsForTest runs the v1 -> v2 backfill of
+// completed_verified_initiatives_count on its own.
+func (k Keeper) BackfillVerifiedInitiativeCountsForTest(ctx context.Context) error {
+	return k.backfillVerifiedInitiativeCounts(ctx)
+}

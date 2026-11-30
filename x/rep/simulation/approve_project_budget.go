@@ -49,6 +49,17 @@ func SimulateMsgApproveProjectBudget(ak types.AuthKeeper, bk types.BankKeeper, k
 								ApprovedBudget: PtrInt(budget),
 								ApprovedSpark:  PtrInt(math.ZeroInt()),
 							}
+							// A policy approval escrows the SPARK the proposal
+							// asked for from the body's treasury, when its
+							// spend gates and balance allow; otherwise it
+							// approves the DREAM budget alone.
+							if spark := keeper.DerefInt(ps[i].RequestedSpark); spark.IsPositive() {
+								withSpark := *msg
+								withSpark.ApprovedSpark = PtrInt(spark)
+								if e.dryRun(&withSpark) == nil {
+									return &withSpark, "", nil
+								}
+							}
 							if e.dryRun(msg) == nil {
 								return msg, "", nil
 							}

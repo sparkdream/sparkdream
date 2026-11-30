@@ -78,6 +78,29 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 	types.RegisterMsgServer(registrar, keeper.NewMsgServerImpl(am.keeper))
 	types.RegisterQueryServer(registrar, keeper.NewQueryServerImpl(am.keeper))
 
+	// The module manager passes its Configurator here; other registrars
+	// (tests) carry no migrations.
+	if cfg, ok := registrar.(module.Configurator); ok {
+		// v1 -> v2: set the reviewer's idle-bond limits (bond cap and idle
+		// window), new params that decode as unset on a running network,
+		// then the SPARK pay values (per-tier max_spark, the sponsorship
+		// floor) and clear every approved_spark recorded before SPARK was
+		// escrowed for it, and apply the network's season rescale.
+		if err := cfg.RegisterMigration(types.ModuleName, 1, func(ctx sdk.Context) error {
+			if err := am.keeper.MigrateReviewerBondLimits(ctx); err != nil {
+				return err
+			}
+			if err := am.keeper.MigrateSparkPay(ctx); err != nil {
+				return err
+			}
+			// Last: the network's season rescale, if it has one (the
+			// testnet's move to five-week seasons).
+			return am.keeper.MigrateSeasonRescale(ctx)
+		}); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
@@ -139,7 +162,7 @@ func (am AppModule) ExportGenesis(ctx sdk.Context, _ codec.JSONCodec) json.RawMe
 // ConsensusVersion is a sequence number for state-breaking change of the module.
 // It should be incremented on each consensus-breaking change introduced by the module.
 // To avoid wrong/empty versions, the initial version should be set to 1.
-func (AppModule) ConsensusVersion() uint64 { return 1 }
+func (AppModule) ConsensusVersion() uint64 { return 2 }
 
 // BeginBlock contains the logic that is automatically triggered at the beginning of each block.
 // The begin block implementation is optional.

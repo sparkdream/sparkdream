@@ -55,5 +55,11 @@ func (k Keeper) SyncReviewerBondedRoleConfig(ctx context.Context, p types.Params
 		DemotionCooldown:  policy.DemotionCooldown,
 		DemotionThreshold: policy.DemotionThreshold.String(),
 		UnbondCooldown:    policy.UnbondCooldown,
+
+		// Idle-bond limits. Governance-only params, so they are read from
+		// Params directly and not through the policy shared with
+		// RepOperationalParams.
+		MaxBond:                p.MaxReviewerBond,
+		InactivityUnbondEpochs: p.ReviewerInactivityUnbondEpochs,
 	})
 }

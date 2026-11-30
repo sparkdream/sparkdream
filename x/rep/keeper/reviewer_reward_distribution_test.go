@@ -75,13 +75,17 @@ func fundReviewerPool(f *fixture, ledger map[string]math.Int, amount math.Int) {
 func mkScoredReviewer(t *testing.T, f *fixture, addr sdk.AccAddress, upheld, overturned int) {
 	t.Helper()
 	bondReviewer(t, f.keeper, f.ctx, addr, 100_000_000)
+	if upheld+overturned > 0 {
+		require.NoError(t, f.keeper.RecordRoleAction(f.ctx,
+			types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, addr.String(), types.ActionKindInitiativeReview))
+	}
 	for i := 0; i < upheld; i++ {
 		require.NoError(t, f.keeper.RecordRoleOutcome(f.ctx,
-			types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, addr.String(), "review", true))
+			types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, addr.String(), types.ActionKindInitiativeReview, true))
 	}
 	for i := 0; i < overturned; i++ {
 		require.NoError(t, f.keeper.RecordRoleOutcome(f.ctx,
-			types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, addr.String(), "review", false))
+			types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, addr.String(), types.ActionKindInitiativeReview, false))
 	}
 }
 
@@ -196,6 +200,8 @@ func TestReviewerAccuracyRingSurvivesADivergentCadence(t *testing.T) {
 	// epoch counters have had a chance to diverge.
 	recordCtx := f.ctx.WithBlockHeight(1000)
 	bondReviewer(t, k, recordCtx, reviewer, 100_000_000)
+	require.NoError(t, k.RecordRoleAction(recordCtx,
+		types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, reviewer.String(), types.ActionKindInitiativeReview))
 	for i := 0; i < 9; i++ {
 		require.NoError(t, k.RecordRoleOutcome(recordCtx,
 			types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, reviewer.String(), "review", true))
@@ -267,9 +273,10 @@ func TestReviewerPoolDampsVolumeBySquareRoot(t *testing.T) {
 	selective := sdk.AccAddress([]byte("rw-selective----"))
 	mkReviewMember(t, k, f.ctx, prolific, "500.0")
 	mkReviewMember(t, k, f.ctx, selective, "500.0")
-	// Same accuracy (1.0), 16x the volume. Linear weighting would pay 16:1.
-	mkScoredReviewer(t, f, prolific, 16, 0)
-	mkScoredReviewer(t, f, selective, 1, 0)
+	// Same accuracy (1.0), 16x the volume (both above MinAppealsForAccuracy=10).
+	// Linear weighting would pay 16:1; sqrt weighting pays 4:1.
+	mkScoredReviewer(t, f, prolific, 160, 0)
+	mkScoredReviewer(t, f, selective, 10, 0)
 
 	ledger := installLedger(f)
 	fundReviewerPool(f, ledger, math.NewInt(1_000_000))

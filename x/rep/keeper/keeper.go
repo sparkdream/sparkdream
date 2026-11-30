@@ -93,9 +93,12 @@ type Keeper struct {
 	// InitiativeBounty is DREAM escrowed against an initiative, paid to its
 	// assignee on completion and refunded otherwise.
 	InitiativeBounty collections.Map[uint64, types.InitiativeBounty]
-	InterimSeq       collections.Sequence
-	Interim          collections.Map[uint64, types.Interim]
-	GiftRecord       collections.Map[collections.Pair[string, string], types.GiftRecord]
+	// InitiativeSponsorship is SPARK sponsors escrowed against an initiative,
+	// paid to its assignee on completion and refunded otherwise.
+	InitiativeSponsorship collections.Map[uint64, types.InitiativeSponsorship]
+	InterimSeq            collections.Sequence
+	Interim               collections.Map[uint64, types.Interim]
+	GiftRecord            collections.Map[collections.Pair[string, string], types.GiftRecord]
 
 	// Secondary indexes for efficient lookups (avoid full table scans in EndBlocker)
 	// Key: (status, id) - allows iteration by status
@@ -110,6 +113,8 @@ type Keeper struct {
 	StakesByTarget collections.KeySet[collections.Triple[int32, uint64, uint64]]
 	// Key: (status, id) - allows iteration of challenges by status
 	ChallengesByStatus collections.KeySet[collections.Pair[int32, uint64]]
+	// Key: (initiative_id, challenge_id) - O(k) lookup of challenges per initiative
+	ChallengesByInitiative collections.KeySet[collections.Pair[uint64, uint64]]
 	// Key: (status, id) - allows iteration of projects by status (currently
 	// drives the EndBlocker sweep that expires stale PROPOSED projects).
 	ProjectsByStatus collections.KeySet[collections.Pair[int32, uint64]]
@@ -117,6 +122,9 @@ type Keeper struct {
 	StakesByStaker collections.KeySet[collections.Pair[string, uint64]]
 	// Key: (created_at, invitationID) - PENDING invitations by creation time.
 	PendingInvitations collections.KeySet[collections.Pair[int64, uint64]]
+	// Key: (accountability_end_epoch, invitationID) - accepted invitations
+	// whose stake is still locked (invitation_stake.go).
+	HeldInvitationStakes collections.KeySet[collections.Pair[int64, uint64]]
 	// TagCount is the number of registered tags (registry cap, REP-E-09).
 	TagCount collections.Item[uint64]
 	// TagCreationWindow is canonical member -> (epoch, tags created that
@@ -198,6 +206,8 @@ type Keeper struct {
 	// BondedRoleUnbondQueue indexes UNBONDING roles by completion time
 	// (setBondedRoleUnbonding keeps it in step).
 	BondedRoleUnbondQueue collections.KeySet[collections.Triple[int64, int32, string]]
+	// RoleBondSweepEpoch is the last epoch the idle-bond sweep processed.
+	RoleBondSweepEpoch collections.Item[int64]
 
 	// Accountability
 	JuryParticipation  collections.Map[string, types.JuryParticipation]
@@ -240,9 +250,17 @@ type Keeper struct {
 	// ProposedProjectsByCreator: (creator, project id) for PROPOSED projects.
 	InterimsByAssignee        collections.KeySet[collections.Pair[string, uint64]]
 	ProposedProjectsByCreator collections.KeySet[collections.Pair[string, uint64]]
+	// UnsettledReviewsByReviewer: (reviewer, initiative id, round) for every
+	// unsettled InitiativeReview (setInitiativeReview).
+	UnsettledReviewsByReviewer collections.KeySet[collections.Triple[string, uint64, uint32]]
 	// SubmittedCheckCursor is the last SUBMITTED initiative id the capped
 	// completion-threshold check visited (submitted_check.go).
 	SubmittedCheckCursor collections.Item[uint64]
+	// ReviewSweepCursors (initiative status -> last id visited) and
+	// EscalatedReviewSweepCursor are the round-robin positions of the capped
+	// review-deadline sweep (initiative_review.go).
+	ReviewSweepCursors         collections.Map[int32, uint64]
+	EscalatedReviewSweepCursor collections.Item[uint64]
 
 	// Member-action appeal restorations (member_action_appeal.go).
 	MemberActionRestorations      collections.Map[string, types.MemberActionRestoration]
@@ -296,6 +314,8 @@ func NewKeeper(
 			collections.Uint64Key, codec.CollValue[types.ReviewBounty](cdc)),
 		InitiativeBounty: collections.NewMap(sb, types.InitiativeBountyKey, "initiativeBounty",
 			collections.Uint64Key, codec.CollValue[types.InitiativeBounty](cdc)),
+		InitiativeSponsorship: collections.NewMap(sb, types.InitiativeSponsorshipKey, "initiativeSponsorship",
+			collections.Uint64Key, codec.CollValue[types.InitiativeSponsorship](cdc)),
 		InitiativeReview: collections.NewMap(sb, types.InitiativeReviewKey, "initiativeReview",
 			collections.TripleKeyCodec(collections.Uint64Key, collections.Uint32Key, collections.StringKey),
 			codec.CollValue[types.InitiativeReview](cdc)),
@@ -335,6 +355,10 @@ func NewKeeper(
 			sb, types.ChallengesByStatusKey, "challengesByStatus",
 			collections.PairKeyCodec(collections.Int32Key, collections.Uint64Key),
 		),
+		ChallengesByInitiative: collections.NewKeySet(
+			sb, types.ChallengesByInitiativeKey, "challengesByInitiative",
+			collections.PairKeyCodec(collections.Uint64Key, collections.Uint64Key),
+		),
 		ProjectsByStatus: collections.NewKeySet(
 			sb, types.ProjectsByStatusKey, "projectsByStatus",
 			collections.PairKeyCodec(collections.Int32Key, collections.Uint64Key),
@@ -345,6 +369,10 @@ func NewKeeper(
 		),
 		PendingInvitations: collections.NewKeySet(
 			sb, types.PendingInvitationsKey, "pendingInvitations",
+			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key),
+		),
+		HeldInvitationStakes: collections.NewKeySet(
+			sb, types.HeldInvitationStakesKey, "heldInvitationStakes",
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key),
 		),
 		TagCount: collections.NewItem(sb, types.TagCountKey, "tagCount", collections.Uint64Value),
@@ -477,6 +505,7 @@ func NewKeeper(
 		ObjectedMigrations: collections.NewKeySet(sb, types.ObjectedMigrationsKey, "objectedMigrations", collections.Uint64Key),
 		BondedRoleUnbondQueue: collections.NewKeySet(sb, types.BondedRoleUnbondQueueKey, "bondedRoleUnbondQueue",
 			collections.TripleKeyCodec(collections.Int64Key, collections.Int32Key, collections.StringKey)),
+		RoleBondSweepEpoch: collections.NewItem(sb, types.RoleBondSweepEpochKey, "roleBondSweepEpoch", collections.Int64Value),
 		MigrationQueue: collections.NewKeySet(sb, types.MigrationQueueKey, "migrationQueue",
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
 		MigrationAcceptExpiry: collections.NewKeySet(sb, types.MigrationAcceptExpiryKey, "migrationAcceptExpiry",
@@ -489,6 +518,9 @@ func NewKeeper(
 			collections.PairKeyCodec(collections.Int64Key, collections.StringKey)),
 
 		SubmittedCheckCursor: collections.NewItem(sb, types.SubmittedCheckCursorKey, "submittedCheckCursor", collections.Uint64Value),
+		ReviewSweepCursors: collections.NewMap(sb, types.ReviewSweepCursorKey, "reviewSweepCursors",
+			collections.Int32Key, collections.Uint64Value),
+		EscalatedReviewSweepCursor: collections.NewItem(sb, types.EscalatedReviewSweepCursorKey, "escalatedReviewSweepCursor", collections.Uint64Value),
 		InitiativeCompletionDue: collections.NewKeySet(sb, types.InitiativeCompletionDueKey, "initiativeCompletionDue",
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
 		ChallengeResponseDue: collections.NewKeySet(sb, types.ChallengeResponseDueKey, "challengeResponseDue",
@@ -503,6 +535,8 @@ func NewKeeper(
 			collections.PairKeyCodec(collections.StringKey, collections.Uint64Key)),
 		ProposedProjectsByCreator: collections.NewKeySet(sb, types.ProposedProjectsByCreatorKey, "proposedProjectsByCreator",
 			collections.PairKeyCodec(collections.StringKey, collections.Uint64Key)),
+		UnsettledReviewsByReviewer: collections.NewKeySet(sb, types.UnsettledReviewsByReviewerKey, "unsettledReviewsByReviewer",
+			collections.TripleKeyCodec(collections.StringKey, collections.Uint64Key, collections.Uint32Key)),
 
 		MemberActionRestorations: collections.NewMap(sb, types.MemberActionRestorationKey, "memberActionRestorations",
 			collections.StringKey, codec.CollValue[types.MemberActionRestoration](cdc)),

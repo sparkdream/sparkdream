@@ -169,8 +169,9 @@ type Keeper struct {
 	// removeRepAttestation and rebuilt at InitGenesis.
 	RepAttestationsByPeer collections.KeySet[collections.Pair[string, string]]
 
-	VerificationWindow collections.KeySet[collections.Pair[int64, uint64]]
-	ChallengeWindow    collections.KeySet[collections.Pair[int64, uint64]]
+	VerificationWindow       collections.KeySet[collections.Pair[int64, uint64]]
+	ChallengeWindow          collections.KeySet[collections.Pair[int64, uint64]]
+	VerifierEpochSourceCount collections.Map[collections.Triple[uint64, string, string], uint32]
 
 	ArbiterHashCounts      collections.Map[collections.Pair[uint64, string], uint32]
 	ArbiterResolutionQueue collections.KeySet[collections.Pair[int64, uint64]]
@@ -328,6 +329,9 @@ func NewKeeper(
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
 		ChallengeWindow: collections.NewKeySet(sb, types.ChallengeWindowKey, "challengeWindow",
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
+		VerifierEpochSourceCount: collections.NewMap(sb, types.VerifierEpochSourceCountKey, "verifierEpochSourceCount",
+			collections.TripleKeyCodec(collections.Uint64Key, collections.StringKey, collections.StringKey),
+			collections.Uint32Value),
 
 		// Arbiter resolution
 		ArbiterHashCounts: collections.NewMap(sb, types.ArbiterHashCountsKey, "arbiterHashCounts",

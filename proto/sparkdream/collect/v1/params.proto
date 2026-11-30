@@ -265,4 +265,16 @@ message Params {
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
   ];
+
+  // max_curator_bond is the most DREAM one curator may keep bonded (math.Int
+  // string, udream). Projected to x/rep's BondedRoleConfig.max_bond. Empty or
+  // "0" = no cap; otherwise it must be at least min_curator_bond. Governance
+  // only: it bounds how much DREAM a role-holder keeps out of decay.
+  string max_curator_bond = 72;
+
+  // curator_inactivity_unbond_epochs is how many consecutive x/rep epochs a
+  // curator may go without rating a collection, while other curators do,
+  // before the uncommitted bond is queued for unbonding. Projected to
+  // BondedRoleConfig.inactivity_unbond_epochs. Zero = never. Governance only.
+  uint64 curator_inactivity_unbond_epochs = 73;
 }

@@ -8,6 +8,7 @@ import (
 	"sparkdream/x/commons/types"
 	sessiontypes "sparkdream/x/session/types"
 
+	"cosmossdk.io/collections"
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
@@ -61,6 +62,11 @@ func (k msgServer) DeleteGroup(goCtx context.Context, msg *types.MsgDeleteGroup)
 	}
 	if err := k.PolicyToName.Remove(ctx, groupInfo.PolicyAddress); err != nil {
 		return nil, errorsmod.Wrap(err, "failed to remove policy index")
+	}
+	if groupInfo.ParentPolicyAddress != "" {
+		if err := k.GroupsByParent.Remove(ctx, collections.Join(groupInfo.ParentPolicyAddress, msg.GroupName)); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to remove parent-child group index")
+		}
 	}
 	if err := k.PolicyPermissions.Remove(ctx, groupInfo.PolicyAddress); err != nil {
 		return nil, err

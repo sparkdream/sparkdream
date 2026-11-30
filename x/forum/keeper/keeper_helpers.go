@@ -18,7 +18,7 @@ import (
 
 // SyncSentinelBondedRoleConfig pushes forum's sentinel config fields through
 // to x/rep's BondedRoleConfig for ROLE_TYPE_CONTENT_SENTINEL. Called from
-// MsgUpdateOperationalParams and InitGenesis so rep's enforcement state
+// MsgUpdateParams, MsgUpdateOperationalParams and InitGenesis so rep's enforcement state
 // tracks forum's source-of-truth params. No-op when the rep keeper is not
 // wired (tests may construct the forum keeper standalone).
 func (k Keeper) SyncSentinelBondedRoleConfig(ctx context.Context, p types.Params) error {
@@ -35,6 +35,10 @@ func (k Keeper) SyncSentinelBondedRoleConfig(ctx context.Context, p types.Params
 		DemotionCooldown:  demotionCooldown,
 		DemotionThreshold: demotionThreshold,
 		UnbondCooldown:    unbondCooldown,
+
+		// Idle-bond limits (x/rep role_idle_sweep.go); governance-only params.
+		MaxBond:                p.MaxSentinelBond,
+		InactivityUnbondEpochs: p.SentinelInactivityUnbondEpochs,
 	})
 }
 

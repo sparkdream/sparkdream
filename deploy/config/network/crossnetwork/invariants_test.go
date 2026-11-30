@@ -32,11 +32,13 @@ const baseDir = ".."
 // Always include rationale so future-you can decide whether the exception
 // still applies after a parameter rebalance.
 var allowedInversions = map[string]string{
-	// testnet (2) > mainnet (1): testnet deliberately stricter so the
-	// season-transition flow gets exercised twice as often during validation.
-	// Production sits at 1; the inversion is a testing convenience, not a
-	// design drift.
-	"rep.trust_level_config.trusted_min_seasons": "testnet sets TrustedMinSeasons=2 to exercise season transitions more aggressively; mainnet stays at the production value of 1",
+	// testnet (4, 8) < mainnet (5, 10): mainnet was raised to bootstrap counts
+	// (a community starting from a handful of founders grows slowly on fewer;
+	// governance should lower them to 3 and 6 once membership passes about
+	// 100, see params_vals_mainnet.go). The running testnet keeps the 4 and 8
+	// it was launched with.
+	"rep.trust_level_config.provisional_invitation_credits": "mainnet's bootstrap count (5) is above the 4 the running testnet keeps",
+	"rep.trust_level_config.established_invitation_credits": "mainnet's bootstrap count (10) is above the 8 the running testnet keeps",
 }
 
 type netVals struct{ devnet, testnet, mainnet map[string]json.RawMessage }
@@ -294,6 +296,8 @@ var allowedVariations = map[string]string{
 	// === rep: timing, jury sizing, build-tag conditional values ===
 	"rep.params.epoch_blocks":                                      "matches season.epoch_blocks per network",
 	"rep.params.season_duration_epochs":                            "matches season.season_duration_epochs per network",
+	"rep.params.reputation_decay_rate":                             "testnet decays 0.2% per epoch so about half is kept over its 350-epoch season; devnet and mainnet use 0.5% over 150 epochs (keeps 0.47)",
+	"federation.params.max_operator_reward_per_epoch":              "the cap is per operator reward epoch, whose length varies per network: 25 SPARK per epoch on devnet and testnet, 175 SPARK per 7-day epoch on mainnet (25 SPARK a day)",
 	"rep.params.conviction_half_life_epochs":                       "conviction decay scales per network",
 	"rep.params.default_review_period_epochs":                      "review window varies per network",
 	"rep.params.default_challenge_period_epochs":                   "challenge window varies per network",
@@ -316,7 +320,6 @@ var allowedVariations = map[string]string{
 	"rep.params.trust_level_config.established_min_rep":            "build-tag conditional",
 	"rep.params.trust_level_config.established_min_interims":       "build-tag conditional",
 	"rep.params.trust_level_config.trusted_min_rep":                "build-tag conditional",
-	"rep.params.trust_level_config.trusted_min_seasons":            "build-tag conditional (testnet=2 deliberately stricter than mainnet=1)",
 	"rep.params.trust_level_config.core_min_rep":                   "build-tag conditional",
 	"rep.params.trust_level_config.core_min_seasons":               "build-tag conditional",
 	"rep.params.trust_level_config.provisional_invitation_credits": "build-tag conditional",

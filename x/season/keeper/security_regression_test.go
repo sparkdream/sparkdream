@@ -371,6 +371,7 @@ func TestSEA11_HistoryPruning(t *testing.T) {
 // SEA-12: the retro budget base is initiative-completion minting only.
 func TestSEA12_RetroBudgetUsesInitiativeMinting(t *testing.T) {
 	f := initBeginBlockFixture(t)
+	liftRetroRecipientCap(t, f) // the lone nomination then shows the whole budget
 	retroSetup(t, f, 1, 100_000_000)
 	base := math.NewInt(100_000_000_000) // 100,000 DREAM of initiative minting
 	f.repKeeper.InitiativeRewardsMinted = &base

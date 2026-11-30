@@ -57,6 +57,10 @@ var (
 	// -> exists. UNBONDING roles by maturity, so MatureUnbonds reads the due
 	// prefix instead of walking every bonded role each block.
 	BondedRoleUnbondQueueKey = collections.NewPrefix("bondedRole/unbond_queue/")
+	// RoleBondSweepEpochKey: the last epoch whose close the idle-bond sweep
+	// has processed (role_idle_sweep.go). Not exported at genesis: an
+	// imported chain starts counting from its first block.
+	RoleBondSweepEpochKey = collections.NewPrefix("bondedRole/sweep_epoch")
 	// ObjectedMigrationsKey: migration id -> exists, for OBJECTED migrations
 	// only (SweepObjectedMigrations).
 	ObjectedMigrationsKey = collections.NewPrefix("migration/objected/")
@@ -80,7 +84,10 @@ var (
 	// InitiativeBountyKey holds DREAM escrowed against an initiative, paid to
 	// its assignee on completion.
 	InitiativeBountyKey = collections.NewPrefix("initiativebounty/")
-	JuryReviewCountKey  = collections.NewPrefix("juryreview/count/")
+	// InitiativeSponsorshipKey holds SPARK sponsors escrowed against an
+	// initiative, paid to its assignee on completion and refunded otherwise.
+	InitiativeSponsorshipKey = collections.NewPrefix("initiativesponsorship/")
+	JuryReviewCountKey       = collections.NewPrefix("juryreview/count/")
 )
 
 var (
@@ -125,6 +132,10 @@ var (
 	// ChallengesByStatus: status -> []challengeID
 	// Enables O(1) lookup of challenges by status instead of full table scan
 	ChallengesByStatusKey = collections.NewPrefix("challenge/by_status/")
+
+	// ChallengesByInitiative: (initiative_id, challenge_id) -> exists
+	// Enables O(k) lookup of challenges per initiative without scanning the full Challenge table
+	ChallengesByInitiativeKey = collections.NewPrefix("challenge/by_initiative/")
 
 	// ProjectsByStatus: status -> []projectID
 	// Enables O(1) lookup of projects by status — currently consumed by the
@@ -308,6 +319,11 @@ var (
 	// invitations only, ordered by creation, so the expiry sweep reads the
 	// due prefix instead of every invitation ever made.
 	PendingInvitationsKey = collections.NewPrefix("invitation/pending/")
+	// HeldInvitationStakesKey: (accountability_end_epoch, invitation id) ->
+	// exists. ACCEPTED invitations whose stake is still locked, ordered by the
+	// epoch their accountability window closes, so the settlement sweep reads
+	// the due prefix.
+	HeldInvitationStakesKey = collections.NewPrefix("invitation/held_stake/")
 	// TagCountKey: number of registered tags, so the registry cap is checked
 	// without walking the registry.
 	TagCountKey = collections.NewPrefix("tag/count")
@@ -353,9 +369,22 @@ var (
 	// project, project id) for every PROPOSED project, so the per-creator
 	// proposal cap reads one creator's proposals.
 	ProposedProjectsByCreatorKey = collections.NewPrefix("project/proposed_by_creator/")
+	// UnsettledReviewsByReviewerKey: (reviewer address as stored on the
+	// review, initiative id, round) for every InitiativeReview not yet
+	// settled, so the reviewer stake-conflict gates read one reviewer's open
+	// verdicts instead of every live initiative. Derived: written with the
+	// review (setInitiativeReview), rebuilt on genesis import.
+	UnsettledReviewsByReviewerKey = collections.NewPrefix("initiativereview/unsettled_by_reviewer/")
 	// SubmittedCheckCursorKey: last SUBMITTED initiative id visited by the
 	// capped completion-threshold check. Not exported: it restarts at 0.
 	SubmittedCheckCursorKey = collections.NewPrefix("due/submitted_check_cursor")
+	// ReviewSweepCursorKey: initiative status -> last initiative id of that
+	// status the capped review-deadline sweep visited.
+	// EscalatedReviewSweepCursorKey: last escalated review the capped
+	// escalation-timeout sweep visited. Neither is exported: they restart
+	// at 0.
+	ReviewSweepCursorKey          = collections.NewPrefix("due/review_sweep_cursor/")
+	EscalatedReviewSweepCursorKey = collections.NewPrefix("due/escalated_review_cursor")
 	// MemberActionRestorationKey: canonical member -> what an OVERTURNED
 	// appeal of the member action needs to undo it (REP-R-14).
 	MemberActionRestorationKey = collections.NewPrefix("memberActionRestoration/value/")

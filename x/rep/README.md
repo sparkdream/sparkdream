@@ -30,15 +30,17 @@ This module provides:
 
 ### Members and Trust Levels
 
-Members progress through five trust levels by earning reputation and completing interim work:
+Members progress through five trust levels by earning reputation and completing work. Completed interims and completed initiatives both count toward the work minimum:
 
-| Level | Min Reputation | Min Interims | Invitation Credits |
+| Level | Min Reputation | Min Completed Work | Invitation Credits (mainnet) |
 |-------|---------------|-------------|-------------------|
 | NEW | 0 | 0 | 0 |
-| PROVISIONAL | 50 | 3 | 1 |
-| ESTABLISHED | 200 | 10 | 3 |
-| TRUSTED | 500 | 1 season | 5 |
-| CORE | 1,000 | 2 seasons | 10 |
+| PROVISIONAL | 50 | 3 | 5 |
+| ESTABLISHED | 200 | 10 | 10 |
+| TRUSTED | 500 | 1 season | 10 |
+| CORE | 1,000 | 2 seasons | 20 |
+
+The PROVISIONAL and ESTABLISHED credit counts are bootstrap values; governance should lower them once membership passes about 100.
 
 **Two reputation pools, asymmetric ladder.** Verified-work rep (`reputation_scores`, from completed interims/initiatives/reveals) always counts. **Forum rep** (`forum_rep_per_tag`, from conviction-staked endorsements on x/forum content) is summed in **only for the NEW→PROVISIONAL and PROVISIONAL→ESTABLISHED** transitions — early participation is a legitimate signal at the lower rungs. It is **excluded from ESTABLISHED→TRUSTED and TRUSTED→CORE**, which compare verified-work rep alone, because those tiers gate council eligibility and initiative conviction-completion where discourse popularity would be too cheap to farm. A member can reach ESTABLISHED on forum rep alone but never TRUSTED without verified work. See [Reputation System](#reputation-system) and the [spec](../../docs/x-rep-spec.md#trust-level-progression-and-forum-reputation).
 
@@ -52,6 +54,7 @@ DREAM is the internal earned token:
 - **Burning**: slashing, failed challenges, failed invitations, unstaked decay (0.2%/epoch), staked decay (0.05%/epoch), transfer tax (3%)
 - **Transfers**: tips (max 10 DREAM each, 50 DREAM per sender per epoch), gifts (invitees only, 500 DREAM per invitee for life); every recipient capped at 100 DREAM per epoch and 1,000 per season received through tips and bounty payouts
 - **Initiative bounties**: DREAM escrowed against an initiative by non-affiliated members, capped at its budget, paid to the assignee on completion (taxed, within the receive limits) and refunded otherwise
+- **SPARK pay**: SPARK reaches contributors without being minted. A council that approves a budget-backed project with `approved_spark` escrows that SPARK from its treasury (against its per-epoch spend limit); initiatives reserve from it at creation (`spark_reward`) or later via main-key-only `MsgReserveInitiativeSpark` (bounded by the initiative's DREAM share of the project and by the tier's `max_spark`), and the assignee is paid on completion, with the remainder returned when the project ends. Any active member or group may also sponsor one initiative with its own SPARK (`MsgSponsorInitiative`), which is the only route to SPARK for work under a permissionless project. Total SPARK scales `RequiredConviction` via `spark_conviction_weight` (recomputed on reserve, sponsor, and reclaim; the part added by members' own sponsorship cannot raise the effective budget above 4 times the DREAM budget, i.e. at most double the required conviction) and triggers mandatory review even on Apprentice initiatives. A reservation made after assignment that turns the assignee self-assigned (the assignee sits on the funding body) locks the self-assign bond then. A deleted group sponsor is refunded at its recorded parent, then the project's council, then the community pool. Paid liquid and in full on completion, refunded on every other outcome
 - **No external trading**, no IBC transfer
 
 **Two-tier decay**: unstaked DREAM decays at 0.2%/epoch (applied lazily per member and in a
@@ -80,8 +83,13 @@ On season transition, `ArchiveSeasonalReputation` folds `forum_rep_per_tag` into
 
 Inviters stake DREAM to create accountable invitations:
 
-- Stake locked from inviter, returned (minus 10% burn) when invitee accepts
-- If invitee is zeroed during accountability period (~5 months), inviter is slashed
+- The stake is locked when the invitation is created and stays locked after the invitee accepts (`Invitation.stake_held`), until the outcome is known:
+  - the invitee leaves NEW: the whole stake is released and the inviter gets one invitation credit back
+  - the invitee is zeroed inside the accountability period (~5 months): the whole stake is burned
+  - the period ends with neither: `invitation_stake_burn_rate` of the stake is burned and the rest released (epoch-end sweep, event `invitation_stake_settled`)
+  - the inviter is zeroed while the stake is held: the invitation is closed and the lock goes with the inviter's balance, so an overturned zeroing leaves no held invitation behind
+- The outcome is recorded on the invitation (`stake_settlement`). A settled invitation owes nothing more: zeroing the invitee later takes nothing further from the inviter. Only an invitation accepted before stakes were held still pays the old penalty from liquid DREAM
+- A PENDING invitation still expires or is revoked with the stake unlocked and the credit restored
 - Inviter receives 5% of invitee's earnings during referral period
 - Invitation credits reset per season based on trust level
 - Cost multiplier: 1.1x per additional invitation
@@ -92,12 +100,15 @@ Inviters stake DREAM to create accountable invitations:
 
 **Initiatives**: self-selected work under projects with four tiers:
 
-| Tier | Max Budget | Min Rep | Rep Cap | Reward Multiplier |
-|------|-----------|---------|---------|-------------------|
-| Apprentice | 100 DREAM | 0 | 25 | 0.5x |
-| Standard | 500 DREAM | 25 | 100 | 1.0x |
-| Expert | 2,000 DREAM | 100 | 500 | 1.5x |
-| Epic | 10,000 DREAM | 250 | 1,000 | 2.0x |
+| Tier | Max Budget | Min Rep | Rep Cap | Reward Multiplier | Max SPARK |
+|------|-----------|---------|---------|-------------------|-----------|
+| Apprentice | 100 DREAM | 0 | 25 | 0.5x | 20 SPARK |
+| Standard | 500 DREAM | 25 | 100 | 1.0x | 200 SPARK |
+| Expert | 2,000 DREAM | 100 | 500 | 1.5x | 1,200 SPARK |
+| Epic | 10,000 DREAM | 250 | 1,000 | 2.0x | 8,000 SPARK |
+
+Max SPARK caps the treasury SPARK one initiative may carry (see SPARK pay
+below). It is set in SPARK terms and does not track the DREAM budget.
 
 ### Conviction-Based Completion
 
@@ -127,6 +138,8 @@ There is no per-target APY. Initiative and project stakes draw pro-rata from one
 - **Min stake duration**: 24 hours (`min_stake_duration_seconds`). Gates reward *collection*, not principal return. Claiming or compounding earlier is rejected with `ErrMinStakeDuration` and forfeits nothing. Unstaking earlier always returns the principal but forfeits accrued rewards (the DREAM is never minted and stays in the pool).
 - **Max conviction share per member**: 33% (prevents single-member dominance)
 - **Content stakes** capped at 10K DREAM per member per item
+- **Key migration**: a stake keeps the addresses it was opened with. The staker's member record and a member target's pool are found through the alias contract, so decay, unstake, zeroing and rewards keep working after either side migrates. A new stake cannot name an address its member migrated away from (`ErrStakeTargetTombstoned`)
+- **Decay pass**: each block's share runs in a cache context (an error commits nothing), and a stake that cannot be written is logged and skipped, so one bad record cannot stall or repeat decay for everyone else
 - **Tranche cap**: at most `types.MaxStakeTranchesPerTarget` (10) separate stake records per member per target. Stakes are never merged — each keeps its own `created_at` maturity clock and `reward_debt` baseline — so the cap is what bounds the record count instead.
 - **Compounding** is available for member and tag stakes only. Initiative and project stakes are rejected with `ErrCompoundNotSupported`: growing the principal in place would give the added DREAM the maturity of the original `created_at`. Those stakers claim and re-stake, which starts a fresh tranche.
 
@@ -351,6 +364,8 @@ See the Federation Verifier Pay section of
 
 **Queued unbond.** `MsgUnbondRole` does not release DREAM immediately when the role's `BondedRoleConfig.UnbondCooldown` is positive (the default for every current role: 14 days for FORUM_SENTINEL, FEDERATION_VERIFIER and INITIATIVE_REVIEWER, 7 days for COLLECT_CURATOR). Instead it sets `pending_unbond_amount`, `unbond_completion_time = block_time + UnbondCooldown`, and flips status to `UNBONDING`. DREAM stays locked and slashable through the cooldown. **Role authority during `UNBONDING` is a bond-*quantity* decision, not a blanket deauthorization**: owning modules judge the holder on its *staying* bond (`current_bond - pending_unbond_amount`), so a small partial unbond that leaves the staying bond above the role's floor keeps the role usable — only the withdrawn portion is treated as gone. This falls out for free because `GetAvailableBond` / `ReserveBond` are pending-aware (below). **Bond modifications are incremental — none of them require waiting out the cooldown first.** A `MsgUnbondRole` while already `UNBONDING` accumulates into `pending_unbond_amount` (bounded by `current_bond - total_committed_bond`) and resets the single `unbond_completion_time` to `now + cooldown` (the staying bond is locked at least the full cooldown, never less). A `MsgBondRole` top-up mid-unbond is also allowed — a bond only adds slashable collateral, so it raises `current_bond` immediately while the queued withdrawal keeps maturing. Both keep the role `UNBONDING`. A `MsgCancelUnbondRole` walks a withdrawal back: it reduces `pending_unbond_amount` (no DREAM moves — pending is only an earmark on still-locked bond), and cancelling all of it clears the clock and returns the role to active status (`NORMAL` / `RECOVERY` per the unchanged `current_bond`). So holders can bond / unbond / cancel / rebond in as many increments as they like (correct a mistyped amount, grow or shrink a withdrawal) without serializing on a 14-day wait. The rep EndBlocker's `MatureUnbonds` finalizes at maturity: unlocks remaining DREAM (**never releasing earmarked committed bond** — capped at `current_bond - total_committed_bond`, deferring any remainder to a later block) and recomputes status from the final `current_bond` against the role's thresholds (NORMAL if ≥ `min_bond`, RECOVERY between thresholds, DEMOTED with `demotion_cooldown` gating re-bonding if below `demotion_threshold`). Partial unbonds that keep the role active stay NORMAL. Setting `UnbondCooldown == 0` reverts to legacy immediate-unlock for that role.
 
+**Idle-bond limits.** A bond never decays and pay does not grow with it, so each role has a cap and an idle window in its `BondedRoleConfig`. `MsgBondRole` refuses a deposit that would take the staying bond above `max_bond` (`ErrBondAboveMax`, 2425). Once per epoch `SweepRoleBonds` queues the excess of an over-cap bond, and the whole uncommitted bond of a holder idle for `inactivity_unbond_epochs`, for the ordinary unbond (event `bonded_role_auto_unbond`). An epoch counts as idle only when another holder of the same role acted in it, so a role with no work, or with one holder, releases nobody. Both values are governance-only params of the owning module (`max_sentinel_bond`, `max_curator_bond`, `max_verifier_bond`, `max_reviewer_bond` and the matching `*_inactivity_unbond_epochs`). See "Idle-bond limits" in the [spec](../../docs/x-rep-spec.md).
+
 Keeper methods exposed to consumers (content modules call these):
 
 | Method | Purpose |
@@ -514,6 +529,8 @@ Project" section of [docs/x-rep-spec.md](../../docs/x-rep-spec.md).
 | `MsgReclaimReviewBounty` | Withdraw your own unpaid bounty (before any verdict) | Funder |
 | `MsgFundInitiativeBounty` | Escrow DREAM against an OPEN or ASSIGNED initiative, paid to its assignee on completion | Non-affiliated members |
 | `MsgReclaimInitiativeBounty` | Withdraw your own matured contributions while the initiative is OPEN | Funder |
+| `MsgSponsorInitiative` | Escrow your own SPARK against an OPEN or ASSIGNED initiative, paid to its assignee on completion | Non-affiliated active members; group policies (not for their own members, within the tier's `max_spark` and their spend limit) |
+| `MsgReclaimSponsorship` | Withdraw your own matured sponsorship while the initiative is OPEN | Sponsor |
 | `MsgSetVerificationPolicy` | Configure how a project's initiatives are reviewed | Project creator or Operations Committee |
 | `MsgResolveReviewEscalation` | Settle a review round that hit its deadline | Operations Committee |
 | `MsgUnassignInitiative` | Release an assignment; the initiative returns to OPEN, keeping its budget and conviction | Assignee, or Operations Committee for work stalled in review |
@@ -726,6 +743,7 @@ decimal offset, not a store key). See the Sorted List Pagination section of
 | `InitiativeReviews` | All rounds' reviewer verdicts on an initiative, plus whether the current round meets the gate |
 | `ReviewBounty` | DREAM escrowed against an initiative and when each contribution becomes reclaimable |
 | `InitiativeBounty` | DREAM escrowed for an initiative's assignee and when each contribution becomes reclaimable |
+| `InitiativeSponsorship` | SPARK sponsors escrowed for an initiative's assignee and when each contribution becomes reclaimable |
 | `EscalatedReviews` | Review rounds awaiting an Operations Committee decision |
 
 ## Parameters
@@ -736,7 +754,7 @@ These parameters are excluded from `RepOperationalParams` and can only be change
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `apprentice_tier` / `standard_tier` / `expert_tier` / `epic_tier` | See table above | Initiative tier definitions (budget, reputation, multiplier) |
+| `apprentice_tier` / `standard_tier` / `expert_tier` / `epic_tier` | See table above | Initiative tier definitions (budget, reputation, multiplier, `max_spark`) |
 | `completer_share` | 90% | Initiative reward to completer |
 | `treasury_share` | 10% | Initiative reward to treasury |
 | `trust_level_config` | See trust levels table | Trust level thresholds and invitation credits |
@@ -784,7 +802,8 @@ These parameters are excluded from `RepOperationalParams` and can only be change
 | `max_initiative_bounty_per_funder_epoch` | Int | 100 DREAM | DREAM one member may escrow into initiative bounties per epoch |
 | `min_initiative_bounty_contribution` | Int | 1 DREAM | Smallest contribution |
 | `max_initiative_bounty_contributions` | uint32 | 20 | Contributions per initiative bounty |
-| `initiative_bounty_reclaim_delay` | uint64 | 14,400 | Blocks before a contribution may be reclaimed (only while the initiative is OPEN) |
+| `initiative_bounty_reclaim_delay` | uint64 | 14,400 | Blocks before a contribution may be reclaimed (only while the initiative is OPEN); also the sponsorship reclaim delay |
+| `min_initiative_sponsorship` | Int | 1 SPARK | Smallest SPARK amount one `MsgSponsorInitiative` may escrow (0 disables sponsorship). Must be present in every `MsgUpdateOperationalParams`: an update without it is refused |
 
 #### Conviction
 
@@ -838,7 +857,13 @@ These parameters are excluded from `RepOperationalParams` and can only be change
 | `min_reviewer_age_blocks` | int64 | 0 | Off — no bonded-age wait before reviewing |
 | `reviewer_demotion_cooldown` | int64 | 604800 (7 days) | Seconds a demoted reviewer waits before re-bonding |
 | `reviewer_unbond_cooldown` | int64 | 1209600 (14 days) | Seconds bond stays locked and slashable after unbonding |
+| `max_reviewer_bond` | string | 5,000 DREAM | Cap on a reviewer's staying bond; `"0"` = no cap (the test build). Governance only |
+| `reviewer_inactivity_unbond_epochs` | uint64 | 30 | Idle epochs after which a reviewer's uncommitted bond is queued for unbonding; 0 = off (the test build). Governance only |
 | `max_reviewer_reward_pool` | Int | 150,000 SPARK | Cap on the reviewer SPARK pool; 1.5x sentinel/curator |
+| `max_role_reward_per_holder_per_epoch` | Int | 25 SPARK | Most one holder is paid from any bonded role's SPARK pool per rep epoch, scaled to the role's reward cadence; the rest stays in the pool. `0` = no cap (the test build). Governance only |
+| `max_member_initiative_reward_share` | LegacyDec | 0.15 | One member's share of `max_initiative_rewards_per_season`; a completion past it is refused (`ErrMemberInitiativeRewardCap`, 1517). `0` = no cap. Governance only |
+| `new_member_external_conviction_weight` | LegacyDec | 0.25 | Share of a NEW staker's conviction counted toward the external floor (1 in the test build). Governance only |
+| `provisional_member_external_conviction_weight` | LegacyDec | 0.5 | The same for a PROVISIONAL staker; ESTABLISHED and above always count in full. Governance only |
 | `reviewer_reward_pool_overflow_burn_ratio` | LegacyDec | 50% | Fraction of overflow burned each epoch |
 | `reviewer_reward_epoch_blocks` | uint64 | 14400 (~1 day) | Distribution cadence |
 | `min_reviewer_accuracy` | LegacyDec | 0.70 | Windowed accuracy needed to earn a pool share |
@@ -892,7 +917,7 @@ Per-project review is configured by `MsgSetVerificationPolicy`;
 | `invitation_acceptance_epochs` | int64 | 30 | How long a PENDING invitation stays open; the epoch-end sweep expires it afterwards (stake unlocked, credit restored). 0 disables expiry |
 | `referral_reward_rate` | LegacyDec | 5% | Inviter receives from invitee earnings |
 | `invitation_cost_multiplier` | LegacyDec | 1.1x | Cost increase per additional invitation |
-| `invitation_stake_burn_rate` | LegacyDec | 10% | Burned on acceptance |
+| `invitation_stake_burn_rate` | LegacyDec | 15% | Burned from a held invitation stake when the accountability window closes with the invitee neither at PROVISIONAL nor zeroed; governance only |
 
 #### Extended Staking
 

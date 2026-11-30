@@ -430,6 +430,7 @@ if [ -n "$TXHASH" ] && [ "$TXHASH" != "null" ]; then
                 "$HIDE_POST_ID" \
                 "1" \
                 "Violates community guidelines" \
+                --gas 400000 \
                 --from sentinel1 \
                 --chain-id $CHAIN_ID \
                 --keyring-backend test \

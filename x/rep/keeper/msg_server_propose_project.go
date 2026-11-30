@@ -57,6 +57,15 @@ func (k msgServer) ProposeProject(ctx context.Context, msg *types.MsgProposeProj
 			msg.RequestedSpark.String(), params.MaxProjectRequestedSpark.String())
 	}
 
+	// SPARK always rides on DREAM-valued work: the conviction threshold, the
+	// tier bounds and the review requirement are all scaled from the DREAM
+	// budget, so SPARK without DREAM would pay real money through gates
+	// sized for nothing.
+	if msg.RequestedSpark.IsPositive() && !msg.RequestedBudget.IsPositive() {
+		return nil, errorsmod.Wrap(types.ErrSparkNeedsTreasury,
+			"requested_spark needs a positive requested_budget")
+	}
+
 	// Determine if this is a permissionless project (zero budget + zero SPARK)
 	permissionless := msg.RequestedBudget.IsZero() && msg.RequestedSpark.IsZero()
 

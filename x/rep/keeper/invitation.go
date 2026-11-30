@@ -337,49 +337,43 @@ func (k Keeper) AcceptInvitationWithRecovery(ctx context.Context, invitationID u
 	}
 	invitation.Status = types.InvitationStatus_INVITATION_STATUS_ACCEPTED
 	invitation.AcceptedAt = currentTime
+
+	// The stake stays locked until the outcome is known (invitation_stake.go):
+	// nothing is burned or released here. It is settled when the invitee
+	// reaches PROVISIONAL, is zeroed, or the accountability window closes.
+	stakedAmount := DerefInt(invitation.StakedDream)
+	invitation.StakeHeld = stakedAmount.IsPositive()
+	// An invitation created before accountability_end_epoch existed carries
+	// 0 there. The held-stake index is ordered by that epoch, so the stake
+	// would be settled as lapsed at the next epoch end, before the invitee
+	// had any time to prove or fail. Such a record gets a full window from
+	// the epoch it is accepted in.
+	if invitation.AccountabilityEndEpoch <= 0 {
+		params, pErr := k.Params.Get(ctx)
+		if pErr != nil {
+			return pErr
+		}
+		invitation.AccountabilityEndEpoch = currentEpoch + params.InvitationAccountabilityEpochs
+	}
 	if err := k.Invitation.Set(ctx, invitationID, invitation); err != nil {
 		return err
 	}
-
-	// Return staked DREAM to inviter (minus anti-sybil burn)
-	inviterAddr, err := sdk.AccAddressFromBech32(invitation.Inviter)
-	if err != nil {
-		return err
-	}
-
-	// Get params for burn rate
-	params, err := k.Params.Get(ctx)
-	if err != nil {
-		return err
-	}
-
-	stakedAmount := *invitation.StakedDream
-	burnAmount := params.InvitationStakeBurnRate.MulInt(stakedAmount).TruncateInt()
-
-	// Burn the anti-sybil fraction out of the invitation's own lock and
-	// release the rest, so the burn is never paid from another escrow.
-	if burnAmount.GT(stakedAmount) {
-		burnAmount = stakedAmount
-	}
-	if burnAmount.IsPositive() {
-		if err := k.BurnLockedDREAM(ctx, inviterAddr, burnAmount); err != nil {
-			return err
-		}
-	}
-	if rest := stakedAmount.Sub(burnAmount); rest.IsPositive() {
-		if err := k.UnlockDREAM(ctx, inviterAddr, rest); err != nil {
+	if invitation.StakeHeld {
+		if err := k.HeldInvitationStakes.Set(ctx, heldInvitationStakeKey(invitation)); err != nil {
 			return err
 		}
 	}
 
-	// Emit event
+	// Emit event. stake_burned stays for clients that read it: nothing burns
+	// at acceptance any more.
 	sdkCtx.EventManager().EmitEvent(
 		sdk.NewEvent(
 			"accept_invitation",
 			sdk.NewAttribute("invitation_id", fmt.Sprintf("%d", invitationID)),
 			sdk.NewAttribute("inviter", invitation.Inviter),
 			sdk.NewAttribute("new_member", invitee.String()),
-			sdk.NewAttribute("stake_burned", burnAmount.String()),
+			sdk.NewAttribute("stake_burned", "0"),
+			sdk.NewAttribute("stake_held", stakedAmount.String()),
 		),
 	)
 
@@ -400,9 +394,14 @@ func (k Keeper) AcceptInvitationWithRecovery(ctx context.Context, invitationID u
 }
 
 // ProcessInviterAccountability slashes an inviter if their invitee fails during accountability period.
-// This is called when an invitee is zeroed or severely penalized.
+// This is called when an invitee is zeroed.
 //
-// The penalty is the original invitation stake, capped at the inviter's
+// An invitation whose stake is still held (every invitation accepted since
+// the stake began to be held, see invitation_stake.go) loses that stake in
+// full. The rest of this function is the path for an invitation accepted
+// before then, whose stake was returned at acceptance.
+//
+// For those, the penalty is the original invitation stake, capped at the inviter's
 // UNLOCKED balance (REP-E-03): it used to burn up to the whole balance, locks
 // included, which left the inviter's escrows (challenge stakes, bonds,
 // bounties) without DREAM behind them. What the inviter has locked stays with
@@ -439,6 +438,28 @@ func (k Keeper) ProcessInviterAccountability(ctx context.Context, invitee sdk.Ac
 		return types.ErrInvitationNotFound
 	}
 	invitation := &inv
+
+	// A stake still held is the penalty itself: the whole of it is burned
+	// out of its own lock, whatever else the inviter has locked or spent
+	// (invitation_stake.go). If the accountability window already closed before
+	// the epoch sweep settled the held stake, settle as lapsed (not failed) so
+	// sweep lag cannot charge a 100% penalty past the window.
+	if invitation.StakeHeld {
+		if k.invitationWindowClosed(ctx, *invitation, invitation.AccountabilityEnd, currentTime) {
+			return k.settleHeldInvitationStake(ctx, *invitation, invitationOutcomeLapsed, "accountability window closed before zeroing")
+		}
+		return k.settleHeldInvitationStake(ctx, *invitation, invitationOutcomeFailed, reason)
+	}
+
+	// A stake that was held and has been settled has had its outcome (released
+	// when the invitee proved, partly burned when the window lapsed, or gone
+	// with a zeroed inviter). The path below is only for an invitation
+	// accepted before the stake began to be held; without this check a
+	// proven invitee zeroed later, still inside the window, cost the inviter
+	// the stake again out of liquid DREAM.
+	if invitation.StakeSettlement != types.InvitationStakeSettlement_INVITATION_STAKE_SETTLEMENT_UNSPECIFIED {
+		return nil
+	}
 
 	// Check if still in accountability period
 	if k.invitationWindowClosed(ctx, *invitation, invitation.AccountabilityEnd, currentTime) {

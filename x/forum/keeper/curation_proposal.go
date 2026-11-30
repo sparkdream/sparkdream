@@ -2,9 +2,11 @@ package keeper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 
+	commontypes "sparkdream/x/common/types"
 	"sparkdream/x/forum/types"
 	reptypes "sparkdream/x/rep/types"
 
@@ -12,6 +14,86 @@ import (
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
+
+// curationAddresses returns the member's canonical address first, followed by
+// the addresses it migrated away from inside x/rep's dedup horizon
+// (RecentAddressesOf: one tombstone read plus a bounded range scan, at most
+// MaxRecentAliases predecessors). The curation limits are written under the
+// canonical address and read across this whole set, so a key migration does
+// not reset the season count or the pair cooldown. An address that stopped
+// being canonical longer ago than the dedup horizon is no longer read.
+func (k Keeper) curationAddresses(ctx context.Context, addr string) []string {
+	if addrs := k.recentAddressesOf(ctx, addr); len(addrs) > 0 {
+		return addrs
+	}
+	return []string{addr}
+}
+
+// curationPairKey builds a symmetric (order-independent) pair key so mutual
+// reciprocal curations (A curates B's thread, then B curates A's thread)
+// share the same cooldown slot.
+func curationPairKey(a, b string) collections.Pair[string, string] {
+	if a > b {
+		a, b = b, a
+	}
+	return collections.Join(a, b)
+}
+
+// lastPairCurationEpoch returns the latest epoch at which a curation between
+// the two members was rewarded, over every pair of their recent addresses.
+// found is false when no pair has a record.
+func (k Keeper) lastPairCurationEpoch(ctx context.Context, sentinelAddrs, authorAddrs []string) (last int64, found bool, err error) {
+	for _, s := range sentinelAddrs {
+		for _, a := range authorAddrs {
+			epoch, gErr := k.CurationPairCooldown.Get(ctx, curationPairKey(s, a))
+			if gErr != nil {
+				if errors.Is(gErr, collections.ErrNotFound) {
+					continue
+				}
+				return 0, false, gErr
+			}
+			if !found || epoch > last {
+				last = epoch
+			}
+			found = true
+		}
+	}
+	return last, found, nil
+}
+
+// seasonCurationCount returns the sentinel's rewarded curations in the season
+// summed over its recent addresses, and the part stored under the canonical
+// address (addrs[0]), which is the record the next write increments.
+func (k Keeper) seasonCurationCount(ctx context.Context, season uint64, addrs []string) (total uint64, canonical uint32, err error) {
+	for i, a := range addrs {
+		c, gErr := k.CurationSeasonCount.Get(ctx, collections.Join(season, a))
+		if gErr != nil {
+			if errors.Is(gErr, collections.ErrNotFound) {
+				continue
+			}
+			return 0, 0, gErr
+		}
+		total += uint64(c)
+		if i == 0 {
+			canonical = c
+		}
+	}
+	return total, canonical, nil
+}
+
+// currentCurationEpoch returns the chain's x/rep epoch when wired, falling back
+// to UTC day index only in standalone unit tests with a minimal mock.
+func (k Keeper) currentCurationEpoch(ctx context.Context, nowUnix int64) (int64, error) {
+	type epochProvider interface {
+		GetCurrentEpoch(ctx context.Context) (int64, error)
+	}
+	if k.repKeeper != nil {
+		if ep, ok := k.repKeeper.(epochProvider); ok {
+			return ep.GetCurrentEpoch(ctx)
+		}
+	}
+	return nowUnix / 86400, nil
+}
 
 // getAuthorLastActive returns the thread author's most recent forum activity
 // timestamp (last post/reply time), used by the auto-confirm EndBlocker to
@@ -157,14 +239,71 @@ func (k Keeper) confirmCurationProposal(ctx context.Context, metadata *types.Thr
 	//     epoch are rewarded.
 	// The reply is accepted either way.
 	rewarded := false
+	threadAuthor := ""
 	if thread, terr := k.Post.Get(ctx, metadata.ThreadId); terr == nil {
+		threadAuthor = thread.Author
 		rewarded = k.independentCurationEndorser(ctx, thread.Author, sentinel)
 		if rewarded && autoConfirmed && k.getAuthorLastActive(ctx, thread.Author) <= proposedAt {
 			rewarded = false
 		}
 	}
+	params, err := k.Params.Get(ctx)
+	if err != nil {
+		return err
+	}
+	epochCap := uint64(params.MaxRewardedCurationsPerEpoch)
+	if epochCap == 0 {
+		epochCap = types.MaxRewardedCurationsPerEpoch
+	}
+	curEpoch, err := k.currentCurationEpoch(ctx, now)
+	if err != nil {
+		return err
+	}
+	// Both limits are read across the recent addresses of each party and
+	// written under the canonical one (see curationAddresses). The alias sets
+	// are loaded only while the curation can still be rewarded: an unrewarded
+	// confirmation reads and writes neither counter.
+	var sentinelAddrs, authorAddrs []string
+	if rewarded {
+		sentinelAddrs = k.curationAddresses(ctx, sentinel)
+	}
+	hasPair := rewarded && threadAuthor != "" && params.CurationReciprocalCooldownEpochs > 0
+	if hasPair {
+		authorAddrs = k.curationAddresses(ctx, threadAuthor)
+		lastEpoch, found, cerr := k.lastPairCurationEpoch(ctx, sentinelAddrs, authorAddrs)
+		if cerr != nil {
+			return cerr
+		}
+		if found && curEpoch-lastEpoch < commontypes.Saturate[int64](params.CurationReciprocalCooldownEpochs) {
+			rewarded = false
+		}
+	}
+	var currentSeason uint64
+	var canonSeasonCount uint32
+	if rewarded && params.MaxRewardedCurationsPerSeason > 0 {
+		type seasonNumberProvider interface {
+			GetCurrentSeasonNumber(ctx context.Context) (uint64, error)
+		}
+		if k.late != nil && k.late.seasonKeeper != nil {
+			if sp, ok := k.late.seasonKeeper.(seasonNumberProvider); ok {
+				sn, serr := sp.GetCurrentSeasonNumber(ctx)
+				if serr != nil && !errors.Is(serr, collections.ErrNotFound) {
+					return serr
+				}
+				currentSeason = sn
+			}
+		}
+		total, canon, serr := k.seasonCurationCount(ctx, currentSeason, sentinelAddrs)
+		if serr != nil {
+			return serr
+		}
+		canonSeasonCount = canon
+		if total >= uint64(params.MaxRewardedCurationsPerSeason) {
+			rewarded = false
+		}
+	}
 	if k.repKeeper != nil {
-		if rewarded && k.repKeeper.RoleEpochActionCount(ctx, reptypes.RoleType_ROLE_TYPE_CONTENT_SENTINEL, sentinel, reptypes.ActionKindForumCuration) >= types.MaxRewardedCurationsPerEpoch {
+		if rewarded && k.repKeeper.RoleEpochActionCount(ctx, reptypes.RoleType_ROLE_TYPE_CONTENT_SENTINEL, sentinel, reptypes.ActionKindForumCuration) >= epochCap {
 			rewarded = false
 		}
 		if rewarded {
@@ -180,8 +319,19 @@ func (k Keeper) confirmCurationProposal(ctx context.Context, metadata *types.Thr
 		}
 	}
 
-	// Mint the curation DREAM reward to the proposing sentinel.
+	// Mint the curation DREAM reward to the proposing sentinel and update pair
+	// cooldown + seasonal counter.
 	if rewarded {
+		if hasPair {
+			if err := k.CurationPairCooldown.Set(ctx, curationPairKey(sentinelAddrs[0], authorAddrs[0]), curEpoch); err != nil {
+				return err
+			}
+		}
+		if params.MaxRewardedCurationsPerSeason > 0 {
+			if err := k.CurationSeasonCount.Set(ctx, collections.Join(currentSeason, sentinelAddrs[0]), canonSeasonCount+1); err != nil {
+				return err
+			}
+		}
 		if err := k.payCurationReward(ctx, sentinel); err != nil {
 			return err
 		}
@@ -323,11 +473,20 @@ func (k Keeper) ProcessProposalAutoConfirm(ctx context.Context, now int64) error
 			return false, nil
 		}
 
-		// Auto-confirm: same path as the manual confirm.
-		if err := k.confirmCurationProposal(ctx, &metadata, now, true); err != nil {
+		// Auto-confirm: same path as the manual confirm. It runs in a cache
+		// context that is written only when the whole confirmation succeeds:
+		// a transaction that fails is rolled back by the SDK, but here nothing
+		// would undo the sentinel counters, the pair cooldown and the season
+		// count written before a later step (the reward mint) failed.
+		cacheCtx, writeCache := sdkCtx.CacheContext()
+		err = k.confirmCurationProposal(cacheCtx, &metadata, now, true)
+		if err == nil {
+			err = k.ThreadMetadata.Set(cacheCtx, threadID, metadata)
+		}
+		if err != nil {
 			sdkCtx.Logger().Error("auto-confirm failed", "thread_id", threadID, "error", err)
-			// confirmCurationProposal mutated `metadata` in memory but we never
-			// persist it on error. Reload the stored copy and clear just the
+			// confirmCurationProposal mutated `metadata` in memory and wrote to
+			// the discarded cache context only. Reload the stored copy and clear just the
 			// proposal fields so the thread is freed (not wedged with a dangling
 			// pending proposal that blocks future proposals and never resolves),
 			// then drop the queue entry. accepted_reply_id is left untouched.
@@ -347,9 +506,7 @@ func (k Keeper) ProcessProposalAutoConfirm(ctx context.Context, now int64) error
 			processed++
 			return false, nil
 		}
-		if err := k.ThreadMetadata.Set(ctx, threadID, metadata); err != nil {
-			return false, err
-		}
+		writeCache()
 		processed++
 		return false, nil
 	})

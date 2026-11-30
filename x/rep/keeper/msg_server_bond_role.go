@@ -96,6 +96,38 @@ func (k msgServer) BondRole(ctx context.Context, msg *types.MsgBondRole) (*types
 	}
 	newBond := currentBond.Add(amount)
 
+	// Bond cap. A bond does not decay and pay does not grow with it, so the
+	// role's max_bond bounds how much DREAM a holder can keep here. The cap is
+	// on the whole of current_bond, including what is queued to unbond: that
+	// DREAM is still locked and still out of decay until it matures, and a cap
+	// on the staying bond alone let a holder alternate deposits and unbonds to
+	// hold any multiple of the cap pending. Bond queued by mistake comes back
+	// with MsgCancelUnbondRole, not a second deposit.
+	maxBond, err := types.ParseMaxRoleBond(cfg.MaxBond)
+	if err != nil {
+		return nil, errorsmod.Wrap(err, "invalid max_bond in bonded role config")
+	}
+	if maxBond.IsPositive() && newBond.GT(maxBond) {
+		return nil, errorsmod.Wrapf(types.ErrBondAboveMax,
+			"bond would be %s, the role's maximum is %s", newBond, maxBond)
+	}
+
+	// A holder whose bond the sweep released for inactivity cannot add to it:
+	// a deposit just before the release matures would otherwise stay bonded,
+	// skip the demotion cooldown and roll the idle bond over. Role work clears
+	// the count; so does a bond started from nothing, below.
+	if currentBond.IsPositive() && idleReleased(cfg, br) {
+		return nil, errorsmod.Wrapf(types.ErrRoleIdleReleased,
+			"%d consecutive idle epochs, the role allows %d",
+			br.ConsecutiveInactiveEpochs, cfg.InactivityUnbondEpochs)
+	}
+
+	// A bond started from nothing starts with a clean idle count. A top-up
+	// does not reset it: only doing the role's work does (RecordActivity).
+	if !currentBond.IsPositive() {
+		br.ConsecutiveInactiveEpochs = 0
+	}
+
 	// Top-up while an unbond is in flight is allowed. A bond only ADDS
 	// slashable collateral, so there is no liability reason to block it — and
 	// forcing the holder to wait out the full cooldown before adding bond is a

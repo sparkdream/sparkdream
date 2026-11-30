@@ -39,6 +39,12 @@ func (a *DistrKeeperAdapter) GetCommunityPool(ctx context.Context) (sdk.DecCoins
 	return feePool.CommunityPool, nil
 }
 
+// FundCommunityPool moves coins from sender into the community pool. x/rep
+// uses it as the last resort for escrowed SPARK whose payer no longer exists.
+func (a *DistrKeeperAdapter) FundCommunityPool(ctx context.Context, amount sdk.Coins, sender sdk.AccAddress) error {
+	return a.keeper.FundCommunityPool(ctx, amount, sender)
+}
+
 // GetCommunityTax exposes the distribution community tax. x/rep multiplies it
 // by annual provisions to get the community pool's income rate, which is what
 // role_reward_inflation_share is a share of.

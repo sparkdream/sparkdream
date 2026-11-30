@@ -20,6 +20,8 @@ const (
 	subAddrKeyCuratorRewards   = "curator_rewards"
 	subAddrKeyVerifierRewards  = "verifier_rewards"
 	subAddrKeyRoleRewardIntake = "role_reward_intake"
+	subAddrKeyProjectSpark     = "project_spark"
+	subAddrKeySponsorships     = "initiative_sponsorships"
 )
 
 // SentinelRewardPoolAddress returns the deterministic address that holds the
@@ -88,4 +90,18 @@ func TagBudgetEscrowAddress() sdk.AccAddress {
 // record's AppealBond field.
 func AppealBondEscrowAddress() sdk.AccAddress {
 	return sdkaddress.Module(types.ModuleName, []byte(subAddrKeyAppealBonds))
+}
+
+// ProjectSparkEscrowAddress returns the deterministic address that holds the
+// SPARK councils escrowed for budget-backed projects. Per-project accounting
+// stays on the Project record (approved_spark, allocated_spark, spent_spark).
+func ProjectSparkEscrowAddress() sdk.AccAddress {
+	return sdkaddress.Module(types.ModuleName, []byte(subAddrKeyProjectSpark))
+}
+
+// SponsorshipEscrowAddress returns the deterministic address that holds the
+// SPARK sponsors escrowed against initiatives. Per-initiative accounting
+// stays on the InitiativeSponsorship record.
+func SponsorshipEscrowAddress() sdk.AccAddress {
+	return sdkaddress.Module(types.ModuleName, []byte(subAddrKeySponsorships))
 }

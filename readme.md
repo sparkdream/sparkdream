@@ -1,13 +1,13 @@
 # Spark Dream
 
-> A Cosmos SDK appchain for **commons-based coordination** — where reputation is earned, governance is layered and accountable, and contributions are paid in a productivity-backed internal token.
+> A Cosmos SDK appchain for **commons-based coordination** — where reputation is earned, governance is layered and accountable, and contributions are paid in a productivity-backed internal token, with the native token alongside it when a council or a sponsor funds the work.
 
 Spark Dream is an experiment in moving past pure token-voting. It combines:
 
 - **Three Pillars Governance** — specialised councils with guaranteed funding, held accountable by prediction markets, instead of one undifferentiated DAO.
 - **Dual tokens** — `SPARK` (native, tradable, validator economy) and `DREAM` (internal, earned, productivity-backed; not externally tradable).
 - **Reputation as the coordination substrate** — per-tag scores, seasonal resets, lifetime archive, and a trust tree of staked invitations.
-- **Privacy where it matters** — a unified shielded-execution layer (ZK proofs + threshold timelock encryption) for anonymous voting, posting, and reporting.
+- **Privacy where it matters** — a unified shielded-execution layer (ZK proofs + threshold timelock encryption) for anonymous voting, posting, and proposals.
 - **No oracles** — every verification depends on internal actors and onchain mechanisms: stakers, jurors, council vote, futarchy markets, conviction thresholds.
 - **Accountability for the position, not the person** — reputation/balance reset if warranted, never a permanent address exclusion.
 - **Open content** — everything published on the chain is dedicated to the public domain under **CC0 1.0**, and federation admits only content that is already public domain (`#cc0` / `#publicdomain` on Mastodon). Fixed in code, not a governance setting.
@@ -56,11 +56,11 @@ Community Pool      15% → x/split → councils
 Genesis             5% to founders, 95% to community pool
 ```
 
-SPARK secures consensus, pays gas, and funds councils. The mint module's parameter authority is `x/guardian`, not `x/gov`, and guardian's filter for `mint.MsgUpdateParams` rejects any change to `inflation_min`, `inflation_max`, `goal_bonded`, or `inflation_rate_change` — a passing gov proposal cannot inflate the supply. `blocks_per_year` stays tunable. See [docs/security-hardening.md](docs/security-hardening.md).
+SPARK secures consensus, pays gas, and funds councils. It also reaches contributors, without being minted for it: a council that approves a project with a SPARK budget escrows that SPARK from its treasury and the assignee of each initiative is paid on completion, and any member or council can sponsor a single initiative with its own SPARK ("SPARK Pay" in [docs/x-rep-spec.md](docs/x-rep-spec.md)). The mint module's parameter authority is `x/guardian`, not `x/gov`, and guardian's filter for `mint.MsgUpdateParams` rejects any change to `inflation_min`, `inflation_max`, `goal_bonded`, or `inflation_rate_change` — a passing gov proposal cannot inflate the supply. `blocks_per_year` stays tunable. See [docs/security-hardening.md](docs/security-hardening.md).
 
 ### DREAM — earned, productivity-backed
 
-DREAM is not bought; it is **minted on completed work** (initiative completion, seasonal staking pool, committee compensation, retroactive public-goods funding) and **burned on failure** (slashing, failed challenges/invitations, idle decay, transfer tax). Transfer is restricted: tips capped, gifts only to invitees, no IBC, no external trading. DREAM tracks contribution; it is not a speculation vehicle.
+DREAM is not bought; it is **minted on completed work** (initiative completion, seasonal staking pool, committee compensation, retroactive public-goods funding) and **burned on failure** (slashing, failed challenges/invitations, idle decay, transfer tax). Transfer is restricted: tips capped, gifts only to invitees, no IBC, no external trading. DREAM tracks contribution; it is not a speculation vehicle. It is also what decides which work counts: an initiative completes on staked DREAM conviction, and only then is any SPARK attached to it paid.
 
 Full economics: [docs/tokenomics.md](docs/tokenomics.md).
 
@@ -68,7 +68,7 @@ Full economics: [docs/tokenomics.md](docs/tokenomics.md).
 
 ## Module Map
 
-18 custom modules layered by responsibility, plus the external `x/gnovm`. Specs live under `docs/x-<module>-spec.md`. Two further packages are not modules in the usual sense: `x/sparkdream` is the Ignite namespace anchor that hosts the chain-wide `content-license` query, and `x/common` is a shared library (content types, moderation vocabulary, media-label rules) with no keeper or state.
+20 custom modules layered by responsibility, plus the external `x/gnovm`. Specs live under `docs/x-<module>-spec.md`. Two further packages are not modules in the usual sense: `x/sparkdream` is the Ignite namespace anchor that hosts the chain-wide `content-license` query, and `x/common` is a shared library (content types, moderation vocabulary, media-label rules) with no keeper or state.
 
 ```
 GOVERNANCE      x/gov            x/commons         x/futarchy          x/guardian
@@ -92,21 +92,26 @@ IDENTITY        x/name           x/identity        x/federation        x/service
                 handle registry  chain denoms      IBC + ActivityPub   SPARK-staked
                                  and tickers       /AT bridges         operator bonds
 
-PRIVACY/UTIL    x/shield         x/session         x/gnovm
-                ZK + TLE,        session keys +    Gno smart contracts
-                shielded exec    fee delegation    (external module)
+PRIVACY/UTIL    x/shield         x/session         x/vault             x/storage
+                ZK + TLE,        session keys +    shared accounts,    paid permanent
+                shielded exec    fee delegation    weighted signers    copies on Arweave
+
+CONTRACTS       x/gnovm
+                Gno smart contracts (external module)
 ```
 
 A few non-obvious choices worth flagging:
 
-- **`x/rep` is the coordination hub.** Tag registry, bonded-role accountability (forum sentinels, collect curators, federation verifiers), member reports, and the jury system all live here so that other modules don't reinvent them. Every content write is also labelled by the chain's media rules so off-chain scanners can withhold flagged bodies ([docs/content-scanning.md](docs/content-scanning.md)). Rationale for the shared roles: [docs/untracked/bonded-role-generalization.md](docs/untracked/bonded-role-generalization.md).
+- **`x/rep` is the coordination hub.** Tag registry, bonded-role accountability (content sentinels, collect curators, federation verifiers, initiative reviewers), member reports, and the jury system all live here so that other modules don't reinvent them. It also runs the work itself: projects, initiatives completed on conviction, the DREAM they mint and the SPARK a council treasury or a sponsor escrows for them. Every content write is also labelled by the chain's media rules so off-chain scanners can withhold flagged bodies ([docs/content-scanning.md](docs/content-scanning.md)). Rationale for the shared roles: [docs/untracked/bonded-role-generalization.md](docs/untracked/bonded-role-generalization.md).
 - **`x/shield` replaces what would have been `x/vote`.** All ZK proof verification, the DKG ceremony, master public key, Shamir shares, and per-domain nullifiers are unified behind a single `MsgShieldedExec`. The shield module account pays gas, so anonymous submitters need zero balance. See [docs/x-shield-spec.md](docs/x-shield-spec.md).
 - **`x/session` replaces `x/authz` + `x/feegrant`.** One `Grant` registry with five payloads: session keys (scoped message-type delegation plus integrated fee delegation), recurring pulls, spending allowances, scheduled one-shots, and off-chain sign-in grants. Anti-recursion is a hardcoded denylist, and the message allowlist can only grow via chain upgrade. Avoids licensing constraints and the recursion attack surface of authz. See [docs/x-session-spec.md](docs/x-session-spec.md) and [docs/session-keys.md](docs/session-keys.md).
-- **`x/federation` is sovereignty-first.** Bilateral peer relationships only — no cross-chain tokens, no binding reputation, no supergovernment. Reputation crossing a peer boundary is heavily discounted (50%, capped at PROVISIONAL, 30-day TTL). See [docs/x-federation-spec.md](docs/x-federation-spec.md).
+- **`x/federation` is sovereignty-first.** Bilateral peer relationships only — no cross-chain tokens, no binding reputation, no supergovernment. Reputation crossing a peer boundary is advisory and capped: the local trust credit is the lower of the remote level and the chain's own `global_max_trust_credit` (PROVISIONAL by default), with a 30-day TTL on mainnet. See [docs/x-federation-spec.md](docs/x-federation-spec.md).
 - **`x/guardian` owns the authority address of eight standard SDK modules** (auth, bank, staking, slashing, distribution, mint, gov, consensus). Gov cannot call their `MsgUpdateParams` directly; it must route through guardian's `MsgExec`, which runs each inner message through a per-type field filter that rejects forbidden fields, clamps tunable ones, and hard-rejects `MsgCommunityPoolSpend`. This is what makes the immutable-inflation promise enforceable rather than aspirational. See [x/guardian/README.md](x/guardian/README.md).
 - **`x/identity` fixes each chain's denoms at genesis.** `bond_denom`, `dream_denom`, display symbols and decimals are written once at `InitGenesis` and sealed — there is no mutation message. Federated chains therefore get distinct tickers and denoms without forking the source tree. See [docs/x-identity-spec.md](docs/x-identity-spec.md).
-- **`x/service` is the generic SPARK-staked accountability primitive.** Off-chain agents doing work the chain cannot verify (federation bridge operators and content scanners today) register as Operators keyed by `(address, service_type)`, put up a SPARK bond, submit liveness checkpoints, and answer to a controller Group. New service types need a gov-managed config entry, not a proto bump. See [docs/x-service-spec.md](docs/x-service-spec.md).
-- **`x/artifact` is a clean-room NFT module.** Named `artifact` because Ignite reserves `nft*`; the SDK `x/nft` is never wired. Issuer powers are fixed or one-way at class creation, every token carries a refundable anti-spam deposit, receive policies route unsolicited mints through a capped inbox, and the fixed-price SPARK market needs no escrow. See [docs/x-artifact-spec.md](docs/x-artifact-spec.md).
+- **`x/service` is the generic SPARK-staked accountability primitive.** Off-chain agents doing work the chain cannot verify (federation bridge operators, content scanners, storage operators and chain archivers today) register as Operators keyed by `(address, service_type)`, put up a SPARK bond, submit liveness checkpoints, and answer to a controller Group. New service types need a gov-managed config entry, not a proto bump. See [docs/x-service-spec.md](docs/x-service-spec.md).
+- **`x/vault` gives a group of people one keyless account.** A module-derived address with weighted, rotatable signers who approve by ordinary single-signer transactions; a vault is never a member. See [docs/x-vault-spec.md](docs/x-vault-spec.md).
+- **`x/storage` records paid permanent copies.** A member pays to have an off-chain file copied to Arweave by an approved operator; the chain holds the request, the fee and the locator, never the file. See [docs/x-storage-spec.md](docs/x-storage-spec.md).
+- **`x/artifact` is a clean-room NFT module.** Named `artifact` because Ignite reserves `nft*`; the SDK `x/nft` is never wired. Issuer powers are fixed or one-way at class creation, every token carries a refundable anti-spam deposit, receive policies route unsolicited mints through a capped inbox, and fixed-price SPARK listings need no escrow (offers and auctions hold their bids in the module account). See [docs/x-artifact-spec.md](docs/x-artifact-spec.md).
 
 ---
 
@@ -170,7 +175,7 @@ sparkdreamd start --home ~/.sparkdream
 
 The default `config.yml` provisions four test accounts (`alice`, `bob`, `carol`, `dave`) with mnemonics committed intentionally — they derive the addresses hard-coded in `x/commons/keeper/genesis_vals_testparams.go` for governance bootstrap (each network has its own `genesis_vals_<network>.go`, selected by build tag). **They hold no real funds and are never used in production.**
 
-Consensus-affecting releases currently ship by resetting the networks; the `x/upgrade` path is wired but unused until a running network needs a migration. See [docs/chain-upgrades.md](docs/chain-upgrades.md).
+On testnet and mainnet, consensus-affecting releases ship as in-place `x/upgrade` upgrades scheduled by the Technical Council, not as network resets: each release adds one named entry with its module migrations (the testnet applied the first at block 169,850). Devnet may still be wiped and re-genesised on breaking changes. See [docs/chain-upgrades.md](docs/chain-upgrades.md).
 
 ### Production-style local run
 
@@ -196,11 +201,15 @@ Module invariants are evaluated in a unit test rather than on chain (`x/crisis` 
 
 ### Simulation tests
 
-The SDK simulation suite in [app/sim_test.go](app/sim_test.go) (full-app simulation, import/export, determinism) runs through Ignite:
+The SDK simulation suite in [app/sim_test.go](app/sim_test.go) has four tests: full-app simulation, import/export, simulation after import, and state determinism. Run them with:
 
 ```bash
-ignite chain simulate
+make test-sim                             # the four tests on seeds that run to the end (~30 min)
+test/run_simulations.sh --scan 1 30       # which seeds in 1..30 run to the end?
+SIM_SEEDS="7" SIM_TESTS="TestAppImportExport" test/run_simulations.sh
 ```
+
+Do not rely on `ignite chain simulate` or a bare `go test` with the default seed. The SDK simulator draws its own double-sign evidence rate from the seed, and evidence removes a validator for good; on many seeds, 42 (Ignite's default) among them, the simulated validator set empties part-way and the run ends as *skipped*. `go test` prints `ok` for a skipped run although nothing was compared or checked. [test/run_simulations.sh](test/run_simulations.sh) runs a fixed list of seeds that complete at Ignite's default size (200 blocks of 30 operations) and fails on a skip. The list goes stale when simulation operations are added, because that shifts the random stream: replace a seed that starts to skip using `--scan`.
 
 ### End-to-end tests
 
@@ -232,7 +241,9 @@ Module specifications:
 - [docs/x-shield-spec.md](docs/x-shield-spec.md) — ZK + TLE unified privacy layer
 - [docs/x-session-spec.md](docs/x-session-spec.md) — session keys + fee delegation
 - [docs/x-forum-spec.md](docs/x-forum-spec.md) · [docs/x-blog-spec.md](docs/x-blog-spec.md) · [docs/x-collect-spec.md](docs/x-collect-spec.md) — content modules
-- [docs/x-artifact-spec.md](docs/x-artifact-spec.md) — NFT classes, inbox receive policies, fixed-price market
+- [docs/x-artifact-spec.md](docs/x-artifact-spec.md) — NFT classes, inbox receive policies, listings, offers and auctions
+- [docs/x-vault-spec.md](docs/x-vault-spec.md) — shared accounts with weighted signers
+- [docs/x-storage-spec.md](docs/x-storage-spec.md) — paid permanent copies on Arweave
 - [docs/x-name-spec.md](docs/x-name-spec.md) — handle registry
 - [docs/x-identity-spec.md](docs/x-identity-spec.md) — genesis-sealed chain denoms and tickers ([implementation decisions](docs/x-identity-implementation-decisions.md))
 - [docs/x-federation-spec.md](docs/x-federation-spec.md) — IBC + ActivityPub/AT Protocol bridges ([service migration](docs/x-federation-service-migration-plan.md), [peer authorization](docs/x-federation-peer-authorization-plan.md))
@@ -246,8 +257,10 @@ Operational:
 - [deploy/docs/archival-strategy.md](deploy/docs/archival-strategy.md) — block archival to Arweave
 - [deploy/docs/state-sync.md](deploy/docs/state-sync.md) — state sync setup
 - [deploy/docs/replay-from-archive.md](deploy/docs/replay-from-archive.md) — restoring a node from archived blocks
+- [docs/rebuild-from-arweave.md](docs/rebuild-from-arweave.md) — rebuilding a chain from the Arweave copy with only the chain id and the archiver's wallet address
+- [docs/run-an-archiver.md](docs/run-an-archiver.md) — running a chain archiver
 - [docs/security-hardening.md](docs/security-hardening.md) — immutable parameters and what they protect
-- [docs/chain-upgrades.md](docs/chain-upgrades.md) — upgrade workflow once networks stop resetting
+- [docs/chain-upgrades.md](docs/chain-upgrades.md) — in-place upgrade workflow and what each upgrade carries
 - [docs/development-conventions.md](docs/development-conventions.md) — proto, amino-name, and build conventions
 
 Cross-cutting:
@@ -256,6 +269,7 @@ Cross-cutting:
 - [docs/content-scanning.md](docs/content-scanning.md) — media labels, off-chain scanner verdicts, operator rewards
 - [docs/anonymous-posting.md](docs/anonymous-posting.md) — posting through `x/shield`
 - [docs/session-keys.md](docs/session-keys.md) — session-key UX for wallets and game servers
+- [docs/multisig-accounts.md](docs/multisig-accounts.md) — native multisig accounts as members
 - [docs/sentinel-accuracy-window.md](docs/sentinel-accuracy-window.md) — how moderator accuracy is scored
 
 ---

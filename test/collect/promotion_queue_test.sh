@@ -181,6 +181,19 @@ echo "--- TEST 1: Inviter stake refunded after admission ---"
 ALICE_STAKED_AFTER_DRAIN=$($BINARY query rep get-member "$ALICE_ADDR" -o json 2>/dev/null \
     | jq -r '.member.staked_dream // "0"')
 STAKED_DELTA_BACK=$((ALICE_STAKED_AFTER_LOCK - ALICE_STAKED_AFTER_DRAIN))
+# The invitation locked REQUIRED_STAKE of Alice's DREAM after the snapshot
+# above, and an accepted invitation keeps that stake locked (stake_held)
+# until the invitee reaches PROVISIONAL, is zeroed or the accountability
+# window closes (docs/x-rep-spec.md, "Invitation stake"). While it is held it
+# offsets the collaborator refund in Alice's staked_dream, so add it back:
+# what is measured here is the collaborator lock coming home.
+INVITATION_JSON=$($BINARY query rep get-invitation "$INVITATION_ID" -o json 2>/dev/null)
+INVITE_STAKE_HELD=0
+if [ "$(echo "$INVITATION_JSON" | jq -r '.invitation.stake_held // false')" == "true" ]; then
+    INVITE_STAKE_HELD=$(echo "$INVITATION_JSON" | jq -r '.invitation.staked_dream // "0"')
+fi
+echo "  Invitation stake still held for the invitee: $INVITE_STAKE_HELD"
+STAKED_DELTA_BACK=$((STAKED_DELTA_BACK + INVITE_STAKE_HELD))
 # Allow ±10M udream slack for staked decay (~0.05%/epoch) accumulated during
 # the drain wait. The unlock amount is the dominant signal; decay only adds
 # a tiny fraction relative to LOCK_DELTA (≈100M).

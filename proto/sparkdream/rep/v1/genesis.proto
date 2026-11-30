@@ -12,6 +12,7 @@ import "sparkdream/rep/v1/gov_action_appeal.proto";
 import "sparkdream/rep/v1/initiative.proto";
 import "sparkdream/rep/v1/initiative_bounty.proto";
 import "sparkdream/rep/v1/initiative_review.proto";
+import "sparkdream/rep/v1/initiative_sponsorship.proto";
 import "sparkdream/rep/v1/interim.proto";
 import "sparkdream/rep/v1/invitation.proto";
 import "sparkdream/rep/v1/jury_participation.proto";
@@ -152,6 +153,10 @@ message GenesisState {
   // pending_seats > 0 and no entry here is queued with seed_epoch 0 (block-hash
   // seed, drawn in the first block).
   repeated PendingJuryDraw pending_jury_draw_list = 55 [(gogoproto.nullable) = false];
+  // Initiative sponsorships are SPARK held in the sponsorship escrow address;
+  // dropping them on import would strand the escrow with nothing able to pay
+  // or refund it.
+  repeated InitiativeSponsorship initiative_sponsorship_list = 56 [(gogoproto.nullable) = false];
 }
 
 // TagBudgetAwarderEpochSpend is the amount awarder awarded from budget_id in

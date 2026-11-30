@@ -37,6 +37,17 @@ type mockCommonsKeeper struct {
 	// policy address" from "is authorized" (a single committee member), so
 	// tests can tell the two apart.
 	IsCouncilOrCommitteePolicyFn func(ctx context.Context, addr string, council string, committee string) bool
+	// IsGroupPolicyMemberFn overrides the default (everyone is a member of
+	// every group).
+	IsGroupPolicyMemberFn func(ctx context.Context, policyAddr string, memberAddr string) (bool, error)
+	// CheckSpendPreconditionsFn overrides the default (every treasury spend
+	// passes its gates).
+	CheckSpendPreconditionsFn func(ctx context.Context, authority string, amount sdk.Coins) error
+	// GetCouncilPolicyAddressFn overrides the default (every council
+	// resolves to mockCouncilPolicyAddress).
+	GetCouncilPolicyAddressFn func(ctx context.Context, council string, committee string) (string, bool)
+	// GroupParentPolicyFn overrides the default (no group has a parent).
+	GroupParentPolicyFn func(ctx context.Context, policyAddr string) (string, bool)
 }
 
 func (m mockCommonsKeeper) IsCommitteeMember(ctx context.Context, address sdk.AccAddress, council string, committee string) (bool, error) {
@@ -60,6 +71,30 @@ func (m mockCommonsKeeper) ListCommitteeMembers(ctx context.Context, council str
 	return nil, nil
 }
 
+// CheckSpendPreconditions passes unless a test installs a gate.
+func (m mockCommonsKeeper) CheckSpendPreconditions(ctx context.Context, authority string, amount sdk.Coins) error {
+	if m.CheckSpendPreconditionsFn != nil {
+		return m.CheckSpendPreconditionsFn(ctx, authority, amount)
+	}
+	return nil
+}
+
+func (m mockCommonsKeeper) GetCouncilPolicyAddress(ctx context.Context, council string, committee string) (string, bool) {
+	if m.GetCouncilPolicyAddressFn != nil {
+		return m.GetCouncilPolicyAddressFn(ctx, council, committee)
+	}
+	// Every council resolves to one stand-in policy address by default, so a
+	// project approved with SPARK by a fixture approver (authorized as a
+	// policy, but not a registered group) has somewhere to return it.
+	return mockCouncilPolicyAddress().String(), true
+}
+
+// mockCouncilPolicyAddress is the address every council resolves to in the
+// default mockCommonsKeeper.
+func mockCouncilPolicyAddress() sdk.AccAddress {
+	return sdk.AccAddress([]byte("mock_council_policy_"))
+}
+
 func (m mockCommonsKeeper) HasVoted(ctx context.Context, proposalID uint64, voter string) bool {
 	if m.HasVotedFn != nil {
 		return m.HasVotedFn(ctx, proposalID, voter)
@@ -75,9 +110,20 @@ func (m mockCommonsKeeper) IsCouncilAuthorized(ctx context.Context, addr string,
 }
 
 func (m mockCommonsKeeper) IsGroupPolicyMember(ctx context.Context, policyAddr string, memberAddr string) (bool, error) {
+	if m.IsGroupPolicyMemberFn != nil {
+		return m.IsGroupPolicyMemberFn(ctx, policyAddr, memberAddr)
+	}
 	// Permissive default for unit tests; tag-budget tests override via a custom
 	// mock or rely on this default.
 	return true, nil
+}
+
+// GroupParentPolicy is the optional parent lookup x/commons implements.
+func (m mockCommonsKeeper) GroupParentPolicy(ctx context.Context, policyAddr string) (string, bool) {
+	if m.GroupParentPolicyFn != nil {
+		return m.GroupParentPolicyFn(ctx, policyAddr)
+	}
+	return "", false
 }
 
 func (m mockCommonsKeeper) IsGroupPolicyAddress(ctx context.Context, addr string) bool {

@@ -131,6 +131,20 @@ func (k Keeper) CreateStake(
 			return 0, fmt.Errorf("%w: project %d is %s and can no longer accept stakes",
 				types.ErrProjectTerminal, targetID, project.Status.String())
 		}
+		// Reverse of QualifiedReviewer's project-stake conflict gate: block
+		// opening a project stake while holding an unsettled review on a live
+		// initiative under that project, closing the approve-then-stake race
+		// without permanently banning future project stakes once settled.
+		if params.BlockReviewerProjectStake {
+			initID, hasReview, rErr := k.HasUnsettledReviewOnProject(ctx, staker.String(), targetID)
+			if rErr != nil {
+				return 0, rErr
+			}
+			if hasReview {
+				return 0, fmt.Errorf("%w: %s has an unsettled review on initiative %d under project %d and may not stake on this project until it settles",
+					types.ErrConflictOfInterest, staker.String(), initID, targetID)
+			}
+		}
 		// Same per-member cap for projects (shared seasonal reward pool)
 		memberTotal, tranches, err := k.stakerTotalsOnTarget(ctx, staker, targetType, targetID)
 		if err != nil {
@@ -149,6 +163,35 @@ func (k Keeper) CreateStake(
 		_, err := sdk.AccAddressFromBech32(targetIdentifier)
 		if err != nil {
 			return 0, fmt.Errorf("invalid member address: %w", err)
+		}
+		// A tombstoned address is no longer a member: the pool moved to the
+		// canonical address at finalization, and a new stake must name the
+		// address the member holds now.
+		if k.IsTombstoned(ctx, targetIdentifier) {
+			return 0, errorsmod.Wrapf(types.ErrStakeTargetTombstoned,
+				"%s migrated to %s", targetIdentifier, k.Canonical(ctx, targetIdentifier))
+		}
+		// A member stake backs a member. An address with no active member
+		// record earns nothing for its stakers, and a pool opened on one
+		// would be overwritten if a member later migrated to that address
+		// (FinalizeMigration moves the migrating member's pool onto it).
+		if targetAddr, tErr := sdk.AccAddressFromBech32(targetIdentifier); tErr != nil || !k.IsActiveMember(ctx, targetAddr) {
+			return 0, errorsmod.Wrapf(types.ErrStakeTargetNotMember, "%s", targetIdentifier)
+		}
+		// Reverse of QualifiedReviewer's assignee-member-stake conflict gate:
+		// block opening a member stake on an assignee while holding an
+		// unsettled review on any of their live initiatives, closing the
+		// approve-then-stake race before CompleteInitiative distributes
+		// member_stake_revenue_share.
+		if params.BlockReviewerAssigneeMemberStake {
+			initID, hasReview, rErr := k.HasUnsettledReviewOnAssignee(ctx, staker.String(), targetIdentifier)
+			if rErr != nil {
+				return 0, rErr
+			}
+			if hasReview {
+				return 0, fmt.Errorf("%w: %s has an unsettled review on initiative %d assigned to %s and may not stake on this member until it settles",
+					types.ErrConflictOfInterest, staker.String(), initID, targetIdentifier)
+			}
 		}
 		// Circular staking prevention: check if target already has an active
 		// member stake on the staker. This prevents A→B + B→A mutual inflation.
@@ -224,7 +267,7 @@ func (k Keeper) CreateStake(
 		// cheap to hold even though it is no longer free.
 		// Read raw (not GetMember) — a cap check must not ride the lazy-decay
 		// write path, and membership was already validated above.
-		stakerRecord, err := k.Member.Get(ctx, staker.String())
+		stakerRecord, err := k.Member.Get(ctx, k.Canonical(ctx, staker.String()))
 		if err != nil {
 			return 0, fmt.Errorf("failed to load member for content-stake cap: %w", err)
 		}

@@ -63,7 +63,7 @@ Each group (council or committee) carries metadata beyond basic membership:
 The module owns its proposal lifecycle end-to-end:
 
 1. **Submit** — a council member submits a proposal containing one or more messages
-2. **Vote** — council members cast weighted votes (YES, NO, ABSTAIN, NO_WITH_VETO)
+2. **Vote** — council members cast weighted votes (YES, NO, ABSTAIN, NO_WITH_VETO); members are recused from voting on proposals that target their own membership (`MsgUpdateGroupMembers` / golden-share rules) or approve their own `x/rep` project budget (`MsgApproveProjectBudget`)
 3. **Finalize** — proposals are accepted or rejected based on decision policy thresholds; early acceptance triggers when threshold is met before the deadline; EndBlocker auto-finalizes expired proposals
 4. **Execute** — anyone can execute an accepted proposal after `min_execution_period` elapses
 5. **Veto** — parent councils can bump the policy version, which invalidates any pending proposals created under the old version
@@ -113,6 +113,7 @@ When a group has `futarchy_enabled=true`:
 | Collection | Key | Value | Description |
 |------------|-----|-------|-------------|
 | `Groups` | `{council_name}` | `Group` | Council/committee with hierarchy, permissions, lifecycle |
+| `GroupsByParent` | `{parent_policy, council_name}` | `KeySet` | Derived index of child committees per parent policy (used by fail-closed `IsGroupOrRelatedMember`) |
 | `Members` | `{council_name, address}` | `Member` | O(1) member lookup per council |
 | `DecisionPolicies` | `{policy_address}` | `DecisionPolicy` | Voting rules for a policy |
 | `Proposals` | `{proposal_id}` | `Proposal` | All council proposals |

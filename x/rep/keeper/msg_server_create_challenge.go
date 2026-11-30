@@ -3,9 +3,11 @@ package keeper
 import (
 	"context"
 
+	commontypes "sparkdream/x/common/types"
 	"sparkdream/x/rep/types"
 
 	errorsmod "cosmossdk.io/errors"
+	"cosmossdk.io/math"
 )
 
 func (k msgServer) CreateChallenge(ctx context.Context, msg *types.MsgCreateChallenge) (*types.MsgCreateChallengeResponse, error) {
@@ -17,8 +19,11 @@ func (k msgServer) CreateChallenge(ctx context.Context, msg *types.MsgCreateChal
 		return nil, errorsmod.Wrap(err, "invalid challenger address")
 	}
 
-	// Validate staked DREAM amount
-	if msg.StakedDream == nil {
+	// Validate staked DREAM amount (anonymous shielded challenges carry 0 stake)
+	staked := math.ZeroInt()
+	if msg.StakedDream != nil && !msg.StakedDream.IsNil() {
+		staked = *msg.StakedDream
+	} else if !commontypes.IsShieldExec(ctx) {
 		return nil, errorsmod.Wrap(types.ErrInvalidAmount, "staked DREAM is required")
 	}
 
@@ -29,7 +34,7 @@ func (k msgServer) CreateChallenge(ctx context.Context, msg *types.MsgCreateChal
 		msg.InitiativeId,
 		msg.Reason,
 		msg.Evidence,
-		*msg.StakedDream,
+		staked,
 		msg.CriteriaId,
 	)
 	if err != nil {

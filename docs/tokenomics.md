@@ -11,7 +11,7 @@ Spark Dream uses two tokens with distinct purposes:
 | Transferable | Yes, freely | Limited (tips, gifts, bounties) |
 | External trading | Yes | No |
 | IBC enabled | Yes | No |
-| Primary use | Gas, governance, staking | Initiative rewards, conviction, reputation |
+| Primary use | Gas, governance, staking, treasury and sponsor pay for completed work | Initiative rewards, conviction, reputation |
 | Value anchor | Market price | Contribution-backed |
 
 ## SPARK Token
@@ -34,6 +34,9 @@ Community Pool is distributed to councils via x/split on chain start:
 ├── Commons Council (50%):    47,500,000 SPARK
 ├── Technical Council (30%):  28,500,000 SPARK
 └── Ecosystem Council (20%):  19,000,000 SPARK
+
+Each figure is the pillar's share: 5% of it goes to the pillar's Operations
+Committee (split weights 475 / 25, 285 / 15, 190 / 10 out of 1,000).
 ```
 
 ### Founder Allocation Details
@@ -69,10 +72,17 @@ Distribution of Inflation + Fees:
 ├── Validators/Delegators: 85%
 └── Community Pool: 15%
 
-Community Pool → x/split:
-├── Commons Council:    50%
-├── Technical Council:  30%
-└── Ecosystem Council:  20%
+Community Pool, each block, in this order:
+├── x/shield gas reserve: up to 200 SPARK per day while shielded execution
+│   is enabled
+├── x/rep bonded-role reward pools: up to 50% of the pool's daily inflation
+│   income (role_reward_inflation_share), only while the pools have headroom
+├── x/federation bridge-operator pool: up to 5% of the same income
+│   (operator_reward_inflation_share), under the same headroom rule
+└── x/split distributes everything that remains:
+    ├── Commons Council:    50%
+    ├── Technical Council:  30%
+    └── Ecosystem Council:  20%
 ```
 
 **SECURITY: Immutable Inflation Parameters**
@@ -103,7 +113,8 @@ so those values change only through a chain upgrade. See
 3. **Staking**: Delegate to validators for rewards
    - Council and committee treasuries may also delegate, through x/commons proposals. All treasuries together are capped at 20% of total bonded stake, their stake has no x/gov voting power, and the rewards are paid into the treasury. See [x-commons-spec.md](x-commons-spec.md) §7.2.
 4. **Treasury**: Fund external expenses (audits, infrastructure)
-5. **Permanent copies** (x/storage): a request burns a flat request fee (also charged for an added source and a non-requester's dispute) and escrows a per-byte copy fee. The copy fee is paid to the council that funds the storage operator when the copy settles, refunded when the request closes without a copy, and burned when the file is flagged as removed content after an operator has claimed it. See [x-storage-spec.md](x-storage-spec.md) §3.4.
+5. **Pay for completed work** (x/rep): SPARK reaches contributors alongside the DREAM an initiative mints, and is never minted for it. A council that approves a budget-backed project with a SPARK budget escrows that SPARK from its treasury, within its per-epoch spend limit; initiatives reserve from it and the assignee is paid on completion, the rest returns to the treasury. Any member or group may also sponsor a single initiative with its own SPARK, the only route for work no council approved. Treasury SPARK per initiative is capped by tier (20 / 200 / 1,200 / 8,000 SPARK), in SPARK terms that deliberately do not track the DREAM budgets: DREAM has no price in SPARK. See [x-rep-spec.md](x-rep-spec.md), "SPARK Pay".
+6. **Permanent copies** (x/storage): a request burns a flat request fee (also charged for an added source and a non-requester's dispute) and escrows a per-byte copy fee. The copy fee is paid to the council that funds the storage operator when the copy settles, refunded when the request closes without a copy, and burned when the file is flagged as removed content after an operator has claimed it. See [x-storage-spec.md](x-storage-spec.md) §3.4.
 
 ## DREAM Token
 
@@ -123,8 +134,14 @@ Supply Dynamics:
 
 ```
 1. INITIATIVE COMPLETION (Primary)
+   ├── Season cap: 100,000 DREAM for all members; one member's completions
+   │   may mint at most 15% of it (max_member_initiative_reward_share)
    ├── Completer reward: Budget × 90% (completer_share; no reputation multiplier — see Budget to Reward Calculation)
-   └── Treasury share: Budget × 10% (recycled, not minted — see Treasury Recycling)
+   ├── Treasury share: Budget × 10% (minted into the x/rep treasury, then recycled — see Treasury Recycling)
+   ├── Staker completion bonus: up to Budget × 10%, capped at 3 × the
+   │   external stake; nothing when no external staker holds conviction
+   └── Review fee: Budget × 5% × the tier's reward_multiplier, to the
+       reviewers who filed a verdict
 
 2. SEASONAL STAKING REWARD POOL
    ├── Budget per season: the smallest of 5% of last season's non-staking mints,
@@ -154,10 +171,15 @@ Supply Dynamics:
    See x-rep-spec.md "Committee Incentive Structure" for details.
 
 4. PARTICIPATION REWARDS
-   ├── Voting in governance
    ├── Jury duty: per-seat share of the disputed budget, paid only to
    │   jurors who vote (no JURY_DUTY interim)
-   └── Season-end bonuses
+   ├── Referral: 5% of an invitee's earnings to the inviter, for the
+   │   accountability window (1 season)
+   ├── Federation verifier stipend: 5 DREAM per eligible verifier per
+   │   reward epoch, at most 100 DREAM per epoch in total
+   └── Forum curation reward: 5 DREAM (curation_dream_reward)
+
+   Voting in governance earns XP (x/season), not DREAM.
 
    Challenger reward (budget x 20%) on an upheld initiative challenge:
    ├── Booked against max_initiative_rewards_per_season
@@ -172,6 +194,8 @@ Supply Dynamics:
    ├── Funded from treasury first; mint remainder
    ├── Distributed to top nominations by conviction
    ├── Max recipients: 20 per season
+   ├── Max per member: 20% of the budget across all their nominations;
+   │   the rest of a capped member's share is not paid or minted
    ├── Min conviction threshold: 50.0
    └── Triggered during season transition (PhaseRetroRewards)
 ```
@@ -180,26 +204,29 @@ Supply Dynamics:
 
 ```
 1. SLASHING PENALTIES
-   ├── Minor: 5% of balance
-   ├── Moderate: 15% of balance
-   ├── Severe: 30% of balance
-   └── Zeroing: 100% of balance
+   ├── Zeroing: 100% of balance, locks included
+   ├── Bond slashes: the slashed part of a role bond, an author bond or a
+   │   self-assign bond is burned from that bond
+   └── A demotion or an upheld initiative challenge cuts reputation by 30%
+       (severe_slash_penalty) and burns no DREAM balance
 
 2. FAILED CHALLENGES
    └── Challenger stake burned if challenge rejected
 
 3. FAILED INVITATIONS
-   └── Inviter stake burned if invitee misbehaves (capped at the
-       inviter's unlocked balance; locked DREAM backs other escrows)
+   ├── The stake stays locked after acceptance until the outcome is known
+   ├── Invitee reaches PROVISIONAL: whole stake released, credit returned
+   ├── Invitee zeroed in the accountability window: whole stake burned
+   └── Window closes with neither: 15% burned, the rest released
 
    Burns come out of unlocked DREAM only. A slash burns the lock of the
    escrow being slashed, never another one (BurnLockedDREAM).
 
 4. UNSTAKED DECAY
-   ├── Rate: 0.2% per epoch (~73% annualized)
+   ├── Rate: 0.2% per epoch (~52% a year compounded)
    └── Applied to unstaked DREAM only
 
-5. STAKED DECAY (NEW)
+5. STAKED DECAY
    ├── Rate: 0.025% per epoch (~8.7% annualized)
    ├── Applied to stake records (not bonds or escrow)
    ├── Active stakers outpace decay with seasonal rewards
@@ -217,8 +244,12 @@ Supply Dynamics:
    ├── Trigger: Treasury balance > MaxTreasuryBalance (100,000 DREAM)
    └── Excess burned each epoch in EndBlocker
 
-9. COSMETIC PURCHASES (Optional)
-   └── Titles, badges, profile items
+9. CREATION FEES
+   ├── Project: 5 DREAM
+   ├── Initiative on a permissionless project: 1 DREAM (Apprentice),
+   │   3 DREAM (Standard)
+   ├── Tag: 10 DREAM
+   └── Guild: 100 DREAM; username: 10 DREAM (x/season)
 ```
 
 ### Transfer Rules
@@ -267,7 +298,8 @@ PROHIBITED:
 ### DREAM Decay Mechanism
 
 ```go
-// Applied lazily via GetMember/GetBalance (not bulk EndBlocker)
+// Applied once per epoch by a bulk EndBlocker pass split across blocks;
+// member reads apply any pending decay lazily, so balances are always exact
 func ApplyDREAMDecay(member) {
     epochsElapsed := currentEpoch - member.LastDecayEpoch
 
@@ -310,7 +342,9 @@ Purpose of decay:
 - **Staked decay** (0.025%/epoch): Prevents infinite compounding — stakers earning the
   full 0.05%/epoch seasonal yield outpace it, but idle/abandoned stakes erode over time. Applies
   to stake records only: bonds and escrow (bonded roles, invitations, challenges,
-  bounties) keep their face value and shrink only when slashed
+  bounties) keep their face value and shrink only when slashed. A role bond is
+  not a way around decay: each role's bond is capped and an idle holder's bond is
+  unbonded back to the liquid balance (x-rep-spec.md, "Idle-bond limits")
 - **Grace period** (30 epochs): Gives new members time to earn and stake DREAM before
   decay applies, preventing onboarding friction
 - Creates real system-wide burn pressure regardless of staking behavior
@@ -350,7 +384,9 @@ All future DREAM must be earned through contribution.
 └──────────────────────┴───────┴────────────┴─────────┘
 
 Credits allow inviting new members.
-Replenished as invitees become Established.
+One credit returns when an invitee reaches Provisional, and each season
+resets a member's credits to the allowance of their trust level
+(0 / 5 / 10 / 10 / 20 from New to Core).
 ```
 
 ## Treasury Recycling
@@ -419,6 +455,54 @@ it was never built, and the `min_reputation_multiplier` param that would have
 floored it was removed as dead. The season cap `max_initiative_rewards_per_season`
 bounds the total minted either way.
 
+### SPARK Alongside the DREAM Reward
+
+The budget above is DREAM and it is minted. An initiative may also pay its
+assignee SPARK, which is never minted: every amount was escrowed first.
+
+```
+Two payers:
+
+1. PROJECT SPARK (budget-backed projects)
+   ├── Source: the treasury of the council or Operations Committee that
+   │           approves the project, moved into escrow at approval
+   ├── Limit:  the body's MaxSpendPerEpoch (10,000 SPARK for an Operations
+   │           Committee, 500,000 for a council, at the bootstrap values)
+   ├── Each initiative reserves a spark_reward at creation:
+   │   ├── at most its DREAM share of the project
+   │   │   (spark_reward / approved_spark <= budget / approved_budget)
+   │   └── at most its tier's max_spark
+   └── Unspent SPARK returns to the treasury when the project ends
+
+2. SPONSORSHIP (any initiative, the only route for permissionless work)
+   ├── Source: an active member's own SPARK, or a treasury by proposal
+   ├── Not the assignee, apprentice or either creator; a body never
+   │   sponsors work held by one of its own members
+   ├── Minimum 1 SPARK; reclaimable while the initiative is unassigned
+   └── A body's sponsorship counts toward the tier's max_spark
+
+Tier caps on treasury SPARK per initiative:
+├── Apprentice: 20 SPARK
+├── Standard:   200 SPARK
+├── Expert:     1,200 SPARK
+└── Epic:       8,000 SPARK
+
+Example (project approved with 1,000 DREAM and 500 SPARK):
+├── Initiative budget: 100 DREAM (a tenth of the project), Standard tier
+├── Largest spark_reward: min(50 share, 200 tier cap) = 50 SPARK
+└── On completion the assignee receives 90 DREAM and 50 SPARK
+```
+
+SPARK is paid in full and liquid at the same point as the DREAM reward, so it
+passes the same conviction, review and challenge-period conditions, and it is
+refunded or released on every other outcome. There is no tax, treasury share
+or recipient limit on it: those rules keep DREAM from becoming a currency,
+and SPARK already is one. The tier caps are set in SPARK terms and
+deliberately do not track the DREAM budgets, so that no DREAM price in SPARK
+can be read off them. Why it exists: members who do the work earn DREAM,
+while x/gov votes by staked SPARK; this is how SPARK reaches contributors.
+See [x-rep-spec.md](x-rep-spec.md), "SPARK Pay".
+
 ### Staker Reward Calculation
 
 ```
@@ -464,17 +548,18 @@ ships, is then what makes a stake worth holding.
 Stake Amount: S (DREAM)
 Time Staked: T (epochs)
 Half-Life: H (7 epochs)
-Staker Reputation: R
-Reputation Weight: W = sqrt(R) / 10 + 1 (1.0 to ~2.0 range)
+Staker Reputation in the initiative's tags: R
+Reputation Weight: W = 1 + R / 1000 (1.0 for an untagged initiative)
 
-Raw Conviction = S × (1 - 0.5^(T/H))
-Weighted Conviction = sqrt(Raw) × W
+Time Factor = min(1, T / (2 × H))   (linear; full weight after 2 half-lives)
+Raw Conviction = S × Time Factor × W   (summed over the staker's stakes)
+Conviction = sqrt(Raw)   (per staker, capped at 35% of the required amount)
+Required Conviction = 0.2 × sqrt(Budget)   (conviction_per_dream)
 
 Example after 7 epochs:
-├── Stake: 1000 DREAM
-├── Raw: 1000 × (1 - 0.5) = 500
-├── After sqrt: sqrt(500) = 22.4
-├── With rep weight 1.5: 22.4 × 1.5 = 33.6 conviction units
+├── Stake: 1000 DREAM, reputation 100 (W = 1.1)
+├── Raw: 1000 × 0.5 × 1.1 = 550
+├── After sqrt: sqrt(550) = 23.5 conviction units
 ```
 
 ## Economic Sustainability
@@ -501,7 +586,32 @@ Total to councils: ~615K SPARK/year
 ├── Commons (50%): ~307K SPARK
 ├── Technical (30%): ~185K SPARK
 └── Ecosystem (20%): ~123K SPARK
+
+This is the ceiling. Before x/split runs, x/rep may claim up to half of the
+pool's inflation income (300K of the 600K above) for bonded-role pay,
+x/federation up to 5% of it for bridge operators, and x/shield up to
+200 SPARK a day for its gas reserve. Each takes only what its pools have
+room for, so with idle roles the councils receive close to the full amount.
 ```
+
+### Treasury Outflow (SPARK)
+
+A council or Operations Committee spends SPARK only by proposal and inside
+its per-epoch limit (`MaxSpendPerEpoch`). These outflows all draw on that one
+allowance:
+
+```
+├── Direct spends (MsgSpendFromCommons)
+├── Recurring spends (each claim is checked and debited)
+├── Treasury staking (a delegation counts as a spend; rewards return)
+├── Project SPARK escrowed when a project is approved
+│   (returned if unspent, so only what assignees earn is an outflow)
+└── Initiative sponsorships
+```
+
+Paying contributors therefore competes with the other uses of the same
+epoch allowance, and cannot exceed it. A tag budget a body funds in x/rep is
+escrowed by proposal as well, but is not debited from the allowance.
 
 ### DREAM Equilibrium
 
@@ -588,7 +698,9 @@ Key Metrics to Monitor (via QueryDreamSupplyStats, QueryMintBurnRatio):
    └── Can't create budget from nothing
 
 2. External conviction required (50%)
-   └── Need non-affiliated stakers
+   ├── Need non-affiliated stakers
+   └── A NEW staker counts for 25% and a PROVISIONAL one for 50%
+       toward this floor, so freshly invited accounts cannot fill it
 
 3. Reputation gates rewards
    └── Below the tier's min_reputation = cannot take the initiative
@@ -598,16 +710,24 @@ Key Metrics to Monitor (via QueryDreamSupplyStats, QueryMintBurnRatio):
 
 5. Human verification
    └── No auto-completion
+
+6. SPARK on an initiative is bounded three ways
+   ├── It comes only from an escrow a treasury or a sponsor paid into
+   │   (a permissionless project never holds project SPARK)
+   ├── A project creator cannot concentrate the project's SPARK in one
+   │   small initiative: the share rule ties it to the DREAM budget
+   └── A committee cannot attach a large SPARK reward to a weakly gated
+       tier: max_spark caps what one completion can extract
 ```
 
 ### Preventing Sybil Attacks
 
 ```
-1. Invitation cost (stake required)
+1. Invitation cost (stake required, 1.1x more per invitation)
 2. Time to build trust (seasons)
 3. Invitation chain tracking
-4. Cascading inviter penalties
-5. Behavioral correlation detection
+4. Inviter stake at risk (burned if the invitee is zeroed)
+5. Discounted external conviction from NEW and PROVISIONAL stakers
 6. Quadratic influence (diminishing returns)
 ```
 
@@ -617,14 +737,16 @@ Key Metrics to Monitor (via QueryDreamSupplyStats, QueryMintBurnRatio):
 Attack: Create fake initiative, complete yourself
 
 Requirements:
-├── Project with approved budget (need Ops approval)
-├── External conviction (need non-affiliated stakers)
+├── Project with approved budget (need Ops approval), or a permissionless
+│   project (ESTABLISHED creator, Standard tier at most, 25% self-assign bond)
+├── External conviction (need non-affiliated stakers; 75% and at least
+│   three independent stakers when self-assigned)
 ├── Pass challenge period (human review possible)
 
 Even if successful:
+├── One account mints at most 15% of the season cap
 ├── Low reputation = locked out of the higher tiers
-├── Budget comes from existing pool
-├── Multiple attempts trigger detection
+├── All initiative minting is bounded by the season cap
 └── Inviter at risk if new account
 
 Conclusion: Not profitable at scale
@@ -659,10 +781,16 @@ Initiative Tiers:
 ├── MaxBudget per tier
 ├── ReputationCap per tier
 ├── RewardMultiplier per tier (scales the review fee pool, not the completer reward)
+├── MaxSpark per tier: Currently 20 / 200 / 1,200 / 8,000 SPARK (treasury SPARK
+│   one initiative may carry; governance only)
+
+SPARK Pay:
+├── MinInitiativeSponsorship: Currently 1 SPARK (operational; 0 disables)
 
 Conviction:
 ├── HalfLifeEpochs: Currently 7
-├── ExternalConvictionRatio: Currently 50%
+├── ExternalConvictionRatio: Currently 50% (75% for self-assigned work)
+├── MaxConvictionSharePerMember: Currently 35%
 
 Challenges:
 ├── MinChallengeStake: Currently 50 DREAM
@@ -673,21 +801,23 @@ Challenges:
 ### Change Process
 
 ```
-Parameter Tweaks:
-├── Proposer: Operations Committee
-├── Approval: 60% committee vote
-├── Timeline: 1 week voting
-├── Veto: Council can veto
+Operational Parameters (MsgUpdateOperationalParams):
+├── Signer (x/rep): one member of the Commons Operations Committee, the
+│   committee or Commons Council policy (an executed proposal), or x/gov
+├── Out of its reach: epoch_blocks (fixed at genesis) and
+│   season_duration_epochs (governance only)
+├── A committee proposal passes at 50% of the committee, with 5 days of
+│   voting and 1 day before execution (mainnet)
 
-Structural Changes:
-├── Proposer: Any council member
-├── Approval: 66% council vote
-├── Timeline: 2 weeks voting
-├── Veto: Cross-council veto period
+Governance-Only Parameters (MsgUpdateParams):
+├── Proposer: any SPARK holder (x/gov deposit)
+├── Approval: x/gov vote of staked SPARK
+├── Timeline: 5 days voting (mainnet)
+├── Examples: tier configs incl. MaxSpark, self-assign bond rates,
+│   invitation_stake_burn_rate, role bond caps
 
-Economic Changes (major):
-├── Proposer: Council proposal
-├── Approval: 75% cross-council
-├── Timeline: 1 month
-├── Implementation: Phased rollout
+Immutable (chain upgrade only):
+├── SPARK inflation bounds (x/guardian rejects any change)
+├── Committee size limits (2-5 members)
+├── The CC0 content license
 ```

@@ -583,6 +583,7 @@ if [ -n "$SLASH_POST_ID" ]; then
         "$SLASH_POST_ID" \
         "1" \
         "Post-conviction slash e2e: hidden by sentinel1" \
+        --gas 400000 \
         --from sentinel1 \
         --chain-id $CHAIN_ID \
         --keyring-backend test \

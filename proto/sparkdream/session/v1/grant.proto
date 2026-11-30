@@ -92,6 +92,27 @@ message SessionKeyPayload {
   // false. Lands with P6's universal MsgRevokeGrant; reserved here so the
   // proto wire shape is locked at P1.
   bool allow_self_revoke = 7;
+
+  // Optional user-chosen per-session value budgets (Layer 3 defense). Zero
+  // means no additional per-session cap beyond any module-level protocol
+  // ceiling. Cumulative spent counters live in stored-only SessionBudgetUsage
+  // state (never inside this signed MsgCreateGrant payload).
+  string max_spark_per_exec = 8 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+  string max_spark_total = 9 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+  string max_dream_per_exec = 10 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+  string max_dream_total = 11 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
 }
 
 // RecurringPullPayload — a granter-authorized periodic SendCoins to a

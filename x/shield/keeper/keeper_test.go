@@ -219,11 +219,17 @@ func TestPendingNullifiers(t *testing.T) {
 func TestPruneEpochScopedNullifiers(t *testing.T) {
 	f := initFixture(t)
 
-	// Record nullifiers for epoch-scoped domain 31 (anonymous proposals) and global domain 41 (rep challenges)
-	// Domain 31 is EPOCH scoped (window 1), domain 41 is GLOBAL scoped
+	// Register a GLOBAL-scoped test domain (99) alongside EPOCH-scoped domain 31
+	require.NoError(t, f.keeper.SetShieldedOp(f.ctx, types.ShieldedOpRegistration{
+		MessageTypeUrl:     "/sparkdream.test.v1.MsgGlobalOp",
+		ProofDomain:        types.ProofDomain_PROOF_DOMAIN_TRUST_TREE,
+		NullifierDomain:    99,
+		NullifierScopeType: types.NullifierScopeType_NULLIFIER_SCOPE_GLOBAL,
+		Active:             true,
+	}))
 	require.NoError(t, f.keeper.RecordNullifier(f.ctx, 31, 5, "old_epoch", 10))
 	require.NoError(t, f.keeper.RecordNullifier(f.ctx, 31, 10, "current_epoch", 20))
-	require.NoError(t, f.keeper.RecordNullifier(f.ctx, 41, 0, "global_null", 15))
+	require.NoError(t, f.keeper.RecordNullifier(f.ctx, 99, 0, "global_null", 15))
 
 	// Prune epoch-scoped nullifiers older than epoch 10
 	err := f.keeper.PruneEpochScopedNullifiers(f.ctx, 10)
@@ -234,7 +240,7 @@ func TestPruneEpochScopedNullifiers(t *testing.T) {
 	// Current epoch-scoped nullifier should remain
 	require.True(t, f.keeper.IsNullifierUsed(f.ctx, 31, 10, "current_epoch"))
 	// Global-scoped nullifier should remain (not pruned)
-	require.True(t, f.keeper.IsNullifierUsed(f.ctx, 41, 0, "global_null"))
+	require.True(t, f.keeper.IsNullifierUsed(f.ctx, 99, 0, "global_null"))
 }
 
 // --- Rate Limit Tests ---

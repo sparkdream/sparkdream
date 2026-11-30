@@ -116,9 +116,10 @@ func TestRoleActivity_CurationOverturnNoCooldown(t *testing.T) {
 }
 
 // FRM-101: a confirmed curation proposal is not a verdict on a contested
-// action, so it must not clear the overturn streak (a sentinel could
-// otherwise launder every overturned hide with one confirmed curation). It
-// still counts as upheld in the accuracy ring.
+// action, so it must not clear the overturn streak, credit the rolling
+// accuracy ring, or increment EpochAppealsResolved (a sentinel + 2-hop thread
+// author could otherwise manufacture 100% accuracy and farm the sentinel SPARK
+// pool with zero moderation work).
 func TestRoleOutcome_ConfirmedCurationKeepsOverturnStreak(t *testing.T) {
 	f := raFixture(t)
 	addr := "curation-streak"
@@ -132,9 +133,10 @@ func TestRoleOutcome_ConfirmedCurationKeepsOverturnStreak(t *testing.T) {
 	require.Equal(t, uint64(2), ra.ConsecutiveOverturns, "a confirmed curation must not reset the overturn streak")
 	require.Zero(t, ra.ConsecutiveUpheld)
 	require.Equal(t, uint64(1), ra.UpheldActions[types.ActionKindForumCuration])
+	require.Equal(t, uint64(2), ra.EpochAppealsResolved, "confirmed curation must not bump EpochAppealsResolved")
 	epoch := uint64(f.ctx.BlockHeight() / 10)
 	upheld, overturned := f.keeper.GetRoleWindowedAccuracy(f.ctx, raRole, addr, epoch, 1)
-	require.Equal(t, uint64(1), upheld)
+	require.Equal(t, uint64(0), upheld, "confirmed curation must not credit the contested-verdict accuracy ring")
 	require.Equal(t, uint64(2), overturned)
 
 	// A third overturn still demotes.

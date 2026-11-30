@@ -243,6 +243,10 @@ if [ -z "$EXISTING_MEMBER" ]; then
         exit 1
     fi
 
+    # The inviter's stake stays locked through acceptance (it is settled on
+    # the invitee's outcome, not at acceptance), so record it first.
+    ALICE_STAKED_PRE_ACCEPT=$($BINARY query rep get-member $ALICE_ADDR --output json | jq -r '.member.staked_dream // "0"')
+
     echo ""
     echo "Invitee1 accepts invitation, agreeing to CC0..."
     ACCEPT_RES=$($BINARY tx rep accept-invitation --gas 400000 \
@@ -267,6 +271,21 @@ if [ -z "$EXISTING_MEMBER" ]; then
     fi
 
     echo "[ OK ] Invitation accepted at block: $ACCEPTED_AT"
+
+    # Acceptance neither burns nor releases the stake: the invitation is
+    # marked stake_held and the inviter's locked DREAM is unchanged.
+    # (proto3 omits a false bool, hence the default.)
+    STAKE_HELD=$(echo "$UPDATED_INVITATION" | jq -r '.invitation.stake_held // false')
+    if [ "$STAKE_HELD" != "true" ]; then
+        echo "[FAIL] FAILURE: accepted invitation should have stake_held = true, got $STAKE_HELD"
+        exit 1
+    fi
+    ALICE_STAKED_POST_ACCEPT=$($BINARY query rep get-member $ALICE_ADDR --output json | jq -r '.member.staked_dream // "0"')
+    if [ "$ALICE_STAKED_POST_ACCEPT" != "$ALICE_STAKED_PRE_ACCEPT" ]; then
+        echo "[FAIL] FAILURE: inviter staked DREAM changed on acceptance ($ALICE_STAKED_PRE_ACCEPT -> $ALICE_STAKED_POST_ACCEPT); the stake should stay locked"
+        exit 1
+    fi
+    echo "[ OK ] Invitation stake held after acceptance (inviter staked DREAM still $ALICE_STAKED_POST_ACCEPT)"
 else
     echo "[INFO]  Invitee1 is already a member, skipping acceptance"
 fi

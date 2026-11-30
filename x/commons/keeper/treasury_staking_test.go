@@ -809,10 +809,9 @@ func TestDelegateTreasury_EpochSpendLimit(t *testing.T) {
 	require.NoError(t, err)
 
 	// The next day the budget is back.
-	tomorrow := f.ctx.WithBlockTime(f.ctx.BlockTime().Add(20 * time.Hour))
-	if tomorrow.BlockTime().Unix()/86400 == f.ctx.BlockTime().Unix()/86400 {
-		tomorrow = f.ctx.WithBlockTime(f.ctx.BlockTime().Add(23 * time.Hour))
-	}
+	g.CurrentTermExpiration = f.ctx.BlockTime().Add(48 * time.Hour).Unix()
+	require.NoError(t, f.k.Groups.Set(f.ctx, "Stakers", g))
+	tomorrow := f.ctx.WithBlockTime(f.ctx.BlockTime().Add(24 * time.Hour))
 	_, err = f.ms.DelegateTreasury(tomorrow, &types.MsgDelegateTreasury{Authority: f.policy, ValidatorAddress: second, Amount: uspark(100)})
 	require.NoError(t, err)
 }

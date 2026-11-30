@@ -300,6 +300,8 @@ type mockRepKeeper struct {
 	aliases   map[string]string
 	inactive  map[string]bool
 	repScores map[string]map[string]string
+	// invitedBy maps a member address to the address that invited it.
+	invitedBy map[string]string
 }
 
 // The mock mirrors x/rep's RecordRoleOutcome closely enough for federation's
@@ -310,10 +312,11 @@ type mockRepKeeper struct {
 // action and verdict, and that it reads the results back correctly.
 
 func (m *mockRepKeeper) RecordRoleAction(_ context.Context, roleType reptypes.RoleType, addr, kind string) error {
-	ra := m.getOrInitRoleActivity(roleType, addr)
+	canon := m.canonical(addr)
+	ra := m.getOrInitRoleActivity(roleType, canon)
 	ra.EpochActions[kind]++
 	ra.TotalActions[kind]++
-	m.roleActivities[mockBondedRoleKey(roleType, addr)] = ra
+	m.roleActivities[mockBondedRoleKey(roleType, canon)] = ra
 	return nil
 }
 
@@ -372,10 +375,11 @@ func (m *mockRepKeeper) SeedRoleActivity(roleType reptypes.RoleType, addr string
 }
 
 func (m *mockRepKeeper) GetRoleActivity(_ context.Context, roleType reptypes.RoleType, addr string) (reptypes.RoleActivity, error) {
-	if ra, ok := m.roleActivities[mockBondedRoleKey(roleType, addr)]; ok {
+	canon := m.canonical(addr)
+	if ra, ok := m.roleActivities[mockBondedRoleKey(roleType, canon)]; ok {
 		return ra, nil
 	}
-	return reptypes.RoleActivity{RoleType: roleType, Address: addr}, nil
+	return reptypes.RoleActivity{RoleType: roleType, Address: canon}, nil
 }
 
 func (m *mockRepKeeper) RoleOverturnCooldownUntil(_ context.Context, roleType reptypes.RoleType, addr string) int64 {
@@ -432,6 +436,21 @@ func (m *mockRepKeeper) canonical(addr string) string {
 	return addr
 }
 
+func (m *mockRepKeeper) Canonical(_ context.Context, addr string) string {
+	return m.canonical(addr)
+}
+
+func (m *mockRepKeeper) RecentAddressesOf(_ context.Context, addr string) []string {
+	canon := m.canonical(addr)
+	out := []string{canon}
+	for old, to := range m.aliases {
+		if to == canon && old != canon {
+			out = append(out, old)
+		}
+	}
+	return out
+}
+
 func (m *mockRepKeeper) CanActAs(_ context.Context, signer, stored string) bool {
 	if signer == "" || stored == "" {
 		return false
@@ -451,7 +470,7 @@ func (m *mockRepKeeper) IsActiveMember(_ context.Context, addr sdk.AccAddress) b
 }
 
 func (m *mockRepKeeper) GetMember(_ context.Context, addr sdk.AccAddress) (reptypes.Member, error) {
-	return reptypes.Member{Address: addr.String(), JoinedAt: 1_700_000_000, ReputationScores: m.repScores[addr.String()]}, nil
+	return reptypes.Member{Address: addr.String(), JoinedAt: 1_700_000_000, ReputationScores: m.repScores[addr.String()], InvitedBy: m.invitedBy[addr.String()]}, nil
 }
 
 func (m *mockRepKeeper) GetTrustLevel(_ context.Context, _ sdk.AccAddress) (reptypes.TrustLevel, error) {

@@ -143,4 +143,9 @@ var (
 
 	// Peer channel pin (FED-106)
 	ErrPeerChainIdMismatch = errors.Register(ModuleName, 2405, "the federation channel's light client does not name the peer's expected_chain_id")
+
+	// ErrVerifierNotIndependent refuses a verifier who invited the submitting
+	// operator or was invited by it, so the item stays open for one at arm's
+	// length.
+	ErrVerifierNotIndependent = errors.Register(ModuleName, 2406, "verifier is the submitting operator's inviter or invitee")
 )

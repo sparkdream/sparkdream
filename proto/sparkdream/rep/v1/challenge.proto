@@ -37,6 +37,17 @@ message Challenge {
   // zero value (OPEN, on chains predating the snapshot) also restores
   // IN_REVIEW, the historical behaviour.
   InitiativeStatus status_before_challenge = 12;
+
+  // True when this challenge was filed anonymously through x/shield.
+  // Anonymous challenges require ESTABLISHED+ ZK membership, carry zero DREAM
+  // stake and pay zero challenger DREAM reward (eliminating self-challenge
+  // profit while letting whistleblowers contest collusion rings safely).
+  bool anonymous = 13;
+
+  // Initiative.review_round when this challenge was filed. Used to scope the
+  // anonymous-challenge rate limit per review round rather than for the
+  // initiative's whole lifetime.
+  uint32 review_round = 14;
 }
 
 enum ChallengeStatus {

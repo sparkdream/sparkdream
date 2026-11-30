@@ -55,4 +55,8 @@ var (
 	ErrTooManyTreasuryValidators = errors.Register(ModuleName, 1802, "group treasury is staked with too many validators")
 	ErrNotTreasury               = errors.Register(ModuleName, 1803, "address is not a group treasury")
 	ErrInvalidTreasuryStake      = errors.Register(ModuleName, 1804, "invalid treasury staking request")
+
+	// Project approval proposals (project_recusal.go)
+	ErrProjectApprovalNotAlone = errors.Register(ModuleName, 1900, "MsgApproveProjectBudget must be the only message of its proposal")
+	ErrProjectNotApprovable    = errors.Register(ModuleName, 1901, "project cannot be approved by proposal")
 )

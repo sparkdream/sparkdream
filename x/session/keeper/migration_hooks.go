@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"cosmossdk.io/collections"
@@ -213,6 +214,14 @@ func (k Keeper) rekeyGrant(ctx context.Context, g types.Grant, granter, grantee 
 		return err
 	}
 	creator, creatorErr := k.GrantCreatorModule.Get(ctx, g.Id)
+	// The Layer 3 value-budget usage of a session key belongs to the grant
+	// id as well: deleteGrant removes it, so it is read here and written
+	// back, or a granter's key migration would reset max_spark_total and
+	// max_dream_total.
+	usage, usageErr := k.SessionBudgetUsage.Get(ctx, g.Id)
+	if usageErr != nil && !errors.Is(usageErr, collections.ErrNotFound) {
+		return usageErr
+	}
 	if err := k.deleteGrant(ctx, g); err != nil {
 		return err
 	}
@@ -228,6 +237,11 @@ func (k Keeper) rekeyGrant(ctx context.Context, g types.Grant, granter, grantee 
 	}
 	for _, b := range buckets {
 		if err := k.EpochSpendByGrant.Set(ctx, b.key, b.val); err != nil {
+			return err
+		}
+	}
+	if usageErr == nil {
+		if err := k.SessionBudgetUsage.Set(ctx, g.Id, usage); err != nil {
 			return err
 		}
 	}

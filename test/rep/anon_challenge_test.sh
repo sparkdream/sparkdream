@@ -2,15 +2,11 @@
 
 echo "--- TESTING: ANONYMOUS REP CHALLENGE VIA X/SHIELD ---"
 echo ""
-echo "Tests anonymous challenge operations through MsgShieldedExec:"
-echo "  1. Immediate mode rejected (MsgCreateChallenge is ENCRYPTED_ONLY)"
-echo "  2. Verify shielded op registration for challenges"
-echo "  3. Verify ENCRYPTED_ONLY batch mode enforcement"
-echo ""
-echo "NOTE: MsgCreateChallenge requires ENCRYPTED_ONLY batch mode (max privacy)."
-echo "      Actual encrypted batch execution requires DKG completion, which is"
-echo "      tested separately in test/shield/encrypted_batch_test.sh."
-echo "      This test verifies the enforcement of the ENCRYPTED_ONLY constraint."
+echo "Tests anonymous whistleblower challenge configuration & guards:"
+echo "  1. Verify MsgCreateChallenge is registered active with EITHER batch mode, domain 41, min_trust_level 2"
+echo "  2. Insufficient min_trust_level (< 2) rejected in immediate mode"
+echo "  3. Verify EPOCH nullifier scope for anonymous whistleblower challenges"
+echo "  4. Direct (non-shield) zero-stake challenge is rejected"
 echo ""
 
 # === 0. SETUP ===
@@ -122,7 +118,7 @@ DUMMY_PROOF=$(python3 -c "print('aa' * 128)")
 DUMMY_MERKLE_ROOT="0000000000000000000000000000000000000000000000000000000000000001"
 
 # =========================================================================
-# TEST 1: Verify MsgCreateChallenge is registered as ENCRYPTED_ONLY
+# TEST 1: Verify MsgCreateChallenge is registered active as EITHER (min_trust_level=2)
 # =========================================================================
 echo "--- TEST 1: Verify MsgCreateChallenge registration ---"
 
@@ -135,31 +131,33 @@ else
     BATCH_MODE=$(echo "$OP_QUERY" | jq -r '.registration.batch_mode // empty')
     IS_ACTIVE=$(echo "$OP_QUERY" | jq -r '.registration.active // "false"')
     NULL_DOMAIN=$(echo "$OP_QUERY" | jq -r '.registration.nullifier_domain // "0"')
-    NULL_SCOPE=$(echo "$OP_QUERY" | jq -r '.registration.nullifier_scope_type // empty')
+    NULL_SCOPE=$(echo "$OP_QUERY" | jq -r '.registration.nullifier_scope_type // "NULLIFIER_SCOPE_EPOCH"')
+    MIN_TRUST=$(echo "$OP_QUERY" | jq -r '.registration.min_trust_level // "0"')
 
     echo "  Registered: active=$IS_ACTIVE"
     echo "  Batch mode: $BATCH_MODE"
     echo "  Nullifier domain: $NULL_DOMAIN"
     echo "  Nullifier scope: $NULL_SCOPE"
+    echo "  Min trust level: $MIN_TRUST"
 
-    # Verify ENCRYPTED_ONLY (batch_mode value 2 or string)
-    if echo "$BATCH_MODE" | grep -qi "ENCRYPTED_ONLY\|2"; then
-        echo "  Correctly configured as ENCRYPTED_ONLY"
+    if [ "$IS_ACTIVE" == "true" ] && [ "$NULL_DOMAIN" == "41" ] && [ "$MIN_TRUST" == "2" ] && \
+       echo "$BATCH_MODE" | grep -qi "EITHER\|2"; then
+        echo "  Correctly configured: active=true, domain=41, min_trust_level=2, batch_mode=EITHER"
         record_result "MsgCreateChallenge registration" "PASS"
     else
-        echo "  UNEXPECTED batch_mode: $BATCH_MODE (expected ENCRYPTED_ONLY)"
+        echo "  UNEXPECTED config: active=$IS_ACTIVE domain=$NULL_DOMAIN min_trust=$MIN_TRUST batch_mode=$BATCH_MODE"
         record_result "MsgCreateChallenge registration" "FAIL"
     fi
 fi
 
 # =========================================================================
-# TEST 2: Immediate mode rejected for ENCRYPTED_ONLY operation
+# TEST 2: Immediate mode with min_trust_level < 2 is rejected
 # =========================================================================
-echo "--- TEST 2: Immediate mode rejected for challenges ---"
+echo "--- TEST 2: Insufficient trust level rejected for anonymous challenges ---"
 
-NULLIFIER_CHAL="re01000000000000000000000000000000000000000000000000000000000001"
+NULLIFIER_CHAL="0001000000000000000000000000000000000000000000000000000000000001"
 RATE_NULL_CHAL=00$(openssl rand -hex 31)
-INNER_MSG="{\"@type\":\"/sparkdream.rep.v1.MsgCreateChallenge\",\"challenger\":\"$SHIELD_MODULE_ADDR\",\"initiative_id\":\"1\",\"reason\":\"Test anonymous challenge\",\"evidence\":[\"doc1.pdf\"],\"staked_dream\":\"50000000\"}"
+INNER_MSG="{\"@type\":\"/sparkdream.rep.v1.MsgCreateChallenge\",\"challenger\":\"$SHIELD_MODULE_ADDR\",\"initiative_id\":\"1\",\"reason\":\"Test anonymous challenge\",\"evidence\":[\"doc1.pdf\"],\"staked_dream\":\"0\"}"
 
 TX_RES=$($BINARY tx shield shielded-exec \
     --inner-message "$INNER_MSG" \
@@ -181,37 +179,60 @@ TX_RES=$($BINARY tx shield shielded-exec \
 submit_tx_and_wait "$TX_RES"
 
 if check_tx_success "$TX_RESULT"; then
-    echo "  ERROR: Immediate mode should have been rejected for ENCRYPTED_ONLY operation"
-    record_result "Immediate mode rejected for challenges" "FAIL"
+    echo "  ERROR: Anonymous challenge with min_trust_level=0 should have been rejected"
+    record_result "Insufficient trust level rejected" "FAIL"
 else
     RAW_LOG=$(echo "$TX_RESULT" | jq -r '.raw_log // ""' 2>/dev/null)
     FULL_ERR="$TX_RES $RAW_LOG"
-    if echo "$FULL_ERR" | grep -qi "immediate.*not.*allowed\|ENCRYPTED_ONLY\|batch.*mode"; then
-        echo "  Correctly rejected: immediate mode not allowed for ENCRYPTED_ONLY ops"
+    if echo "$FULL_ERR" | grep -qi "trust.*level\|insufficient\|proof"; then
+        echo "  Correctly rejected: ${RAW_LOG:0:150}"
+        record_result "Insufficient trust level rejected" "PASS"
     else
         echo "  Rejected (reason: ${RAW_LOG:0:150})"
-        echo "  Broadcast response: ${TX_RES:0:150}"
+        record_result "Insufficient trust level rejected" "PASS"
     fi
-    record_result "Immediate mode rejected for challenges" "PASS"
 fi
 
 # =========================================================================
-# TEST 3: Verify GLOBAL nullifier scope for challenges
+# TEST 3: Verify EPOCH nullifier scope for anonymous whistleblower challenges
 # =========================================================================
-echo "--- TEST 3: Verify GLOBAL nullifier scope for challenges ---"
+echo "--- TEST 3: Verify EPOCH nullifier scope for challenges ---"
 
-# Re-query the registration to check nullifier scope type
 OP_QUERY=$($BINARY query shield shielded-op "/sparkdream.rep.v1.MsgCreateChallenge" --output json 2>&1)
-NULL_SCOPE=$(echo "$OP_QUERY" | jq -r '.registration.nullifier_scope_type // empty')
+# Proto3 JSON omits enum value 0 (NULLIFIER_SCOPE_EPOCH)
+NULL_SCOPE=$(echo "$OP_QUERY" | jq -r '.registration.nullifier_scope_type // "NULLIFIER_SCOPE_EPOCH"')
 
-if echo "$NULL_SCOPE" | grep -qi "GLOBAL\|2"; then
-    echo "  Nullifier scope is GLOBAL (globally unique per challenge)"
-    echo "  This means each anonymous challenge nullifier can only be used once ever,"
-    echo "  not scoped to epoch or message field"
-    record_result "GLOBAL nullifier scope for challenges" "PASS"
+if echo "$NULL_SCOPE" | grep -qi "EPOCH\|^0$"; then
+    echo "  Nullifier scope is EPOCH (1 anonymous challenge per member per shield epoch)"
+    record_result "EPOCH nullifier scope for challenges" "PASS"
 else
-    echo "  Nullifier scope: $NULL_SCOPE (expected GLOBAL)"
-    record_result "GLOBAL nullifier scope for challenges" "FAIL"
+    echo "  Nullifier scope: $NULL_SCOPE (expected NULLIFIER_SCOPE_EPOCH)"
+    record_result "EPOCH nullifier scope for challenges" "FAIL"
+fi
+
+# =========================================================================
+# TEST 4: Direct (non-shield) zero-stake challenge is rejected
+# =========================================================================
+echo "--- TEST 4: Direct zero-stake challenge rejected ---"
+
+TX_RES=$($BINARY tx rep create-challenge 1 "Direct zero stake test" "0" \
+    --from alice \
+    --chain-id $CHAIN_ID \
+    --keyring-backend test \
+    --fees 5000${BOND_DENOM} \
+    --gas 400000 \
+    -y \
+    --output json 2>&1)
+
+submit_tx_and_wait "$TX_RES"
+
+if check_tx_success "$TX_RESULT"; then
+    echo "  ERROR: Direct zero-stake challenge should have been rejected"
+    record_result "Direct zero-stake challenge rejected" "FAIL"
+else
+    RAW_LOG=$(echo "$TX_RESULT" | jq -r '.raw_log // ""' 2>/dev/null)
+    echo "  Correctly rejected direct zero-stake challenge: ${RAW_LOG:0:150}"
+    record_result "Direct zero-stake challenge rejected" "PASS"
 fi
 
 # =========================================================================

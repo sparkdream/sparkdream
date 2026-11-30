@@ -111,6 +111,9 @@ type Keeper struct {
 	// PendingGrantsByGrantee: (grantee, grant_id) -> empty for PENDING
 	// grants; the grantee's query-only discovery index (SES-202).
 	PendingGrantsByGrantee collections.KeySet[collections.Pair[string, uint64]]
+	// SessionBudgetUsage: grant_id -> SessionBudgetUsageEntry. Stored-only
+	// cumulative SPARK/DREAM spent counters for SESSION_KEY Layer 3 budgets.
+	SessionBudgetUsage collections.Map[uint64, types.SessionBudgetUsageEntry]
 }
 
 func NewKeeper(
@@ -225,6 +228,11 @@ func NewKeeper(
 		PendingGrantsByGrantee: collections.NewKeySet(
 			sb, types.PendingGrantsByGranteeKey, "pending_grants_by_grantee",
 			collections.PairKeyCodec(collections.StringKey, collections.Uint64Key),
+		),
+		SessionBudgetUsage: collections.NewMap(
+			sb, types.SessionBudgetUsageKey, "session_budget_usage",
+			collections.Uint64Key,
+			codec.CollValue[types.SessionBudgetUsageEntry](cdc),
 		),
 	}
 

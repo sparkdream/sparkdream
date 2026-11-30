@@ -100,16 +100,23 @@ func TestPruneEpochScopedNullifiersEmpty(t *testing.T) {
 func TestPruneEpochScopedNullifiersGlobalUnaffected(t *testing.T) {
 	f := initFixture(t)
 
-	// Domain 41 (rep challenges) is GLOBAL scoped in default genesis
-	require.NoError(t, f.keeper.RecordNullifier(f.ctx, 41, 0, "global1", 10))
-	require.NoError(t, f.keeper.RecordNullifier(f.ctx, 41, 0, "global2", 20))
+	// Register a GLOBAL-scoped test domain (99)
+	require.NoError(t, f.keeper.SetShieldedOp(f.ctx, types.ShieldedOpRegistration{
+		MessageTypeUrl:     "/sparkdream.test.v1.MsgGlobalOp",
+		ProofDomain:        types.ProofDomain_PROOF_DOMAIN_TRUST_TREE,
+		NullifierDomain:    99,
+		NullifierScopeType: types.NullifierScopeType_NULLIFIER_SCOPE_GLOBAL,
+		Active:             true,
+	}))
+	require.NoError(t, f.keeper.RecordNullifier(f.ctx, 99, 0, "global1", 10))
+	require.NoError(t, f.keeper.RecordNullifier(f.ctx, 99, 0, "global2", 20))
 
 	err := f.keeper.PruneEpochScopedNullifiers(f.ctx, 999999)
 	require.NoError(t, err)
 
 	// Global nullifiers should survive even aggressive pruning
-	require.True(t, f.keeper.IsNullifierUsed(f.ctx, 41, 0, "global1"))
-	require.True(t, f.keeper.IsNullifierUsed(f.ctx, 41, 0, "global2"))
+	require.True(t, f.keeper.IsNullifierUsed(f.ctx, 99, 0, "global1"))
+	require.True(t, f.keeper.IsNullifierUsed(f.ctx, 99, 0, "global2"))
 }
 
 // Pruning removes exactly the epoch-scoped nullifiers below the cutoff:

@@ -7,6 +7,7 @@ import (
 	"sparkdream/x/commons/types"
 	"time"
 
+	"cosmossdk.io/collections"
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
@@ -233,6 +234,16 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.commons.v1.MsgDelegateTreasury",
 			"/sparkdream.commons.v1.MsgUndelegateTreasury",
 			"/sparkdream.commons.v1.MsgRedelegateTreasury",
+			// Sponsor an x/rep initiative from the treasury (SPARK paid to
+			// the assignee on completion, docs/x-rep-spec.md "SPARK pay"),
+			// and take an unassigned sponsorship back.
+			"/sparkdream.rep.v1.MsgSponsorInitiative",
+			"/sparkdream.rep.v1.MsgReclaimSponsorship",
+			// Approve a budget-backed x/rep project directly. x/rep takes the
+			// approval from the project council's own policy as well as from
+			// its Operations Committee; with approved_spark the SPARK is
+			// escrowed from this treasury, inside MaxSpendPerEpoch.
+			"/sparkdream.rep.v1.MsgApproveProjectBudget",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
 			"/sparkdream.commons.v1.MsgUpdateGroupConfig",
@@ -342,6 +353,16 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.commons.v1.MsgDelegateTreasury",
 			"/sparkdream.commons.v1.MsgUndelegateTreasury",
 			"/sparkdream.commons.v1.MsgRedelegateTreasury",
+			// Sponsor an x/rep initiative from the treasury (SPARK paid to
+			// the assignee on completion, docs/x-rep-spec.md "SPARK pay"),
+			// and take an unassigned sponsorship back.
+			"/sparkdream.rep.v1.MsgSponsorInitiative",
+			"/sparkdream.rep.v1.MsgReclaimSponsorship",
+			// Approve a budget-backed x/rep project directly. x/rep takes the
+			// approval from the project council's own policy as well as from
+			// its Operations Committee; with approved_spark the SPARK is
+			// escrowed from this treasury, inside MaxSpendPerEpoch.
+			"/sparkdream.rep.v1.MsgApproveProjectBudget",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
 			"/sparkdream.commons.v1.MsgUpdateGroupConfig",
@@ -396,6 +417,11 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.commons.v1.MsgDelegateTreasury",
 			"/sparkdream.commons.v1.MsgUndelegateTreasury",
 			"/sparkdream.commons.v1.MsgRedelegateTreasury",
+			// Sponsor an x/rep initiative from the treasury (SPARK paid to
+			// the assignee on completion, docs/x-rep-spec.md "SPARK pay"),
+			// and take an unassigned sponsorship back.
+			"/sparkdream.rep.v1.MsgSponsorInitiative",
+			"/sparkdream.rep.v1.MsgReclaimSponsorship",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
 			"/sparkdream.commons.v1.MsgVoteProposal",
@@ -489,6 +515,16 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.commons.v1.MsgDelegateTreasury",
 			"/sparkdream.commons.v1.MsgUndelegateTreasury",
 			"/sparkdream.commons.v1.MsgRedelegateTreasury",
+			// Sponsor an x/rep initiative from the treasury (SPARK paid to
+			// the assignee on completion, docs/x-rep-spec.md "SPARK pay"),
+			// and take an unassigned sponsorship back.
+			"/sparkdream.rep.v1.MsgSponsorInitiative",
+			"/sparkdream.rep.v1.MsgReclaimSponsorship",
+			// Approve a budget-backed x/rep project directly. x/rep takes the
+			// approval from the project council's own policy as well as from
+			// its Operations Committee; with approved_spark the SPARK is
+			// escrowed from this treasury, inside MaxSpendPerEpoch.
+			"/sparkdream.rep.v1.MsgApproveProjectBudget",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
 			"/sparkdream.commons.v1.MsgUpdateGroupConfig",
@@ -540,6 +576,11 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.commons.v1.MsgDelegateTreasury",
 			"/sparkdream.commons.v1.MsgUndelegateTreasury",
 			"/sparkdream.commons.v1.MsgRedelegateTreasury",
+			// Sponsor an x/rep initiative from the treasury (SPARK paid to
+			// the assignee on completion, docs/x-rep-spec.md "SPARK pay"),
+			// and take an unassigned sponsorship back.
+			"/sparkdream.rep.v1.MsgSponsorInitiative",
+			"/sparkdream.rep.v1.MsgReclaimSponsorship",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
 			"/sparkdream.commons.v1.MsgUpdateGroupConfig",
@@ -642,6 +683,11 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.commons.v1.MsgDelegateTreasury",
 			"/sparkdream.commons.v1.MsgUndelegateTreasury",
 			"/sparkdream.commons.v1.MsgRedelegateTreasury",
+			// Sponsor an x/rep initiative from the treasury (SPARK paid to
+			// the assignee on completion, docs/x-rep-spec.md "SPARK pay"),
+			// and take an unassigned sponsorship back.
+			"/sparkdream.rep.v1.MsgSponsorInitiative",
+			"/sparkdream.rep.v1.MsgReclaimSponsorship",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
 			"/sparkdream.commons.v1.MsgUpdateGroupMembers",
@@ -1024,9 +1070,14 @@ func (k Keeper) createGroup(ctx context.Context, cfg GroupConfig, members []Memb
 		panic(err)
 	}
 
-	// 10. Index: Policy Address -> Council Name
+	// 10. Index: Policy Address -> Council Name and Parent -> Child
 	if err := k.PolicyToName.Set(ctx, mainPolicyAddr, cfg.Name); err != nil {
 		panic(err)
+	}
+	if cfg.ParentPolicy != "" {
+		if err := k.GroupsByParent.Set(ctx, collections.Join(cfg.ParentPolicy, cfg.Name)); err != nil {
+			panic(err)
+		}
 	}
 
 	return mainPolicyAddr

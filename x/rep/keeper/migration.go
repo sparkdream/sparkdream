@@ -3,6 +3,7 @@ package keeper
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"cosmossdk.io/collections"
@@ -142,6 +143,18 @@ func (k Keeper) checkTargetFreshOpts(ctx context.Context, from, to string, allow
 	}
 	if err := k.IsPersonalAddress(ctx, to); err != nil {
 		return errorsmod.Wrapf(types.ErrMigrationTargetNotFresh, "new address %v", err)
+	}
+	// Finalization moves the member's stake pool onto the new address. A
+	// pool already there with stake in it belongs to other stakers and two
+	// reward accumulators cannot be merged, so the address is not fresh.
+	// CreateStake refuses a non-member target, so only a pool opened before
+	// that rule can be found here.
+	pool, err := k.MemberStakePool.Get(ctx, to)
+	if err != nil && !errors.Is(err, collections.ErrNotFound) {
+		return err
+	}
+	if err == nil && !pool.TotalStaked.IsNil() && pool.TotalStaked.IsPositive() {
+		return errorsmod.Wrap(types.ErrMigrationTargetNotFresh, "new address has member stakes on it")
 	}
 	return nil
 }

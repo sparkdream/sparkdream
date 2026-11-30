@@ -141,15 +141,19 @@ INITIAL_MAX_QUEST_OBJ=$(echo $PARAMS_JSON | jq -r '.params.max_quest_objectives'
 INITIAL_MAX_GUILD_MEMBERS=$(echo $PARAMS_JSON | jq -r '.params.max_guild_members')
 INITIAL_BASELINE_REP=$(echo $PARAMS_JSON | jq -r '.params.baseline_reputation')
 INITIAL_SNAPSHOT_RETENTION=$(echo $PARAMS_JSON | jq -r '.params.snapshot_retention_seasons')
+INITIAL_EPOCH_BLOCKS=$(echo $PARAMS_JSON | jq -r '.params.epoch_blocks')
+INITIAL_SEASON_DURATION=$(echo $PARAMS_JSON | jq -r '.params.season_duration_epochs')
 
 echo "Operational params (subset):"
 echo "  xp_vote_cast:       $INITIAL_XP_VOTE"
 echo "  min_guild_members:  $INITIAL_MIN_GUILD"
 echo "  max_quest_objectives: $INITIAL_MAX_QUEST_OBJ"
 echo "Governance-only params:"
-echo "  max_guild_members:        $INITIAL_MAX_GUILD_MEMBERS"
-echo "  baseline_reputation:      $INITIAL_BASELINE_REP"
+echo "  max_guild_members:          $INITIAL_MAX_GUILD_MEMBERS"
+echo "  baseline_reputation:        $INITIAL_BASELINE_REP"
 echo "  snapshot_retention_seasons: $INITIAL_SNAPSHOT_RETENTION"
+echo "  epoch_blocks:               $INITIAL_EPOCH_BLOCKS"
+echo "  season_duration_epochs:     $INITIAL_SEASON_DURATION"
 
 if [ -z "$INITIAL_XP_VOTE" ] || [ "$INITIAL_XP_VOTE" == "null" ]; then
     echo "  FAIL: Could not query initial parameters"
@@ -164,9 +168,8 @@ echo "--- TEST 2: UPDATE OPERATIONAL PARAMS VIA COUNCIL PROPOSAL ---"
 
 if [ "$QUERY_PARAMS_RESULT" == "PASS" ]; then
     # Extract all operational fields from current params
+    # (epoch_blocks and season_duration_epochs are governance-only)
     OP_PARAMS=$(echo "$PARAMS_JSON" | jq '.params | {
-      epoch_blocks,
-      season_duration_epochs,
       season_transition_epochs,
       xp_vote_cast,
       xp_proposal_created,
@@ -332,10 +335,14 @@ if [ "$UPDATE_PARAMS_RESULT" == "PASS" ]; then
     CURRENT_MAX_GUILD_MEMBERS=$(echo $UPDATED_PARAMS | jq -r '.params.max_guild_members')
     CURRENT_BASELINE_REP=$(echo $UPDATED_PARAMS | jq -r '.params.baseline_reputation')
     CURRENT_SNAPSHOT_RETENTION=$(echo $UPDATED_PARAMS | jq -r '.params.snapshot_retention_seasons')
+    CURRENT_EPOCH_BLOCKS=$(echo $UPDATED_PARAMS | jq -r '.params.epoch_blocks')
+    CURRENT_SEASON_DURATION=$(echo $UPDATED_PARAMS | jq -r '.params.season_duration_epochs')
 
-    echo "  max_guild_members:         $CURRENT_MAX_GUILD_MEMBERS (expected: $INITIAL_MAX_GUILD_MEMBERS)"
-    echo "  baseline_reputation:       $CURRENT_BASELINE_REP (expected: $INITIAL_BASELINE_REP)"
+    echo "  max_guild_members:          $CURRENT_MAX_GUILD_MEMBERS (expected: $INITIAL_MAX_GUILD_MEMBERS)"
+    echo "  baseline_reputation:        $CURRENT_BASELINE_REP (expected: $INITIAL_BASELINE_REP)"
     echo "  snapshot_retention_seasons: $CURRENT_SNAPSHOT_RETENTION (expected: $INITIAL_SNAPSHOT_RETENTION)"
+    echo "  epoch_blocks:               $CURRENT_EPOCH_BLOCKS (expected: $INITIAL_EPOCH_BLOCKS)"
+    echo "  season_duration_epochs:     $CURRENT_SEASON_DURATION (expected: $INITIAL_SEASON_DURATION)"
 
     VERIFY_GOV_OK=true
     if [ "$CURRENT_MAX_GUILD_MEMBERS" != "$INITIAL_MAX_GUILD_MEMBERS" ]; then
@@ -348,6 +355,14 @@ if [ "$UPDATE_PARAMS_RESULT" == "PASS" ]; then
     fi
     if [ "$CURRENT_SNAPSHOT_RETENTION" != "$INITIAL_SNAPSHOT_RETENTION" ]; then
         echo "  snapshot_retention_seasons was modified by operational update!"
+        VERIFY_GOV_OK=false
+    fi
+    if [ "$CURRENT_EPOCH_BLOCKS" != "$INITIAL_EPOCH_BLOCKS" ]; then
+        echo "  epoch_blocks was modified by operational update!"
+        VERIFY_GOV_OK=false
+    fi
+    if [ "$CURRENT_SEASON_DURATION" != "$INITIAL_SEASON_DURATION" ]; then
+        echo "  season_duration_epochs was modified by operational update!"
         VERIFY_GOV_OK=false
     fi
 
@@ -367,8 +382,6 @@ echo "--- TEST 5: RESET OPERATIONAL PARAMS TO ORIGINAL ---"
 
 if [ "$UPDATE_PARAMS_RESULT" == "PASS" ]; then
     RESET_OP_PARAMS=$(echo "$PARAMS_JSON" | jq '.params | {
-      epoch_blocks,
-      season_duration_epochs,
       season_transition_epochs,
       xp_vote_cast,
       xp_proposal_created,

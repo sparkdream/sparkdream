@@ -11,7 +11,7 @@ Key principles:
 - **No oracle dependency**: market resolution is deterministic, derived from the share pools at `end_block`. No external data feed is needed and no human resolver is consulted.
 - **Gas-metered math**: every iteration of the `Exp` and `Ln` series approximations consumes gas, so unbounded numerical work cannot starve consensus.
 - **Hooks for elastic tenure**: when integrated with `x/commons`, market resolution drives council term extension (+20%), term slashing (-50%), or no change (invalid).
-- **Fair settlement on cancellation**: cancelled markets and tied (`RESOLVED_INVALID`) markets snapshot an LMSR-implied price so existing share holders can redeem at a proportional share of the remaining collateral instead of having their funds trapped.
+- **Fair settlement on cancellation**: cancelled and `RESOLVED_INVALID` markets snapshot a settlement price so existing share holders can redeem instead of having their funds trapped: the LMSR-implied price of the pools for a cancelled market, the time-weighted price for an invalid one.
 
 ---
 
@@ -68,6 +68,18 @@ message Market {
   string twap_accumulator = 17;      // cosmossdk.io/math.LegacyDec
   int64 twap_last_height = 18;
   int64 start_height = 19;
+
+  // For Confidence Vote markets created by x/commons: the policy address of the
+  // target council whose members are blocked from self-trading.
+  string target_group_policy = 20;
+
+  // Cumulative gross trade volume (uspark) across all MsgTrade calls.
+  string total_volume = 21;          // cosmossdk.io/math.Int
+
+  // Snapshotted at market creation from params.twap_warmup_bps and
+  // params.min_resolution_volume (start_height and 0 for pre-upgrade markets).
+  int64 twap_start_height = 22;
+  string min_resolution_volume = 23; // cosmossdk.io/math.Int
 }
 ```
 
@@ -78,7 +90,7 @@ Status values are stored as plain strings (no proto enum):
 | `ACTIVE` | Market is open. Trades can be submitted. |
 | `RESOLVED_YES` | The time-weighted YES price over the market's life was above 1/2 (Section 7.4). Yes shares pay 1:1. |
 | `RESOLVED_NO` | The time-weighted YES price was below 1/2. No shares pay 1:1. |
-| `RESOLVED_INVALID` | Nobody traded, or the time-weighted price was exactly 1/2. Outstanding shares (if any) redeem at the snapshotted LMSR-implied price. |
+| `RESOLVED_INVALID` | Nobody traded, the market's volume stayed under its `min_resolution_volume`, or the time-weighted price was exactly 1/2. Outstanding shares (if any) redeem at the time-weighted price (Section 7.2). |
 | `CANCELLED` | Governance terminated the market via `MsgCancelMarket`. Outstanding shares redeem at the LMSR-implied price snapshot. |
 
 ### 3.2. Params
@@ -93,6 +105,8 @@ message Params {
   int64 max_redemption_delay = 4;  // blocks
   uint64 trading_fee_bps = 5;      // basis points
   string max_lmsr_exponent = 6;    // numerical-stability ceiling for exp/ln
+  string min_resolution_volume = 7; // cosmossdk.io/math.Int; markets below this resolve INVALID
+  uint64 twap_warmup_bps = 8;      // basis points of market duration excluded from TWAP (max 5000)
 }
 ```
 
@@ -184,6 +198,7 @@ message MsgTrade {
 **Validation:**
 - Market exists and `status == ACTIVE`.
 - `current_block < end_block`: trading closes at `end_block` (the market resolves at the end of that block).
+- If `market.target_group_policy` is set (Confidence Vote market), `creator` must not be a member of that target council (`ErrCouncilMemberCannotTrade`).
 - `amount_in` is non-nil, non-negative, denomination matches `market.denom`.
 - `amount_in >= market.min_tick` (spam protection).
 
@@ -226,7 +241,7 @@ message MsgRedeem {
 Two payout regimes:
 
 - **Winning path** (`RESOLVED_YES` or `RESOLVED_NO`): the holder's full balance of the winning denom (`f/{id}/{winner}`) is burned and they receive an equal amount of `market.denom` 1:1. Any losing shares the holder still carries are burned in the same redemption (they are worth nothing and would otherwise sit in the wallet as dust); the `redeem` event's `shares_burned` lists both.
-- **Settled path** (`CANCELLED` or `RESOLVED_INVALID` with non-zero pools): both yes and no balances are burned and the holder receives `yes_balance * settlement_price_yes + no_balance * (1 - settlement_price_yes)`. The settlement price was snapshotted at resolution / cancellation time. Truncation losses are absorbed silently (dust loss is accepted).
+- **Settled path** (`CANCELLED` or `RESOLVED_INVALID` with non-zero pools): both yes and no balances are burned and the holder receives `yes_balance * settlement_price_yes + no_balance * (1 - settlement_price_yes)`. The settlement price was snapshotted at resolution / cancellation time (Section 7.2: the pools' LMSR price for `CANCELLED`, the time-weighted price for `RESOLVED_INVALID`). Truncation losses are absorbed silently (dust loss is accepted).
 
 If both pools were zero at resolution (`RESOLVED_INVALID` with no trades), no shares were ever minted and there is nothing to redeem; the creator's entire subsidy is returned automatically at resolution.
 
@@ -343,13 +358,23 @@ The implementation in `types/lmsr.go` is numerically stabilized:
 
 ### 7.2. Settlement Price Snapshot
 
-When a market is cancelled with non-zero pools, or auto-resolves to `RESOLVED_INVALID` with non-zero pools, the EndBlocker / cancel handler computes:
+A market that ends without a winner stores a settlement price in `Market.SettlementPriceYes`; `Redeem` pays YES shares at it and NO shares at one minus it, so no funds are trapped.
+
+**Cancelled market (non-zero pools).** The cancel handler stores the LMSR price of the pools:
 
 ```
 SettlementPriceYes(b, qY, qN) = exp(qY/b) / (exp(qY/b) + exp(qN/b))
 ```
 
-(or `0.5` when both pools are zero) and stores it in `Market.SettlementPriceYes`. This snapshot is the price at which `Redeem` pays the holders of yes and no shares, ensuring no funds are trapped after a market is terminated without a clean winner.
+**`RESOLVED_INVALID` market (non-zero pools).** The EndBlocker stores the time-weighted YES price the market was decided on (Section 7.4), clamped to `[0, 1]`:
+
+```
+settlement_price_yes = twap_accumulator / (end_block - twap_start_height)
+```
+
+It does not use the price of the final pools. An LMSR buyer pays the average price along the curve while the final pool price is the marginal one, so redeeming at the pool price returned more than the trade cost, taken from the creator's residual. A market that was certain to end INVALID (under its volume floor, or untraded) therefore paid a guaranteed profit to whoever traded in its last block: about 2.6 SPARK for a 90 SPARK trade on an untraded 1,000 SPARK market, growing roughly with the square of the trade. In the time-weighted price that trade weighs one block of the window, and it redeems for less than it cost whenever the window is two blocks or longer. To come out ahead a trader has to hold the price for more than about half of the window, exposed to every other trader for that time, which is the property the YES/NO outcome already rests on.
+
+Only a market without TWAP fields (none is created by this binary) still settles an INVALID resolution at the pool price. The outcome rule itself is unchanged, so a market open across the upgrade resolves YES, NO or INVALID exactly as before; the one difference is the price an INVALID market with outstanding shares redeems at.
 
 ### 7.3. Creator Residual
 
@@ -358,7 +383,8 @@ The creator's correct withdrawal amount depends on the resolution regime (`x/fut
 | Regime | Formula | Notes |
 |--------|---------|-------|
 | `RESOLVED_YES` / `RESOLVED_NO` | `C(q) - q_winner = b * ln(1 + exp((q_loser - q_winner) / b))` | Winners are paid 1:1 from the module account; the residual is the leftover collateral. Capped at `initial_liquidity` when the winner holds at least as many shares as the loser. Under time-weighted resolution the winner can hold fewer shares; the residual then exceeds the subsidy (the losing traders paid for it) and is still fully backed, since the module holds `C(q)` for the market. |
-| `CANCELLED` / `RESOLVED_INVALID` (non-zero pools) | `b * H(p_yes)` where `H(p) = -p ln(p) - (1-p) ln(1-p)` | Equal to entropy of the implied distribution scaled by `b`. Equivalent to `C(qY, qN) - qY * p_yes - qN * p_no`. |
+| `CANCELLED`, or `RESOLVED_INVALID` settled at the pools' own price (non-zero pools) | `b * H(p_yes)` where `H(p) = -p ln(p) - (1-p) ln(1-p)` | Equal to entropy of the implied distribution scaled by `b`. Equivalent to `C(qY, qN) - qY * p_yes - qN * p_no`. |
+| `RESOLVED_INVALID` settled at the time-weighted price (non-zero pools) | `C(qY, qN) - qY * p - qN * (1 - p)`, `p = settlement_price_yes` | The module holds `C(q)` for the market and `C(q) >= max(qY, qN)`, so the residual is never negative and residual plus redemptions never exceeds what the market holds. Not capped at `initial_liquidity`: traders who bought above the settlement price paid for the difference. `computeCreatorResidual` takes this branch whenever the stored settlement price differs from the pools' own price. |
 | `CANCELLED` / `RESOLVED_INVALID` (zero pools) | `initial_liquidity` | No trades, full subsidy refund. |
 | Other statuses | error | Withdrawal not allowed. |
 
@@ -369,13 +395,16 @@ Where the math bounds the residual by `initial_liquidity` (settled regime, and a
 Each block, `EndBlocker` (`keeper.ResolveExpiredMarkets`) walks `ActiveMarkets` over the prefix `[*, current_height]`, taking at most `MaxResolutionsPerBlock = 100` markets; the rest stay indexed and resolve in the following blocks, oldest first. Each market resolves in its own `CacheContext`. The EndBlocker never returns an error: a failing market is logged and retried next block, because an EndBlock error is a consensus failure that would halt the chain.
 
 1. Load the `Market`. If missing or non-`ACTIVE`, drop the index entry (orphan cleanup).
-2. Resolve on the **time-weighted price** (FUT-01). Finish the accumulator up to `end_block` (`twap_accumulator += p_yes * (end_block - twap_last_height)`) and take `twap = twap_accumulator / (end_block - start_height)`:
+2. Resolve on the **time-weighted price** (FUT-01), with warmup and minimum volume gates:
+   - If the market's snapshotted `min_resolution_volume > 0` and `market.total_volume` is below it -> `RESOLVED_INVALID` (dust markets cannot move council tenure). The time-weighted price is still computed: it is the settlement price.
+   - Warmup window: `warmup_end = start_height + (end_block - start_height) * twap_warmup_bps / 10000`. Blocks prior to `warmup_end` do not accrue to `twap_accumulator`, preventing Block-1 TWAP squatting before other traders react.
+   - Finish the accumulator up to `end_block` and take `twap = twap_accumulator / (end_block - warmup_end)`:
    - no trades (both pools zero) -> `RESOLVED_INVALID`
    - `twap > 1/2` -> `RESOLVED_YES`
    - `twap < 1/2` -> `RESOLVED_NO`
    - `twap == 1/2` -> `RESOLVED_INVALID`
 3. Set `resolution_height = current_height`.
-4. For `RESOLVED_INVALID` with non-zero pools, snapshot `settlement_price_yes` (the LMSR price of the final pools).
+4. For `RESOLVED_INVALID` with non-zero pools, snapshot `settlement_price_yes` = the time-weighted price of step 2 (Section 7.2), never the LMSR price of the final pools.
 5. Persist the market, remove it from `ActiveMarkets`, emit `market_resolved`.
 6. Return the creator's residual (Section 7.3) minus `liquidity_withdrawn` to `market.creator` and emit `liquidity_withdrawn` with `automatic=true` (FUT-02). Programmatic creators such as the x/commons module account never sign `MsgWithdrawLiquidity`, so their residual used to stay in the module account forever. The refund runs in its own `CacheContext`; a failure is logged and leaves the residual for `MsgWithdrawLiquidity`.
 7. Call `Hooks.AfterMarketResolved(market_id, winner)` with `"yes"`, `"no"` or `"invalid"` (FUT-07: listeners need the INVALID call to clean up their link to the market). The hook runs in its own `CacheContext`; an error is logged and its writes are discarded.
@@ -428,6 +457,8 @@ When integrated with `x/commons`, the futarchy module is the engine of elastic c
 | `max_redemption_delay` | 5,256,000 blocks (~1 year) | Upper bound on the post-resolution lock |
 | `trading_fee_bps` | 30 (0.3%) | Sent to `fee_collector`; the standard validator fee path. Compiled ceiling 500 (5%) |
 | `max_lmsr_exponent` | "20" | Price bound: trades may not push `|q_yes - q_no| / b` past it. Compiled ceiling 30 |
+| `min_resolution_volume` | 100,000,000 (`100 SPARK`; `0` in testparams) | Minimum cumulative `total_volume` required for YES/NO resolution; below resolves `RESOLVED_INVALID`. Compiled ceiling `MaxMinResolutionVolume` = 100,000,000,000 (100,000 SPARK). The floor is one absolute amount for markets of every size, so the ceiling is absolute too (1,000 times the default, 100 times a confidence market's subsidy): a floor no market reaches would resolve every market INVALID |
+| `twap_warmup_bps` | 1000 (10%; `0` in testparams) | Initial fraction of market duration excluded from TWAP accumulation (max 5000 = 50%) |
 
 Confidence-vote markets created by `x/commons` use a 1000 SPARK subsidy, ~5-day duration, and ~21-day redemption delay (constants in `x/commons/keeper/governance_logic.go`).
 
@@ -514,10 +545,10 @@ Each `Exp` / `Ln` iteration consumes `LmsrIterationGasCost = 200` gas, capped at
 Earlier versions refunded the creator the full `initial_liquidity` on cancellation and never paid out outstanding shares. That behavior trapped trader funds in the module account whenever a market was cancelled or resolved invalid with non-zero pools. The current implementation:
 
 - Snapshots `settlement_price_yes` at cancellation / invalid-resolution time.
-- Pays the creator only the LMSR residual (`b * H(p_yes)`), bounded by entropy of the implied distribution.
-- Pays each share holder their LMSR-implied value via `MsgRedeem`.
+- Pays the creator only the residual of Section 7.3: `b * H(p_yes)` when the market settles at the pools' own price, `C(q) - qY * p - qN * (1 - p)` when an INVALID market settles at the time-weighted price.
+- Pays each share holder the settlement value of their shares via `MsgRedeem`.
 
-This guarantees the module account is solvent: creator residual + holder payouts = collateral on hand.
+This guarantees the module account is solvent: creator residual + holder payouts <= collateral on hand (`C(q)`), with the difference being truncation dust.
 
 The claim is checked by the `futarchy/solvency` invariant (`keeper/invariants.go`, FUT-05; x/crisis is not wired, `go test ./app -run TestInvariants` evaluates it). Per collateral denom, the module balance must cover: `C(q_yes, q_no)` for every `ACTIVE` market; the outstanding winning share supply plus the unpaid residual for `RESOLVED_YES` / `RESOLVED_NO`; `supply_yes * p_yes + supply_no * (1 - p_yes)` plus the unpaid residual for `CANCELLED` / `RESOLVED_INVALID`. A tolerance of 10 base units per market absorbs last-digit rounding (all truncations round in the module's favour).
 
@@ -533,13 +564,23 @@ The EndBlocker is defensive about the `ActiveMarkets` index. Orphan entries (mar
 
 Critical pricing parameters (`min_liquidity`, `default_min_tick`, `max_lmsr_exponent`) are governance-only so the Operations Committee cannot reduce the LMSR safety bounds without a full proposal. Operational knobs (fee, durations) move through the lighter committee path, which requires the committee policy address (an executed committee proposal), never a single member (FUT-10). `trading_fee_bps` is bounded by the compiled `MaxTradingFeeBps = 500`.
 
+### 12.8. Known Limits of the Confidence-Market Hardening
+
+The self-trade block, the volume floor and the warmup raise the cost of moving a confidence vote. They do not make it impossible, and three limits are accepted as they stand:
+
+1. **The self-trade block stops addresses, not people.** `MsgTrade` refuses the members of the target council (`ErrCouncilMemberCannotTrade`). A council member who trades from a second account that is not a member of that council is not refused: the chain cannot tell whose account it is. The block removes the trade that needs no preparation; the time-weighted price and the other traders are what a determined member still has to beat.
+2. **The volume floor counts gross input.** `total_volume` adds the amount paid into every trade, on either side. One account that buys YES and NO in comparable amounts reaches `min_resolution_volume` while moving the price little and paying only the trading fee on that volume (0.3 SPARK per 100 SPARK at the default fee), plus whatever its two positions lose at settlement. The floor therefore prices a resolution at fees, not at conviction: it keeps an untouched or dust market from moving tenure, and it does not prove that many traders took part.
+3. **The warmup moves the first-mover position, it does not remove it.** Blocks before `twap_start_height` do not enter the time-weighted price, so a trade in block 1 no longer locks in the average before anyone can react. The same advantage now sits at the last warmup block: a trade placed just before the window opens sets the price the window starts from. Others can trade against it from the first counted block on, and a price held against them costs the holder; a market nobody else trades still resolves on that one position.
+
+None of the three lets a trader take more than the market holds: payouts stay bounded by `C(q)` (Section 12.4) and the outcome only extends or shortens a council term.
+
 ---
 
 ## 13. Future Considerations
 
 1. **More-than-binary markets**: extend the LMSR cost function to `n` outcomes.
 2. **Market parameter recording**: no longer needed for reproducibility. `max_lmsr_exponent` only gates trades and no longer enters cost, settlement or residual math, so a param change does not reprice open markets.
-3. **Council self-trading**: council members can trade in their own confidence market. The time-weighted resolution makes a late flip expensive, but excluding the council's own members from its market is a possible further restriction.
+3. **Council self-trading (implemented)**: `x/commons` tags Confidence Vote markets with `target_group_policy` (`SetMarketTargetGroupPolicy`), and `MsgTrade` blocks members of the target council (`ErrCouncilMemberCannotTrade`). Combined with `min_resolution_volume` and `twap_warmup_bps`, this mitigates self-trading, dust-market manipulation, and Block-1 TWAP squatting. Section 12.8 lists what these three do not stop.
 3. **Gas refund on small trades**: optionally rebate truncation-induced dust losses on `Redeem`.
 4. **Generalized hooks**: add `BeforeMarketResolved` / `AfterMarketCancelled` if other modules need finer-grained reactions.
 5. **Conviction-weighted markets**: integrate with `x/rep` conviction so reputation can be staked alongside SPARK in confidence votes.

@@ -43,10 +43,13 @@ Trading mints conditional tokens with denom `f/{marketId}/{outcome}` (e.g. `f/1/
 
 When integrated with `x/commons` via `FutarchyHooks`:
 
-- A confidence market is created at 50% of a council's term duration
-- **"Yes" outcome** (`RESOLVED_YES`): term extends by +20% (incentivizes good performance)
-- **"No" outcome** (`RESOLVED_NO`): term slashed by -50% (forces re-election)
-- **Invalid** (`RESOLVED_INVALID`): both pools at zero, no tenure change
+- A confidence market is created at 50% of a council's term duration and tagged with `target_group_policy`
+- Target-council members (and related child-committee seats) cannot trade on their own confidence market (`ErrCouncilMemberCannotTrade`)
+- **"Yes" outcome** (`RESOLVED_YES`): TWAP > 0.50 (after warmup) and `total_volume >= min_resolution_volume`; term extends by +20% (incentivizes good performance)
+- **"No" outcome** (`RESOLVED_NO`): TWAP < 0.50 (after warmup) and `total_volume >= min_resolution_volume`; term slashed by -50% (forces re-election)
+- **Invalid** (`RESOLVED_INVALID`): both pools at zero, `total_volume < min_resolution_volume`, or TWAP exactly 0.50; no tenure change. Outstanding shares redeem at the TWAP (YES at the TWAP, NO at one minus it), never at the price of the final pools, so a trade in the last block of a market that will end invalid redeems for less than it cost; the creator keeps `C(q)` minus those redemptions
+
+Known limits of this hardening (spec section 12.8): the self-trade block is bypassed by a second account that is not a council member; the volume floor counts gross input, so one account buying both sides reaches it for fees; the warmup moves the first-mover position to the last warmup block.
 
 ### Hooks
 
@@ -88,6 +91,10 @@ Multiple hooks can be combined via `MultiFutarchyHooks`.
 | `status` | string | ACTIVE, RESOLVED_YES, RESOLVED_NO, RESOLVED_INVALID, CANCELLED |
 | `initial_liquidity` | Int | Seed liquidity amount |
 | `liquidity_withdrawn` | Int | Amount withdrawn by creator |
+| `target_group_policy` | string | Policy address of target council for Confidence Vote self-trading ban |
+| `total_volume` | Int | Cumulative collateral traded in the market |
+| `twap_start_height` | int64 | Block height at which TWAP accumulation begins (snapshotted at creation) |
+| `min_resolution_volume` | Int | Minimum volume required for YES/NO resolution (snapshotted at creation) |
 
 ## Messages
 
@@ -119,6 +126,8 @@ Multiple hooks can be combined via `MultiFutarchyHooks`.
 | `min_liquidity` | Int | 100,000 | Minimum initial liquidity |
 | `default_min_tick` | Int | 1,000 | Minimum trade size |
 | `max_lmsr_exponent` | string | "20" | Max exp/ln exponent for stability |
+| `min_resolution_volume` | Int | 100,000,000 (100 SPARK) | Minimum cumulative trade volume for valid resolution (0 under `testparams`); compiled ceiling 100,000,000,000 (100,000 SPARK) |
+| `twap_warmup_bps` | uint64 | 1,000 (10%) | Initial fraction of market duration excluded from TWAP (0 under `testparams`) |
 
 ### Operationally-Controlled
 
@@ -140,7 +149,7 @@ Multiple hooks can be combined via `MultiFutarchyHooks`.
 
 Walks the `ActiveMarkets` index each block and resolves any markets where `end_block <= current_block`:
 
-1. **Resolution**: `pool_yes > pool_no` → `RESOLVED_YES`; `pool_no > pool_yes` → `RESOLVED_NO`; both zero → `RESOLVED_INVALID`
+1. **Resolution**: on the time-weighted YES price over the market's window (after the warmup): above 1/2 → `RESOLVED_YES`; below → `RESOLVED_NO`; exactly 1/2, both pools zero, or volume under the market's `min_resolution_volume` → `RESOLVED_INVALID`, with the time-weighted price stored as the settlement price
 2. **Cleanup**: removes resolved markets from the active index, sets `resolution_height`
 3. **Hooks**: calls `AfterMarketResolved()` on registered `FutarchyHooks` (e.g. confidence voting integration)
 

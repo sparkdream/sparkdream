@@ -87,6 +87,19 @@ var (
 	DefaultNominationMinStake                        = math.LegacyMustNewDecFromStr("10000000") // 10 DREAM in micro-DREAM
 )
 
+// MaxRetroRewardMinStakersForFullFloor is the compiled ceiling of
+// retro_reward_min_stakers_for_full_floor. The retro payout counts distinct
+// external stakers up to the param in one BeginBlock, reading up to
+// max_recipients * param stake records, so the param bounds that work; a
+// value past any plausible membership would also leave the budget floor
+// permanently scaled down.
+const MaxRetroRewardMinStakersForFullFloor uint32 = 1000
+
+// DefaultRetroRewardMaxRecipientShare is one member's share of a season's
+// retro PGF budget across all of their nominations: a fifth, so the budget
+// floor takes at least five members to collect. Governance only.
+var DefaultRetroRewardMaxRecipientShare = math.LegacyNewDecWithPrec(2, 1)
+
 // NewParams creates a new Params instance.
 func NewParams() Params {
 	return Params{
@@ -151,6 +164,8 @@ func NewParams() Params {
 		RetroRewardBudgetRatio:             DefaultRetroRewardBudgetRatio,
 		RetroRewardBudgetMin:               DefaultRetroRewardBudgetMin,
 		RetroRewardBudgetMax:               DefaultRetroRewardBudgetMax,
+		RetroRewardMaxRecipientShare:       DefaultRetroRewardMaxRecipientShare,
+		RetroRewardMinStakersForFullFloor:  DefaultRetroRewardMinStakersForFullFloor,
 		RetroRewardMinConviction:           DefaultRetroRewardMinConviction,
 		NominationConvictionHalfLifeEpochs: DefaultNominationConvictionHalfLifeEpochs,
 		NominationRationaleMaxLength:       DefaultNominationRationaleMaxLength,
@@ -179,11 +194,11 @@ func (p Params) Validate() error {
 	if p.MaxQuestXpReward > HardMaxQuestXpReward {
 		return errors.Wrapf(ErrInvalidParams, "max_quest_xp_reward (%d) exceeds the hard ceiling %d", p.MaxQuestXpReward, HardMaxQuestXpReward)
 	}
-	if p.EpochBlocks <= 0 {
-		return errors.Wrapf(ErrInvalidParams, "epoch_blocks must be positive: %d", p.EpochBlocks)
+	if p.EpochBlocks < MinEpochBlocks {
+		return errors.Wrapf(ErrInvalidParams, "epoch_blocks (%d) must be >= %d", p.EpochBlocks, MinEpochBlocks)
 	}
-	if p.SeasonDurationEpochs <= 0 {
-		return errors.Wrapf(ErrInvalidParams, "season_duration_epochs must be positive: %d", p.SeasonDurationEpochs)
+	if p.SeasonDurationEpochs < MinSeasonDurationEpochs {
+		return errors.Wrapf(ErrInvalidParams, "season_duration_epochs (%d) must be >= %d", p.SeasonDurationEpochs, MinSeasonDurationEpochs)
 	}
 	if p.MinGuildMembers < 1 {
 		return errors.Wrapf(ErrInvalidParams, "min_guild_members must be >= 1: %d", p.MinGuildMembers)
@@ -284,6 +299,16 @@ func (p Params) Validate() error {
 	if p.RetroRewardBudgetMax.LT(p.RetroRewardBudgetMin) {
 		return fmt.Errorf("retro_reward_budget_max must be >= retro_reward_budget_min")
 	}
+	// Unset (params stored before the field existed) is valid and means no
+	// cap, as the payout reads it.
+	if !p.RetroRewardMaxRecipientShare.IsNil() &&
+		(p.RetroRewardMaxRecipientShare.IsNegative() || p.RetroRewardMaxRecipientShare.GT(math.LegacyOneDec())) {
+		return fmt.Errorf("retro_reward_max_recipient_share must be between 0 and 1")
+	}
+	if p.RetroRewardMinStakersForFullFloor > MaxRetroRewardMinStakersForFullFloor {
+		return fmt.Errorf("retro_reward_min_stakers_for_full_floor (%d) cannot exceed %d",
+			p.RetroRewardMinStakersForFullFloor, MaxRetroRewardMinStakersForFullFloor)
+	}
 	if p.RetroRewardMinConviction.IsNegative() {
 		return fmt.Errorf("retro_reward_min_conviction must be non-negative")
 	}
@@ -299,8 +324,6 @@ func (p Params) Validate() error {
 // DefaultSeasonOperationalParams returns default operational parameters.
 func DefaultSeasonOperationalParams() SeasonOperationalParams {
 	return SeasonOperationalParams{
-		EpochBlocks:                        DefaultEpochBlocks,
-		SeasonDurationEpochs:               DefaultSeasonDurationEpochs,
 		SeasonTransitionEpochs:             DefaultSeasonTransitionEpochs,
 		XpVoteCast:                         DefaultXpVoteCast,
 		XpProposalCreated:                  DefaultXpProposalCreated,
@@ -364,12 +387,6 @@ func DefaultSeasonOperationalParams() SeasonOperationalParams {
 func (op SeasonOperationalParams) Validate() error {
 	if op.MaxQuestXpReward > HardMaxQuestXpReward {
 		return fmt.Errorf("max_quest_xp_reward (%d) exceeds the hard ceiling %d", op.MaxQuestXpReward, HardMaxQuestXpReward)
-	}
-	if op.EpochBlocks <= 0 {
-		return fmt.Errorf("epoch_blocks must be positive: %d", op.EpochBlocks)
-	}
-	if op.SeasonDurationEpochs <= 0 {
-		return fmt.Errorf("season_duration_epochs must be positive: %d", op.SeasonDurationEpochs)
 	}
 	if op.SeasonTransitionEpochs <= 0 {
 		return fmt.Errorf("season_transition_epochs must be positive: %d", op.SeasonTransitionEpochs)
@@ -436,8 +453,6 @@ func (op SeasonOperationalParams) Validate() error {
 // baseline_reputation, max_guild_members, retention settings, max_transition_epochs,
 // transition_max_retries).
 func (p Params) ApplyOperationalParams(op SeasonOperationalParams) Params {
-	p.EpochBlocks = op.EpochBlocks
-	p.SeasonDurationEpochs = op.SeasonDurationEpochs
 	p.SeasonTransitionEpochs = op.SeasonTransitionEpochs
 	p.XpVoteCast = op.XpVoteCast
 	p.XpProposalCreated = op.XpProposalCreated
@@ -500,8 +515,6 @@ func (p Params) ApplyOperationalParams(op SeasonOperationalParams) Params {
 // ExtractOperationalParams extracts the operational fields from Params into SeasonOperationalParams.
 func (p Params) ExtractOperationalParams() SeasonOperationalParams {
 	return SeasonOperationalParams{
-		EpochBlocks:                        p.EpochBlocks,
-		SeasonDurationEpochs:               p.SeasonDurationEpochs,
 		SeasonTransitionEpochs:             p.SeasonTransitionEpochs,
 		XpVoteCast:                         p.XpVoteCast,
 		XpProposalCreated:                  p.XpProposalCreated,

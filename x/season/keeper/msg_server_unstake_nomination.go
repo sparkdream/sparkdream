@@ -7,8 +7,15 @@ import (
 	"sparkdream/x/season/types"
 
 	errorsmod "cosmossdk.io/errors"
+	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
+
+// escrowDecayReleaser is an optional x/rep extension that applies staked decay
+// when a user voluntarily withdraws a refundable DREAM escrow.
+type escrowDecayReleaser interface {
+	ReleaseEscrowWithStakedDecay(ctx context.Context, owner sdk.AccAddress, amount math.Int, fundedAtHeight int64) (math.Int, math.Int, error)
+}
 
 // UnstakeNomination removes a DREAM stake from a nomination.
 func (k msgServer) UnstakeNomination(ctx context.Context, msg *types.MsgUnstakeNomination) (*types.MsgUnstakeNominationResponse, error) {
@@ -55,13 +62,23 @@ func (k msgServer) UnstakeNomination(ctx context.Context, msg *types.MsgUnstakeN
 		return nil, types.ErrNominationStakeNotFound
 	}
 
-	// 5. Convert amount to integer and unlock DREAM
+	// 5. Convert amount to integer and release DREAM (applying staked decay
+	// accrued since StakedAtBlock so nomination stakes cannot shelter DREAM
+	// from decay via voluntary stake/unstake cycling).
 	amountInt := stake.Amount.TruncateInt()
 	if !amountInt.IsZero() {
 		if !amountInt.BigInt().IsUint64() {
 			return nil, fmt.Errorf("stake amount overflows uint64")
 		}
-		if err := k.UnlockDREAM(ctx, msg.Creator, amountInt.Uint64()); err != nil {
+		if releaser, ok := k.late.repKeeper.(escrowDecayReleaser); ok {
+			ownerAddr, addrErr := sdk.AccAddressFromBech32(msg.Creator)
+			if addrErr != nil {
+				return nil, addrErr
+			}
+			if _, _, err := releaser.ReleaseEscrowWithStakedDecay(ctx, ownerAddr, amountInt, stake.StakedAtBlock); err != nil {
+				return nil, errorsmod.Wrapf(types.ErrDREAMOperationFailed, "failed to release DREAM for nomination unstake: %s", err)
+			}
+		} else if err := k.UnlockDREAM(ctx, msg.Creator, amountInt.Uint64()); err != nil {
 			return nil, errorsmod.Wrapf(types.ErrDREAMOperationFailed, "failed to unlock DREAM for nomination unstake: %s", err)
 		}
 	}

@@ -98,6 +98,12 @@ func (k msgServer) SubmitAnonymousProposal(goCtx context.Context, msg *types.Msg
 		}
 	}
 
+	// 4a. A project approval stands alone and names a PROPOSED project
+	// (project_recusal.go), as for MsgSubmitProposal.
+	if err := k.checkProjectApprovalProposal(ctx, msg.Messages); err != nil {
+		return nil, err
+	}
+
 	// 4b. Rate limit: anonymous proposals pay no proposal fee, so each
 	// council accepts only a few per UTC day.
 	day := ctx.BlockTime().Unix() / 86400

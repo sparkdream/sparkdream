@@ -129,7 +129,7 @@ Both apply only in CheckTx / ReCheckTx / simulate - DeliverTx always verifies - 
 
 Anonymous actions are signed by the shield module account, so target modules don't charge them any per-action SPARK costs (storage fees, spam taxes, edit fees, the blog reaction fee, downvote costs, collection/item deposits) — that would spend the gas reserve, not the member's SPARK. Anonymous volume is bounded instead by x/shield's per-identity exec limit and per-op rate-limit windows.
 
-Target modules apply their own trust gates to anonymous actions using the level the proof established (`types.ProvenTrustLevel`, set via `types.WithProvenTrustLevel(ctx, min_trust_level)` by both exec paths). A message from the shield address with no proven level in its context didn't come through a shield exec, so the gates refuse it (forum treats it as the lowest trust level).
+Target modules apply their own trust gates to anonymous actions using the level the proof established (`types.ProvenTrustLevel`, set via `types.WithProvenTrustLevel(ctx, min_trust_level)` by both exec paths) and can verify shielded dispatch via `commontypes.ContextKeyShieldExec` (used e.g. by `x/rep`'s anonymous whistleblower `MsgCreateChallenge`, domain `41`, `min_trust_level = 2`, `EPOCH` scope). A message from the shield address with no proven level in its context didn't come through a shield exec, so the gates refuse it (forum treats it as the lowest trust level).
 
 ### Public Anonymous Submitter
 

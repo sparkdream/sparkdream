@@ -627,7 +627,8 @@ func (k Keeper) TallyJuryVotes(ctx context.Context, juryReviewID uint64) error {
 // unclaimed shares are simply never minted.
 //
 // Content challenges and moderation appeals carry no initiative budget to scale
-// against and fall back to the floor.
+// against and fall back to the floor. So does the jury of an anonymous
+// initiative challenge, which has no stake behind it.
 func (k Keeper) jurorRewardPerSeat(ctx context.Context, juryReview types.JuryReview) math.Int {
 	params, err := k.Params.Get(ctx)
 	if err != nil {
@@ -653,6 +654,14 @@ func (k Keeper) jurorRewardPerSeat(ctx context.Context, juryReview types.JuryRev
 	}
 	initiative, err := k.GetInitiative(ctx, juryReview.InitiativeId)
 	if err != nil {
+		return floor
+	}
+
+	// An anonymous challenge is paid at the floor. Juror pay is minted, and a
+	// named challenge that loses burns its stake against that mint; an
+	// anonymous one stakes nothing, so a budget-scaled fee would be DREAM
+	// anyone could have minted to a jury at no cost, once per review round.
+	if challenge, cErr := k.Challenge.Get(ctx, juryReview.ChallengeId); cErr == nil && challenge.Anonymous {
 		return floor
 	}
 

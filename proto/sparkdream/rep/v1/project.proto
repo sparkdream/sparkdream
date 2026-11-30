@@ -51,6 +51,18 @@ message Project {
   // have been reviewed at the wrong rate. Zero on permissionless projects.
   string requested_budget = 21 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
   string requested_spark = 22 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+
+  // SPARK accounting. approved_spark is the SPARK escrowed for the project
+  // when it was approved (moved from the approving treasury to the project
+  // SPARK escrow), spent_spark what has been paid to assignees, and
+  // allocated_spark what live initiatives have reserved and not yet been
+  // paid: spent_spark + allocated_spark <= approved_spark.
+  string allocated_spark = 23 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+
+  // Policy address the escrowed SPARK came from. The unspent remainder goes
+  // back to it when the project is completed or cancelled. Empty when no
+  // SPARK was approved.
+  string spark_funder = 24;
 }
 
 enum ProjectCategory {

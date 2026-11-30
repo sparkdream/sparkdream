@@ -12,3 +12,7 @@ const opsClockFloorsEnabled = true
 
 // hideAppealCooldownDefault: 1 hour.
 func hideAppealCooldownDefault() int64 { return 3600 }
+
+func curationReciprocalCooldownDefault() uint64    { return 7 }
+func maxRewardedCurationsPerEpochDefault() uint32  { return 5 }
+func maxRewardedCurationsPerSeasonDefault() uint32 { return 100 }

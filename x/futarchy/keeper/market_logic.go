@@ -69,6 +69,11 @@ func (k Keeper) CreateMarketInternal(ctx sdk.Context, creator sdk.AccAddress, sy
 	liqWithdrawn := math.ZeroInt()
 	twapAcc := math.LegacyZeroDec()
 
+	minResVol := params.MinResolutionVolume
+	if minResVol.IsNil() {
+		minResVol = math.ZeroInt()
+	}
+
 	market := types.Market{
 		Index:            id,
 		Denom:            liquidity.Denom,
@@ -87,11 +92,16 @@ func (k Keeper) CreateMarketInternal(ctx sdk.Context, creator sdk.AccAddress, sy
 		InitialLiquidity:   &liquidity.Amount,
 		LiquidityWithdrawn: &liqWithdrawn,
 
-		// FUT-01: the resolution price is time-weighted from creation.
-		TwapAccumulator: &twapAcc,
-		TwapLastHeight:  ctx.BlockHeight(),
-		StartHeight:     ctx.BlockHeight(),
+		// FUT-01: the resolution price is time-weighted from creation, with
+		// warmup start and minimum resolution volume snapshotted at creation so
+		// upgrades and mid-market param changes never skew live markets.
+		TwapAccumulator:     &twapAcc,
+		TwapLastHeight:      ctx.BlockHeight(),
+		StartHeight:         ctx.BlockHeight(),
+		TotalVolume:         math.ZeroInt(),
+		MinResolutionVolume: minResVol,
 	}
+	market.TwapStartHeight = twapWindowStart(market, params.TwapWarmupBps)
 
 	// 5. Save Market
 	if err := k.Market.Set(ctx, id, market); err != nil {
@@ -115,4 +125,16 @@ func (k Keeper) CreateMarketInternal(ctx sdk.Context, creator sdk.AccAddress, sy
 	)
 
 	return id, nil
+}
+
+// SetMarketTargetGroupPolicy tags a Confidence Vote governance market with its
+// target council/group policy address so Trade can block members of that
+// council from self-trading in their own confidence vote market.
+func (k Keeper) SetMarketTargetGroupPolicy(ctx sdk.Context, marketID uint64, policyAddr string) error {
+	market, err := k.Market.Get(ctx, marketID)
+	if err != nil {
+		return err
+	}
+	market.TargetGroupPolicy = policyAddr
+	return k.Market.Set(ctx, marketID, market)
 }

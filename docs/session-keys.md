@@ -108,11 +108,16 @@ The SessionKey grant is scoped to specific message types. This means the session
 | `MsgStake` / `MsgUnstake` | Staking on initiatives, projects, members, tags and content |
 | `MsgClaimStakingRewards` / `MsgCompoundStakingRewards` | Rewards of your stakes |
 
-> **These commit DREAM.** Creating an initiative draws on your project's budget, self-assignment locks a bond, and a stake locks DREAM until it is withdrawn. The grant's `spend_limit` covers fees only, so a leaked key is limited by your balance and the chain's per-target caps, not by the grant. Grant only what the key's holder needs (an assistant that plans tasks does not need the staking messages), keep the expiry short, and revoke when the work is done.
+> **Three-layer safety model for DREAM & SPARK work.** Creating an initiative draws on your project's budget, self-assignment locks a bond, and a stake locks DREAM until it is withdrawn. `spend_limit` covers transaction fees only; value-committing `x/rep` calls through a session key are bounded by three orthogonal layers:
+> 1. **Protocol ceilings (Layer 1, gov-only):** Every session-executed `MsgCreateInitiative` is capped at `max_session_spark_reward` (default 200 SPARK), and every session-executed `MsgStake` is capped at `max_session_stake_amount` (default 500 DREAM).
+> 2. **Non-delegable high-value SPARK attachment (Layer 2):** `MsgReserveInitiativeSpark` is permanently on `ForbiddenAllowlistMsgs` and rejected whenever `sessionDelegated(ctx)` is true. An assistant or AI agent can create and assign initiatives at zero or small SPARK via its session key, while the human owner's main key attaches full project SPARK in one explicit approval transaction.
+> 3. **Per-session cumulative & per-exec caps (Layer 3):** `SessionKeyPayload` supports optional `max_spark_per_exec`, `max_spark_total`, `max_dream_per_exec`, and `max_dream_total` fields (0 = rely on protocol ceilings). The per-exec cap bounds one whole `MsgExecSession` (the sum over its inner messages, up to 10), not each inner message. The SPARK caps count the `spark_reward` of a created initiative. The DREAM caps count your own DREAM that the key locks or burns: stakes, the creation fee and minimum review bounty of an initiative in a permissionless project, and your self-assignment bond. An initiative's DREAM budget is not counted (it is the project's, not yours). Cumulative spend is tracked in a stored-only `SessionBudgetUsage` record per `grant_id` (not in the signed payload, so amino sign bytes stay clean), rolled back automatically if an execution fails, and kept when you migrate your key.
+>
+> Grant only what the key's holder needs (an assistant that plans tasks does not need the staking messages), set tight Layer 3 budgets, keep the expiry short, and revoke when the work is done.
 >
 > **Personal standing only.** A session key acts as the project creator or assignee you are. If you sit on an Operations Committee, the committee's standing in these handlers stays with your wallet.
 
-**Keep behind main wallet:** proposing, cancelling and completing projects, approving initiatives, reviews, bounties, DREAM transfers, invitations, challenges, jury duty and role bonds.
+**Keep behind main wallet:** proposing, cancelling and completing projects, reserving additional project SPARK (`MsgReserveInitiativeSpark`), approving initiatives, reviews, bounties, DREAM transfers, invitations, challenges, jury duty and role bonds.
 
 ---
 

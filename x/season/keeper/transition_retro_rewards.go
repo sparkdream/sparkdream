@@ -135,10 +135,65 @@ func (k Keeper) payRetroRewards(ctx context.Context, season types.Season) error 
 	}
 
 	// Calculate activity-based retro PGF budget:
-	// budget = ratio * season_initiative_minting, clamped to [min, max].
+	// budget = ratio * season_initiative_minting, clamped to [effectiveMin, max].
+	// When retro_reward_min_stakers_for_full_floor > 0, scale the budget floor
+	// linearly by the distinct external stakers on this season's qualifying
+	// nominations, so a small Sybil ring cannot sweep 10,000 DREAM in a quiet
+	// season. External means outside the qualifying nominations themselves:
+	// a staker who is the nominator (the member the reward is paid to) or the
+	// recorded content author of any qualifying nomination is not counted.
+	// The stake rule already keeps a member off their own nomination; without
+	// this, members who nominate each other's content and stake on each
+	// other's nominations would count as each other's outside support.
 	// SEA-12: the base is DREAM minted for completed initiatives only, not
 	// every season mint (staking, referral and jury rewards, or an earlier
 	// retro payout).
+	effectiveMin := params.RetroRewardBudgetMin
+	if params.RetroRewardMinStakersForFullFloor > 0 && effectiveMin.IsPositive() {
+		// Prefix-bounded scan over only this season's top eligible nominations
+		// (len(eligible) <= max_recipients), O(1) canonical dedup, and immediate
+		// early exit once threshold is reached. StakeNomination allows at most
+		// one stake per canonical member per nomination and the parties are at
+		// most 2 * max_recipients members, so this reads at most
+		// max_recipients * (threshold + 2 * max_recipients) entries regardless
+		// of history size. The threshold is governance-set (Validate caps it
+		// at MaxRetroRewardMinStakersForFullFloor); it is never used to size
+		// an allocation.
+		threshold := params.RetroRewardMinStakersForFullFloor
+		parties := make(map[string]struct{}, 2*len(eligible))
+		for _, n := range eligible {
+			parties[k.canonical(ctx, n.nomination.Nominator)] = struct{}{}
+			if n.nomination.Author != "" {
+				parties[k.canonical(ctx, n.nomination.Author)] = struct{}{}
+			}
+		}
+		distinctStakers := make(map[string]struct{})
+		for _, n := range eligible {
+			if commontypes.Saturate[uint32](len(distinctStakers)) >= threshold {
+				break
+			}
+			if err := k.NominationStake.Walk(ctx, nominationStakeRange(n.nomination.Id), func(_ string, s types.NominationStake) (bool, error) {
+				if !s.Amount.IsPositive() {
+					return false, nil
+				}
+				staker := k.canonical(ctx, s.Staker)
+				if _, isParty := parties[staker]; isParty {
+					return false, nil
+				}
+				distinctStakers[staker] = struct{}{}
+				if commontypes.Saturate[uint32](len(distinctStakers)) >= threshold {
+					return true, nil
+				}
+				return false, nil
+			}); err != nil {
+				return err
+			}
+		}
+		if count := commontypes.Saturate[uint32](len(distinctStakers)); count < threshold {
+			effectiveMin = effectiveMin.MulRaw(int64(count)).QuoRaw(int64(threshold))
+		}
+	}
+
 	var budget math.LegacyDec
 	if k.late.repKeeper != nil {
 		seasonMinted, getErr := k.late.repKeeper.GetSeasonInitiativeRewardsMinted(ctx)
@@ -147,24 +202,52 @@ func (k Keeper) payRetroRewards(ctx context.Context, season types.Season) error 
 		}
 		rawBudget := params.RetroRewardBudgetRatio.MulInt(seasonMinted)
 		budgetInt := rawBudget.TruncateInt()
-		// Clamp to [min, max]
-		if budgetInt.LT(params.RetroRewardBudgetMin) {
-			budgetInt = params.RetroRewardBudgetMin
+		// Clamp to [effectiveMin, max]
+		if budgetInt.LT(effectiveMin) {
+			budgetInt = effectiveMin
 		}
 		if budgetInt.GT(params.RetroRewardBudgetMax) {
 			budgetInt = params.RetroRewardBudgetMax
 		}
 		budget = math.LegacyNewDecFromInt(budgetInt)
 	} else {
-		budget = math.LegacyNewDecFromInt(params.RetroRewardBudgetMin) // fallback
+		budget = math.LegacyNewDecFromInt(effectiveMin) // fallback
 	}
 
-	// Distribute rewards
+	// Distribute rewards. One member receives at most
+	// retro_reward_max_recipient_share of the budget across all of their
+	// nominations; what the cap withholds is paid to nobody and never
+	// minted, so a quiet season's budget floor cannot go to one nominator.
+	recipientCap, capped := retroRecipientCap(params, budget)
+	type paidRecipient struct {
+		addr string
+		paid math.LegacyDec
+	}
+	var paid []paidRecipient // at most max_recipients entries
 	if totalConviction.IsPositive() && len(eligible) > 0 {
 		for _, n := range eligible {
 			// reward_i = budget * (conviction_i / total_conviction)
 			share := n.conviction.Quo(totalConviction)
 			reward := budget.Mul(share)
+			if capped {
+				// eligible is ordered by conviction, so a member's
+				// strongest nominations are paid first.
+				idx := -1
+				for i := range paid {
+					if k.sameMember(ctx, paid[i].addr, n.nomination.Nominator) {
+						idx = i
+						break
+					}
+				}
+				if idx < 0 {
+					paid = append(paid, paidRecipient{addr: n.nomination.Nominator, paid: math.LegacyZeroDec()})
+					idx = len(paid) - 1
+				}
+				if left := recipientCap.Sub(paid[idx].paid); reward.GT(left) {
+					reward = left
+				}
+				paid[idx].paid = paid[idx].paid.Add(reward)
+			}
 
 			nom := n.nomination
 			nom.RewardAmount = reward
@@ -190,6 +273,16 @@ func (k Keeper) payRetroRewards(ctx context.Context, season types.Season) error 
 	}
 
 	return nil
+}
+
+// retroRecipientCap is the most one member may receive from a season's retro
+// PGF budget. ok is false when there is no cap (share unset or zero).
+func retroRecipientCap(params types.Params, budget math.LegacyDec) (limit math.LegacyDec, ok bool) {
+	share := params.RetroRewardMaxRecipientShare
+	if share.IsNil() || !share.IsPositive() {
+		return math.LegacyZeroDec(), false
+	}
+	return budget.Mul(share), true
 }
 
 // MaxRetroPayoutAttempts bounds how often a failed retro-PGF payout is

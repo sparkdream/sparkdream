@@ -107,7 +107,34 @@ func RequiredVerifiersFor(params types.Params, initiative types.Initiative, proj
 			required = 1
 		}
 	}
+	// Any initiative carrying project SPARK requires mandatory reviewer sign-off
+	// regardless of DREAM budget so tiny Apprentice initiatives cannot drain
+	// project SPARK unreviewed.
+	if required < 1 && DerefInt(initiative.SparkReward).IsPositive() {
+		required = 1
+	}
 	return required
+}
+
+// requiredVerifiersForInitiative extends RequiredVerifiersFor with live store
+// checks: any initiative carrying an active group/treasury sponsorship also
+// requires at least 1 independent reviewer.
+//
+// A sponsorship that cannot be read is an error, never "no sponsorship": the
+// gate decides whether treasury SPARK is paid without a reviewer, so it must
+// not open on a failed read.
+func (k Keeper) requiredVerifiersForInitiative(ctx context.Context, params types.Params, initiative types.Initiative, project types.Project) (uint32, error) {
+	required := RequiredVerifiersFor(params, initiative, project)
+	if required < 1 {
+		sponsorship, _, err := k.initiativeSponsorship(ctx, initiative.Id)
+		if err != nil {
+			return 0, fmt.Errorf("read sponsorship of initiative %d: %w", initiative.Id, err)
+		}
+		if !sponsorship.TreasuryAmount.IsNil() && sponsorship.TreasuryAmount.IsPositive() {
+			required = 1
+		}
+	}
+	return required, nil
 }
 
 // ReviewerBondForInitiative is what a verdict on this initiative costs in
@@ -140,10 +167,15 @@ func (k Keeper) QualifiedReviewer(ctx context.Context, initiative types.Initiati
 	if err != nil {
 		return fmt.Errorf("%w: %s may not review: %w", types.ErrUnauthorized, reviewer, err)
 	}
-	if role.BondStatus != types.BondedRoleStatus_BONDED_ROLE_STATUS_NORMAL {
-		// RECOVERY and UNBONDING pass the shared gate but mean the bond is not
-		// backing new liability, which is exactly what a verdict creates.
-		return fmt.Errorf("%w: reviewer role is %s, not NORMAL", types.ErrUnauthorized, role.BondStatus)
+	if !k.roleBacksNewWork(ctx, types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, role) {
+		// RECOVERY passes the shared gate but means the bond is below the
+		// minimum, and a verdict creates new liability. UNBONDING is accepted
+		// while the staying bond covers the minimum: the verdict's reserve is
+		// taken from the staying, uncommitted bond (ReserveBond), so the
+		// departing DREAM backs nothing new. Refusing it put every reviewer
+		// above max_bond out of work for the unbond cooldown when the
+		// idle-bond sweep released their excess.
+		return fmt.Errorf("%w: reviewer role is %s without a full staying bond", types.ErrUnauthorized, role.BondStatus)
 	}
 
 	// Independence. The same affiliates-plus-one-invitation-hop test that gates
@@ -156,12 +188,51 @@ func (k Keeper) QualifiedReviewer(ctx context.Context, initiative types.Initiati
 
 	// A staker on the initiative holds conviction on the outcome. Permitting it
 	// would reintroduce "paid to say yes" one layer down.
+	// A failed read is an error, never "no stakes": the check must not open
+	// on it.
 	stakes, sErr := k.GetInitiativeStakes(ctx, initiative.Id)
-	if sErr == nil {
-		for _, st := range stakes {
-			if k.SameMember(ctx, st.Staker, reviewer) {
-				return fmt.Errorf("%w: %s has staked on this initiative and may not review it",
-					types.ErrConflictOfInterest, reviewer)
+	if sErr != nil {
+		return fmt.Errorf("failed to read stakes on initiative %d: %w", initiative.Id, sErr)
+	}
+	for _, st := range stakes {
+		if k.SameMember(ctx, st.Staker, reviewer) {
+			return fmt.Errorf("%w: %s has staked on this initiative and may not review it",
+				types.ErrConflictOfInterest, reviewer)
+		}
+	}
+
+	params, err := k.Params.Get(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Optional governance-enabled indirect-stake conflicts: a reviewer holding
+	// a member stake on the assignee earns member_stake_revenue_share on
+	// completion, and a project staker earns project_completion_bonus_rate when
+	// the parent project completes. Both default off so early networks are not
+	// starved of reviewers; governance enables them as the roster matures.
+	if params.BlockReviewerAssigneeMemberStake || params.BlockReviewerProjectStake {
+		reviewerStakes, sErr := k.stakesOfMember(ctx, k.Canonical(ctx, reviewer))
+		if sErr != nil {
+			return fmt.Errorf("failed to check reviewer indirect stakes: %w", sErr)
+		}
+		assigneeCanon := ""
+		if initiative.Assignee != "" {
+			assigneeCanon = k.Canonical(ctx, initiative.Assignee)
+		}
+		for _, st := range reviewerStakes {
+			if params.BlockReviewerAssigneeMemberStake &&
+				st.TargetType == types.StakeTargetType_STAKE_TARGET_MEMBER &&
+				assigneeCanon != "" &&
+				k.Canonical(ctx, st.TargetIdentifier) == assigneeCanon {
+				return fmt.Errorf("%w: %s holds a member stake on assignee %s and may not review initiative %d",
+					types.ErrConflictOfInterest, reviewer, initiative.Assignee, initiative.Id)
+			}
+			if params.BlockReviewerProjectStake &&
+				st.TargetType == types.StakeTargetType_STAKE_TARGET_PROJECT &&
+				st.TargetId == initiative.ProjectId {
+				return fmt.Errorf("%w: %s holds a project stake on project %d and may not review initiative %d",
+					types.ErrConflictOfInterest, reviewer, initiative.ProjectId, initiative.Id)
 			}
 		}
 	}
@@ -238,7 +309,10 @@ func (k Keeper) GetInitiativeReviews(ctx context.Context, initiativeID uint64, r
 func (k Keeper) ReviewGateSatisfied(ctx context.Context, params types.Params, initiative types.Initiative, project types.Project) (bool, error) {
 	// Snapshotted project policy OR'd with the live chain-wide threshold — see
 	// RequiredVerifiersFor for why the two sources are read differently.
-	required := RequiredVerifiersFor(params, initiative, project)
+	required, err := k.requiredVerifiersForInitiative(ctx, params, initiative, project)
+	if err != nil {
+		return false, err
+	}
 	if required == 0 {
 		return true, nil
 	}
@@ -306,7 +380,11 @@ func (k Keeper) SubmitInitiativeReview(
 	if err != nil {
 		return err
 	}
-	if !ReviewRequired(params, initiative, project) {
+	required, err := k.requiredVerifiersForInitiative(ctx, params, initiative, project)
+	if err != nil {
+		return err
+	}
+	if required == 0 {
 		return fmt.Errorf("%w: initiative %d does not require reviewer sign-off",
 			types.ErrInvalidRequest, initiative.Id)
 	}
@@ -339,7 +417,7 @@ func (k Keeper) SubmitInitiativeReview(
 	}
 
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	if err := k.InitiativeReview.Set(ctx, key, types.InitiativeReview{
+	if err := k.setInitiativeReview(ctx, key, types.InitiativeReview{
 		InitiativeId:  initiativeID,
 		Round:         initiative.ReviewRound,
 		Reviewer:      reviewer,
@@ -357,7 +435,7 @@ func (k Keeper) SubmitInitiativeReview(
 	if err := k.MarkReviewBountyCommitted(ctx, initiative.Id); err != nil {
 		return err
 	}
-	if err := k.RecordRoleAction(ctx, types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, reviewer, "review"); err != nil {
+	if err := k.RecordRoleAction(ctx, types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, reviewer, types.ActionKindInitiativeReview); err != nil {
 		return err
 	}
 
@@ -492,10 +570,49 @@ func (k Keeper) PayReviewFees(ctx context.Context, initiative types.Initiative) 
 	return k.payRoundReviewFees(ctx, params, initiative, initiative.ReviewRound)
 }
 
-// payRoundReviewFees mints the round's fee pool, split evenly across the
-// round's verdicts, to every reviewer of the round not yet paid, records the
-// fee on the review and books the mint against the per-season initiative
-// reward cap.
+// reviewerPaidOnInitiative reports whether reviewer (under any canonical/alias
+// address) has already received a review fee on any round of initiativeID.
+func (k Keeper) reviewerPaidOnInitiative(ctx context.Context, initiativeID uint64, reviewer string) (bool, error) {
+	canonical := k.Canonical(ctx, reviewer)
+	paid := false
+	rng := collections.NewPrefixedTripleRange[uint64, uint32, string](initiativeID)
+	err := k.InitiativeReview.Walk(ctx, rng, func(_ collections.Triple[uint64, uint32, string], v types.InitiativeReview) (bool, error) {
+		if reviewFeePaid(v).IsPositive() && k.Canonical(ctx, v.Reviewer) == canonical {
+			paid = true
+			return true, nil
+		}
+		return false, nil
+	})
+	return paid, err
+}
+
+// hasApprovingReview reports whether at least one reviewer filed an approving
+// verdict on the given round of initiativeID.
+func (k Keeper) hasApprovingReview(ctx context.Context, initiativeID uint64, round uint32) (bool, error) {
+	reviews, err := k.GetInitiativeReviews(ctx, initiativeID, round)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range reviews {
+		if r.Approved {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// payRoundReviewFees mints the round's fee pool, split evenly across eligible
+// reviewers of the round not yet paid, records the fee on the review and books
+// the mint against the per-season initiative reward cap.
+//
+// Each canonical reviewer is paid at most once per initiative across all its
+// rounds, so a reviewer gains nothing from a reject and resubmit loop. The cap
+// is per round (one ReviewFeePool), not across rounds: a cap across rounds
+// left the reviewers of a resubmitted round unpaid whenever the rejected round
+// had taken the pool, and unpaid rounds are reviewed by nobody. An initiative
+// therefore mints at most max_review_rounds pools, and only when every round
+// is judged by reviewers who were not paid on an earlier one. A share that
+// falls to an already-paid reviewer is not minted.
 func (k Keeper) payRoundReviewFees(ctx context.Context, params types.Params, initiative types.Initiative, round uint32) (math.Int, error) {
 	reviews, err := k.GetInitiativeReviews(ctx, initiative.Id, round)
 	if err != nil || len(reviews) == 0 {
@@ -506,12 +623,35 @@ func (k Keeper) payRoundReviewFees(ctx context.Context, params types.Params, ini
 		return math.ZeroInt(), nil
 	}
 
-	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	minted := math.ZeroInt()
+	// Eligible reviewers: unpaid on this round AND never paid on an earlier
+	// round of this same initiative.
+	eligible := make([]types.InitiativeReview, 0, len(reviews))
+	seenCanonical := make(map[string]bool, len(reviews))
 	for _, r := range reviews {
 		if reviewFeePaid(r).IsPositive() {
 			continue
 		}
+		canon := k.Canonical(ctx, r.Reviewer)
+		if seenCanonical[canon] {
+			continue
+		}
+		paidBefore, pErr := k.reviewerPaidOnInitiative(ctx, initiative.Id, r.Reviewer)
+		if pErr != nil {
+			return math.ZeroInt(), pErr
+		}
+		if paidBefore {
+			continue
+		}
+		seenCanonical[canon] = true
+		eligible = append(eligible, r)
+	}
+	if len(eligible) == 0 {
+		return math.ZeroInt(), nil
+	}
+
+	sdkCtx := sdk.UnwrapSDKContext(ctx)
+	minted := math.ZeroInt()
+	for _, r := range eligible {
 		addr, aErr := sdk.AccAddressFromBech32(r.Reviewer)
 		if aErr != nil {
 			continue
@@ -520,7 +660,7 @@ func (k Keeper) payRoundReviewFees(ctx context.Context, params types.Params, ini
 			return math.ZeroInt(), fmt.Errorf("failed to pay review fee to %s: %w", r.Reviewer, err)
 		}
 		r.FeePaid = share
-		if err := k.InitiativeReview.Set(ctx, collections.Join3(initiative.Id, round, r.Reviewer), r); err != nil {
+		if err := k.setInitiativeReview(ctx, collections.Join3(initiative.Id, round, r.Reviewer), r); err != nil {
 			return math.ZeroInt(), err
 		}
 		minted = minted.Add(share)
@@ -568,16 +708,33 @@ func (k Keeper) unpaidRoundReviewFees(ctx context.Context, params types.Params, 
 		return math.ZeroInt(), err
 	}
 	share := k.reviewFeeShare(ctx, params, initiative, len(reviews))
-	total := math.ZeroInt()
 	if !share.IsPositive() {
-		return total, nil
+		return math.ZeroInt(), nil
 	}
+	eligibleCount := 0
+	seenCanonical := make(map[string]bool, len(reviews))
 	for _, r := range reviews {
-		if !reviewFeePaid(r).IsPositive() {
-			total = total.Add(share)
+		if reviewFeePaid(r).IsPositive() {
+			continue
 		}
+		canon := k.Canonical(ctx, r.Reviewer)
+		if seenCanonical[canon] {
+			continue
+		}
+		paidBefore, pErr := k.reviewerPaidOnInitiative(ctx, initiative.Id, r.Reviewer)
+		if pErr != nil {
+			return math.ZeroInt(), pErr
+		}
+		if paidBefore {
+			continue
+		}
+		seenCanonical[canon] = true
+		eligibleCount++
 	}
-	return total, nil
+	if eligibleCount == 0 {
+		return math.ZeroInt(), nil
+	}
+	return share.MulRaw(int64(eligibleCount)), nil
 }
 
 // payRejectedRoundReviewFees pays a round that a rejection is sending back
@@ -660,7 +817,7 @@ func (k Keeper) SettleReviewBonds(ctx context.Context, initiativeID uint64) erro
 			}
 		}
 		v.Settled = true
-		if err := k.InitiativeReview.Set(ctx, keys[i], v); err != nil {
+		if err := k.setInitiativeReview(ctx, keys[i], v); err != nil {
 			return err
 		}
 	}
@@ -735,7 +892,7 @@ func (k Keeper) markReviewRoundSettled(ctx context.Context, initiativeID uint64,
 	}
 	for i, v := range vals {
 		v.Settled = true
-		if err := k.InitiativeReview.Set(ctx, keys[i], v); err != nil {
+		if err := k.setInitiativeReview(ctx, keys[i], v); err != nil {
 			return err
 		}
 	}
@@ -862,6 +1019,55 @@ func (k Keeper) RecordReviewRoundUpheld(ctx context.Context, initiativeID uint64
 // risk, so it is a compile-time constant rather than a governance knob.
 const maxReviewEscalationsPerBlock = 50
 
+// maxReviewSweepVisitsPerBlock caps how many initiatives of one status, and
+// how many escalated reviews, the sweep reads per block. Each visit costs
+// several reads (the project, the sponsorship, the reviews of the round), and
+// the number of SUBMITTED and IN_REVIEW initiatives is not bounded, so the
+// sweep goes round-robin from a stored cursor instead of walking them all:
+// every one is visited at least once every ceil(n / cap) blocks. A deadline
+// is therefore acted on at or shortly after its block, never before it.
+const maxReviewSweepVisitsPerBlock = 100
+
+// reviewSweepBatch returns the next ids of one initiative status for the
+// sweep: at most maxReviewSweepVisitsPerBlock, starting after the stored
+// cursor. reachedEnd is false when more remain after the batch.
+func (k Keeper) reviewSweepBatch(ctx context.Context, status types.InitiativeStatus) (ids []uint64, reachedEnd bool, err error) {
+	cursor, err := k.ReviewSweepCursors.Get(ctx, int32(status))
+	if err != nil {
+		if !errors.Is(err, collections.ErrNotFound) {
+			return nil, false, err
+		}
+		cursor = 0
+	}
+	rng := collections.NewPrefixedPairRange[int32, uint64](int32(status))
+	if cursor > 0 {
+		rng = rng.StartExclusive(cursor)
+	}
+	reachedEnd = true
+	err = k.InitiativesByStatus.Walk(ctx, rng, func(key collections.Pair[int32, uint64]) (bool, error) {
+		if len(ids) >= maxReviewSweepVisitsPerBlock {
+			reachedEnd = false
+			return true, nil
+		}
+		ids = append(ids, key.K2())
+		return false, nil
+	})
+	return ids, reachedEnd, err
+}
+
+// sweepCursorAfter is where a round-robin sweep resumes: after the last id
+// it visited, or from the start (0) once it visited the whole batch and the
+// batch reached the end of the set.
+func sweepCursorAfter(ids []uint64, visited int, reachedEnd bool) uint64 {
+	if visited >= len(ids) && reachedEnd {
+		return 0
+	}
+	if visited == 0 {
+		return 0
+	}
+	return ids[visited-1]
+}
+
 // SweepReviewDeadlines escalates review rounds that hit their deadline without
 // meeting the gate.
 //
@@ -890,13 +1096,8 @@ func (k Keeper) SweepReviewDeadlines(ctx context.Context) error {
 	var pending []due
 	var adopt []types.Initiative
 
-	if err := k.IterateInitiativesByStatuses(ctx, []types.InitiativeStatus{
-		types.InitiativeStatus_INITIATIVE_STATUS_SUBMITTED,
-		types.InitiativeStatus_INITIATIVE_STATUS_IN_REVIEW,
-	}, func(_ uint64, initiative types.Initiative) bool {
-		if len(pending) >= maxReviewEscalationsPerBlock {
-			return true
-		}
+	// visit decides what one initiative needs; it only reads.
+	visit := func(initiative types.Initiative) bool {
 		if initiative.ReviewEscalation != types.ReviewEscalation_REVIEW_ESCALATION_NONE {
 			return false
 		}
@@ -904,7 +1105,17 @@ func (k Keeper) SweepReviewDeadlines(ctx context.Context) error {
 		// never adopted below and a gated one is never skipped for want of a
 		// deadline.
 		project, pErr := k.GetProject(ctx, initiative.ProjectId)
-		if pErr != nil || !ReviewRequired(params, initiative, project) {
+		if pErr != nil {
+			return false
+		}
+		required, rErr := k.requiredVerifiersForInitiative(ctx, params, initiative, project)
+		if rErr != nil {
+			// Left for the next pass: the completion path refuses on the
+			// same read, so nothing is paid meanwhile.
+			sdkCtx.Logger().Error("review sweep: required verifiers", "initiative_id", initiative.Id, "error", rErr)
+			return false
+		}
+		if required == 0 {
 			return false
 		}
 		satisfied, sErr := k.ReviewGateSatisfied(ctx, params, initiative, project)
@@ -933,8 +1144,38 @@ func (k Keeper) SweepReviewDeadlines(ctx context.Context) error {
 		}
 		pending = append(pending, due{initiative: initiative, project: project})
 		return false
-	}); err != nil {
-		return err
+	}
+
+	for _, status := range []types.InitiativeStatus{
+		types.InitiativeStatus_INITIATIVE_STATUS_SUBMITTED,
+		types.InitiativeStatus_INITIATIVE_STATUS_IN_REVIEW,
+	} {
+		ids, reachedEnd, bErr := k.reviewSweepBatch(ctx, status)
+		if bErr != nil {
+			return bErr
+		}
+		visited := 0
+		for _, id := range ids {
+			// The escalation cap stops the batch early; the cursor then
+			// resumes at the first initiative not looked at.
+			if len(pending) >= maxReviewEscalationsPerBlock {
+				break
+			}
+			visited++
+			initiative, gErr := k.Initiative.Get(ctx, id)
+			if gErr != nil {
+				continue // index entry without a record: skip
+			}
+			visit(initiative)
+		}
+		if visited == 0 && len(ids) > 0 {
+			// Nothing of this status was looked at this block: keep its
+			// cursor where it is.
+			continue
+		}
+		if err := k.ReviewSweepCursors.Set(ctx, int32(status), sweepCursorAfter(ids, visited, reachedEnd)); err != nil {
+			return err
+		}
 	}
 
 	// Open a window for initiatives that came under the gate after submission.
@@ -986,23 +1227,55 @@ func (k Keeper) SweepReviewDeadlines(ctx context.Context) error {
 // project, self-assign bond released, nothing minted. Silence never wedges an
 // initiative either: every path ends in a resubmittable round or a close.
 func (k Keeper) resolveSilentEscalations(ctx context.Context, height int64) error {
-	var expired []uint64
-	if err := k.EscalatedReviews.Walk(ctx, nil, func(id uint64) (bool, error) {
-		if len(expired) >= maxReviewEscalationsPerBlock {
+	// Round-robin over the escalated reviews, like the deadline pass above:
+	// at most maxReviewSweepVisitsPerBlock are read per block, from a stored
+	// cursor, so the cost does not grow with the number of rounds waiting on
+	// a committee.
+	cursor, err := k.EscalatedReviewSweepCursor.Get(ctx)
+	if err != nil {
+		if !errors.Is(err, collections.ErrNotFound) {
+			return err
+		}
+		cursor = 0
+	}
+	var rng collections.Ranger[uint64]
+	if cursor > 0 {
+		rng = new(collections.Range[uint64]).StartExclusive(cursor)
+	}
+	var ids []uint64
+	reachedEnd := true
+	if err := k.EscalatedReviews.Walk(ctx, rng, func(id uint64) (bool, error) {
+		if len(ids) >= maxReviewSweepVisitsPerBlock {
+			reachedEnd = false
 			return true, nil
 		}
-		initiative, err := k.GetInitiative(ctx, id)
-		if err != nil {
+		ids = append(ids, id)
+		return false, nil
+	}); err != nil {
+		return err
+	}
+
+	var expired []uint64
+	visited := 0
+	for _, id := range ids {
+		if len(expired) >= maxReviewEscalationsPerBlock {
+			break
+		}
+		visited++
+		initiative, gErr := k.GetInitiative(ctx, id)
+		if gErr != nil {
 			expired = append(expired, id)
-			return false, nil
+			continue
 		}
 		if initiative.ReviewEscalation != types.ReviewEscalation_REVIEW_ESCALATION_NONE ||
 			(initiative.ReviewDeadline > 0 && height >= initiative.ReviewDeadline) {
 			expired = append(expired, id)
 		}
-		return false, nil
-	}); err != nil {
-		return err
+	}
+	if visited > 0 || len(ids) == 0 {
+		if err := k.EscalatedReviewSweepCursor.Set(ctx, sweepCursorAfter(ids, visited, reachedEnd)); err != nil {
+			return err
+		}
 	}
 
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
@@ -1089,4 +1362,114 @@ func (k Keeper) HasReviewedInitiative(ctx context.Context, initiativeID uint64, 
 		return false, nil
 	})
 	return found, err
+}
+
+// setInitiativeReview is the one writer of InitiativeReview records. It keeps
+// UnsettledReviewsByReviewer in step: an entry exists exactly while the
+// review is unsettled.
+func (k Keeper) setInitiativeReview(ctx context.Context, key collections.Triple[uint64, uint32, string], v types.InitiativeReview) error {
+	if err := k.InitiativeReview.Set(ctx, key, v); err != nil {
+		return err
+	}
+	idx := collections.Join3(key.K3(), key.K1(), key.K2())
+	if v.Settled {
+		return k.UnsettledReviewsByReviewer.Remove(ctx, idx)
+	}
+	return k.UnsettledReviewsByReviewer.Set(ctx, idx)
+}
+
+// backfillUnsettledReviewIndex writes UnsettledReviewsByReviewer for the
+// reviews stored before the index existed.
+func (k Keeper) backfillUnsettledReviewIndex(ctx context.Context) error {
+	var unsettled []collections.Triple[string, uint64, uint32]
+	if err := k.InitiativeReview.Walk(ctx, nil, func(key collections.Triple[uint64, uint32, string], v types.InitiativeReview) (bool, error) {
+		if !v.Settled {
+			unsettled = append(unsettled, collections.Join3(key.K3(), key.K1(), key.K2()))
+		}
+		return false, nil
+	}); err != nil {
+		return err
+	}
+	for _, idx := range unsettled {
+		if err := k.UnsettledReviewsByReviewer.Set(ctx, idx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reviewConflictLive reports whether an unsettled verdict on an initiative of
+// this status still stands between the reviewer and a stake: the work is
+// under way, awaiting a decision or contested.
+func reviewConflictLive(status types.InitiativeStatus) bool {
+	switch status {
+	case types.InitiativeStatus_INITIATIVE_STATUS_ASSIGNED,
+		types.InitiativeStatus_INITIATIVE_STATUS_SUBMITTED,
+		types.InitiativeStatus_INITIATIVE_STATUS_IN_REVIEW,
+		types.InitiativeStatus_INITIATIVE_STATUS_CHALLENGED:
+		return true
+	}
+	return false
+}
+
+// hasUnsettledReviewMatching reports whether reviewer holds an unsettled
+// verdict on any live initiative satisfying match, returning the first
+// matching initiative ID.
+//
+// It reads the reviewer's own unsettled verdicts (UnsettledReviewsByReviewer,
+// under every address the member ever had, since a review keeps the address
+// it was filed under), so the cost is the number of verdicts the reviewer has
+// open, which their bond limits, and not the number of initiatives on the
+// chain. A member who never reviewed reads nothing but the alias set.
+//
+// An initiative that cannot be read is an error, never "no conflict".
+func (k Keeper) hasUnsettledReviewMatching(
+	ctx context.Context,
+	reviewer string,
+	match func(types.Initiative) bool,
+) (uint64, bool, error) {
+	seen := map[uint64]bool{}
+	for _, addr := range k.AllAddressesOf(ctx, reviewer) {
+		var ids []uint64
+		rng := collections.NewPrefixedTripleRange[string, uint64, uint32](addr)
+		if err := k.UnsettledReviewsByReviewer.Walk(ctx, rng, func(key collections.Triple[string, uint64, uint32]) (bool, error) {
+			if !seen[key.K2()] {
+				seen[key.K2()] = true
+				ids = append(ids, key.K2())
+			}
+			return false, nil
+		}); err != nil {
+			return 0, false, err
+		}
+		for _, id := range ids {
+			initiative, err := k.Initiative.Get(ctx, id)
+			if err != nil {
+				if errors.Is(err, collections.ErrNotFound) {
+					continue // review of an initiative that is gone
+				}
+				return 0, false, fmt.Errorf("failed to read initiative %d: %w", id, err)
+			}
+			if reviewConflictLive(initiative.Status) && match(initiative) {
+				return id, true, nil
+			}
+		}
+	}
+	return 0, false, nil
+}
+
+// HasUnsettledReviewOnAssignee reports whether reviewer holds an unsettled
+// verdict on any live initiative assigned to assignee.
+func (k Keeper) HasUnsettledReviewOnAssignee(ctx context.Context, reviewer, assignee string) (uint64, bool, error) {
+	assigneeCanon := k.Canonical(ctx, assignee)
+	return k.hasUnsettledReviewMatching(ctx, reviewer, func(init types.Initiative) bool {
+		return init.Assignee != "" && k.Canonical(ctx, init.Assignee) == assigneeCanon
+	})
+}
+
+// HasUnsettledReviewOnProject reports whether reviewer holds an unsettled
+// verdict on any live initiative under projectID.
+func (k Keeper) HasUnsettledReviewOnProject(ctx context.Context, reviewer string, projectID uint64) (uint64, bool, error) {
+	return k.hasUnsettledReviewMatching(ctx, reviewer, func(init types.Initiative) bool {
+		return init.ProjectId == projectID
+	})
 }

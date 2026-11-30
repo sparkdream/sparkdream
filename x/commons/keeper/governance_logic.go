@@ -126,6 +126,18 @@ func (k Keeper) TriggerGovernanceMarket(ctx sdk.Context, groupName string) error
 		return err
 	}
 
+	// Tag the Confidence Vote market with the target group's policy address so
+	// x/futarchy blocks members of that council from self-trading in their own
+	// confidence vote market.
+	type marketTargetTagger interface {
+		SetMarketTargetGroupPolicy(ctx sdk.Context, marketID uint64, policyAddr string) error
+	}
+	if tagger, ok := k.futarchyKeeper.(marketTargetTagger); ok && group.PolicyAddress != "" {
+		if err := tagger.SetMarketTargetGroupPolicy(ctx, marketId, group.PolicyAddress); err != nil {
+			return err
+		}
+	}
+
 	// 4. Link Market to Group (So the Elastic Tenure Hook works!)
 	if err := k.MarketToGroup.Set(ctx, marketId, groupName); err != nil {
 		return err

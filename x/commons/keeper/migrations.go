@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"cosmossdk.io/collections"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"sparkdream/x/commons/types"
 )
@@ -163,6 +164,25 @@ var ControllerGrants = []ControllerGrant{
 	{"Ecosystem Council", []string{"/sparkdream.service.v1.MsgResolveReportByJury"}},
 }
 
+// SponsorshipMsgs are the x/rep messages a group signs through a proposal to
+// sponsor an initiative from its treasury and to take an unassigned
+// sponsorship back (docs/x-rep-spec.md, "SPARK pay"). Every body with a
+// treasury (TreasuryStakingGroups) holds them.
+var SponsorshipMsgs = []string{
+	"/sparkdream.rep.v1.MsgSponsorInitiative",
+	"/sparkdream.rep.v1.MsgReclaimSponsorship",
+}
+
+// ProjectApprovalMsg approves a budget-backed x/rep project. The three
+// Operations Committees have always held it; ProjectApprovalCouncils get it
+// too, so a council can approve a project (and escrow its SPARK from the
+// council treasury, inside the council's own MaxSpendPerEpoch) without going
+// through its committee. x/rep already accepts the council's policy.
+const ProjectApprovalMsg = "/sparkdream.rep.v1.MsgApproveProjectBudget"
+
+// ProjectApprovalCouncils are the three top-level councils.
+var ProjectApprovalCouncils = []string{"Commons Council", "Technical Council", "Ecosystem Council"}
+
 // storagePriceFormerHolder held StoragePriceMsg until x/storage took the
 // price from the storage operators' controller instead.
 const storagePriceFormerHolder = "Commons Operations Committee"
@@ -180,6 +200,11 @@ const storagePriceFormerHolder = "Commons Operations Committee"
 // It also takes StoragePriceMsg off the Commons Operations Committee's
 // list: x/storage now refuses the message from that committee, and an entry
 // a body cannot use only misleads.
+//
+// And it gives every genesis body with a treasury SponsorshipMsgs, so a
+// council or an Operations Committee can sponsor an x/rep initiative with
+// SPARK from its treasury, and the three councils ProjectApprovalMsg, so a
+// council can approve a project directly.
 func (k Keeper) MigrateV4ToV5(ctx context.Context) error {
 	for _, grant := range ControllerGrants {
 		group, err := k.Groups.Get(ctx, grant.Group)
@@ -196,7 +221,104 @@ func (k Keeper) MigrateV4ToV5(ctx context.Context) error {
 			return err
 		}
 	}
-	return k.revokeMessage(ctx, storagePriceFormerHolder, StoragePriceMsg)
+	if err := k.revokeMessage(ctx, storagePriceFormerHolder, StoragePriceMsg); err != nil {
+		return err
+	}
+	for _, name := range TreasuryStakingGroups {
+		group, err := k.Groups.Get(ctx, name)
+		if err != nil {
+			if errors.Is(err, collections.ErrNotFound) {
+				continue
+			}
+			return err
+		}
+		if group.PolicyAddress == "" {
+			continue
+		}
+		if err := k.grantMessages(ctx, group.PolicyAddress, SponsorshipMsgs); err != nil {
+			return err
+		}
+	}
+	for _, name := range ProjectApprovalCouncils {
+		group, err := k.Groups.Get(ctx, name)
+		if err != nil {
+			if errors.Is(err, collections.ErrNotFound) {
+				continue
+			}
+			return err
+		}
+		if group.PolicyAddress == "" {
+			continue
+		}
+		if err := k.grantMessages(ctx, group.PolicyAddress, []string{ProjectApprovalMsg}); err != nil {
+			return err
+		}
+	}
+	// Backfill GroupsByParent for every existing group so IsGroupOrRelatedMember
+	// resolves direct children in O(children) without scanning the Groups table.
+	var parentLinks []collections.Pair[string, string]
+	if err := k.Groups.Walk(ctx, nil, func(name string, g types.Group) (bool, error) {
+		if g.ParentPolicyAddress != "" {
+			parentLinks = append(parentLinks, collections.Join(g.ParentPolicyAddress, name))
+		}
+		return false, nil
+	}); err != nil {
+		return err
+	}
+	for _, link := range parentLinks {
+		if err := k.GroupsByParent.Set(ctx, link); err != nil {
+			return err
+		}
+	}
+	return k.backfillMarketTargetPolicies(ctx)
+}
+
+// backfillMarketTargetPolicies tags every Confidence Vote market still open
+// at the upgrade with its council's policy address, as TriggerGovernanceMarket
+// does for a new one. x/futarchy refuses a council member's trade only on a
+// tagged market, so without this the members of a council whose market was
+// opened before the upgrade could still trade on their own term until it
+// resolved. MarketToGroup holds only unresolved markets. A link whose group or
+// market is gone is skipped.
+func (k Keeper) backfillMarketTargetPolicies(ctx context.Context) error {
+	type marketTargetTagger interface {
+		SetMarketTargetGroupPolicy(ctx sdk.Context, marketID uint64, policyAddr string) error
+	}
+	tagger, ok := k.futarchyKeeper.(marketTargetTagger)
+	if !ok {
+		return nil
+	}
+	type link struct {
+		marketID uint64
+		group    string
+	}
+	var links []link
+	if err := k.MarketToGroup.Walk(ctx, nil, func(id uint64, group string) (bool, error) {
+		links = append(links, link{marketID: id, group: group})
+		return false, nil
+	}); err != nil {
+		return err
+	}
+	sdkCtx := sdk.UnwrapSDKContext(ctx)
+	for _, l := range links {
+		group, err := k.Groups.Get(ctx, l.group)
+		if err != nil {
+			if errors.Is(err, collections.ErrNotFound) {
+				continue
+			}
+			return err
+		}
+		if group.PolicyAddress == "" {
+			continue
+		}
+		if err := tagger.SetMarketTargetGroupPolicy(sdkCtx, l.marketID, group.PolicyAddress); err != nil {
+			if errors.Is(err, collections.ErrNotFound) {
+				continue
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 // revokeMessage takes msg off the allowlist of the named body, if the body

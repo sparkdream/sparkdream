@@ -33,6 +33,10 @@ func (m *mockDistrKeeper) SetWithdrawAddr(ctx context.Context, delegatorAddr, wi
 	return nil
 }
 
+func (m *mockDistrKeeper) FundCommunityPool(_ context.Context, _ sdk.Coins, _ sdk.AccAddress) error {
+	return nil
+}
+
 func (m *mockDistrKeeper) GetCommunityPool(_ context.Context) (sdk.DecCoins, error) {
 	return sdk.NewDecCoins(sdk.NewDecCoin(m.denom, m.pool)), nil
 }
@@ -374,6 +378,8 @@ func TestRepSubAddressesAreDistinct(t *testing.T) {
 		"role_reward_intake": keeper.RoleRewardIntakeAddress().String(),
 		"tag_budgets":        keeper.TagBudgetEscrowAddress().String(),
 		"appeal_bonds":       keeper.AppealBondEscrowAddress().String(),
+		"project_spark":      keeper.ProjectSparkEscrowAddress().String(),
+		"sponsorships":       keeper.SponsorshipEscrowAddress().String(),
 	}
 	seen := map[string]string{}
 	for name, addr := range addrs {

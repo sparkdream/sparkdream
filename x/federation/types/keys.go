@@ -125,8 +125,9 @@ var (
 	RepAttestationsByPeerKey = collections.NewPrefix("fed/idx/attest_peer/")
 
 	// Verification indexes
-	VerificationWindowKey = collections.NewPrefix("fed/idx/verify_window/")
-	ChallengeWindowKey    = collections.NewPrefix("fed/idx/challenge_window/")
+	VerificationWindowKey       = collections.NewPrefix("fed/idx/verify_window/")
+	ChallengeWindowKey          = collections.NewPrefix("fed/idx/challenge_window/")
+	VerifierEpochSourceCountKey = collections.NewPrefix("fed/idx/verifier_epoch_source/")
 
 	// Arbiter resolution indexes
 	ArbiterHashCountsKey      = collections.NewPrefix("fed/idx/arbiter_counts/")

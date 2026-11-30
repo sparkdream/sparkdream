@@ -64,6 +64,7 @@ func (k Keeper) CreateProject(
 		SpentBudget:       PtrInt(math.ZeroInt()),
 		ApprovedSpark:     PtrInt(math.ZeroInt()),
 		SpentSpark:        PtrInt(math.ZeroInt()),
+		AllocatedSpark:    PtrInt(math.ZeroInt()),
 		RequestedBudget:   PtrInt(requestedBudget),
 		RequestedSpark:    PtrInt(requestedSpark),
 		Status:            status,
@@ -215,6 +216,13 @@ func (k Keeper) ApproveProject(
 		}
 	}
 
+	// Approved SPARK is real money: it moves from the approving treasury to
+	// the project SPARK escrow now, or the approval fails and the project
+	// stays PROPOSED (spark_pay.go).
+	if err := k.escrowProjectSpark(ctx, &project, approver, approverStr, approvedBudget, approvedSpark); err != nil {
+		return err
+	}
+
 	// Update project
 	oldStatus := project.Status
 	project.ApprovedBudget = PtrInt(approvedBudget)
@@ -312,6 +320,12 @@ func (k Keeper) CancelProject(ctx context.Context, projectID uint64, reason stri
 		return err
 	}
 
+	// The cascade released every reservation, so what the project has not
+	// paid out goes back to the treasury that escrowed it.
+	if err := k.returnProjectSpark(ctx, project); err != nil {
+		return err
+	}
+
 	// A proposal cancelled before approval ends its committee review unpaid
 	// (no-op once the review was settled by an approval).
 	if err := k.cancelProjectApprovalInterim(ctx, project, "project cancelled: "+reason); err != nil {
@@ -396,6 +410,9 @@ func (k Keeper) terminateInitiativeForProjectCancel(ctx context.Context, initiat
 	}
 	if err := k.RefundInitiativeBounty(ctx, initiative.Id, "project cancelled"); err != nil {
 		return fmt.Errorf("failed to refund initiative bounty: %w", err)
+	}
+	if err := k.RefundInitiativeSpark(ctx, initiative, "project cancelled"); err != nil {
+		return fmt.Errorf("failed to refund initiative SPARK: %w", err)
 	}
 	if _, err := k.PayReviewFees(ctx, initiative); err != nil {
 		return fmt.Errorf("failed to pay review fees: %w", err)
@@ -707,6 +724,12 @@ func (k Keeper) CompleteProject(ctx context.Context, projectID uint64) error {
 	// settling after the flip would harvest nothing. CompleteInitiative orders
 	// its own release the same way for the same two reasons.
 	if err := k.releaseProjectStakes(ctx, projectID); err != nil {
+		return err
+	}
+
+	// Every initiative is terminal (requireNoOpenProjectWork), so nothing is
+	// reserved: the unspent SPARK goes back to the treasury that escrowed it.
+	if err := k.returnProjectSpark(ctx, project); err != nil {
 		return err
 	}
 

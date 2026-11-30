@@ -179,13 +179,23 @@ for i in "${!ACCOUNTS[@]}"; do
         continue
     fi
 
-    echo "  Inviting $ACCOUNT ($ADDR)..."
-    REQUIRED_STAKE=$($BINARY query rep required-invitation-stake "$ALICE_ADDR" --output json 2>/dev/null \
+    # Invite bridge operators from carol (when available) rather than alice so
+    # that alice (VERIFIER_A) and bob (VERIFIER_B) are NOT 1-hop invitation
+    # neighbors of operator1/operator2 and retain independent-verification credit.
+    INVITER="alice"
+    INVITER_ADDR="$ALICE_ADDR"
+    if [ -n "$CAROL_ADDR" ] && { [ "$ACCOUNT" = "operator1" ] || [ "$ACCOUNT" = "operator2" ]; }; then
+        INVITER="carol"
+        INVITER_ADDR="$CAROL_ADDR"
+    fi
+
+    echo "  Inviting $ACCOUNT ($ADDR) from $INVITER..."
+    REQUIRED_STAKE=$($BINARY query rep required-invitation-stake "$INVITER_ADDR" --output json 2>/dev/null \
         | jq -r '.required_stake // "100000000"')
     TX_RES=$($BINARY tx rep invite-member --gas 400000 \
         $ADDR \
         "$REQUIRED_STAKE" \
-        --from alice \
+        --from "$INVITER" \
         --chain-id $CHAIN_ID \
         --keyring-backend test \
         --fees 5000${BOND_DENOM} \

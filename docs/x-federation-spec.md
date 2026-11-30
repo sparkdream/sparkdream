@@ -529,7 +529,11 @@ x/rep and x/shield are.
 weight = epoch_verified
 ```
 Where `epoch_verified` counts content items submitted by that binding which an
-independent verifier confirmed this epoch.
+independent verifier confirmed this epoch. Independent means the verifier is
+not the operator's inviter or invitee: `MsgVerifyContent` refuses either
+(Section 6.22 step 4b), so every verification counts. Without this a member
+and the account they invited could run a bridge and verify it for operator
+pay.
 
 **Why volume-weighted here when verifier pay is flat.** The asymmetry is
 deliberate. A verifier self-certifies, so paying them per item funds
@@ -1227,14 +1231,23 @@ message Params {
   google.protobuf.Duration arbiter_escalation_window = 40; // Time to escalate auto-resolution to jury
   // Bare-Int amount in the chain's bond denom (same convention as
   // challenge_fee_amount above).
-  string escalation_fee_amount = 41;                 // [(gogoproto.customtype) = "cosmossdk.io/math.Int"]
-  google.protobuf.Duration challenge_cooldown = 42;  // Min time between challenges on the same content after a rejected challenge
+  string escalation_fee_amount = 40;                 // [(gogoproto.customtype) = "cosmossdk.io/math.Int"]
+  google.protobuf.Duration challenge_cooldown = 41;  // Min time between challenges on the same content after a rejected challenge
 
   // Verifier unbond cooldown — period the verifier bond stays locked and
   // slashable after MsgUnbondRole. Propagated to x/rep BondedRoleConfig via
   // SyncVerifierBondedRoleConfig. Mirrors the bridge-operator unbonding
   // period now hosted on x/service. Default 14 days.
-  google.protobuf.Duration verifier_unbond_cooldown = 43;
+  google.protobuf.Duration verifier_unbond_cooldown = 42;
+
+  // Idle-bond limits for the verifier role, projected into x/rep's
+  // BondedRoleConfig (x-rep-spec.md "Idle-bond limits").
+  string max_verifier_bond = 43;                 // math.Int string; "" or "0" = no cap (default 2,500 DREAM)
+  uint64 verifier_inactivity_unbond_epochs = 44; // x/rep epochs; 0 = never (default 30)
+
+  // Per-operator SPARK reward ceiling per distribution (bond-denom micro-units),
+  // applied across all of an operator's bridge bindings. "0" = no cap. Governance only.
+  string max_operator_reward_per_epoch = 45;     // [(gogoproto.customtype) = "cosmossdk.io/math.Int"]
 
   // Pruning
   uint64 max_prune_per_block = 21;                 // Max items pruned per EndBlocker invocation
@@ -1260,7 +1273,7 @@ message FederationOperationalParams {
 }
 ```
 
-Governance-only fields: `max_bridges_per_peer`, `known_content_types`, `max_identity_links_per_user`, `unverified_link_ttl`, `challenge_ttl`, `rate_limit_window`, `min_verifier_trust_level`, `min_verifier_bond`, `verifier_recovery_threshold`, `verifier_slash_amount`, `verification_window`, `challenge_window`, `challenge_fee_amount`, `challenge_jury_deadline`, `verifier_demotion_cooldown`, `verifier_overturn_base_cooldown`, `verifier_unbond_cooldown`, `upheld_to_reset_overturns`, `operator_reward_inflation_share`, `max_operator_reward_pool`, `operator_reward_pool_overflow_burn_ratio`, `operator_reward_epoch_blocks`, `min_epoch_verified_submissions`, `max_unverified_rate`, `arbiter_quorum`, `arbiter_resolution_window`, `arbiter_escalation_window`, `escalation_fee_amount`, `challenge_cooldown`, `ibc_port`, `ibc_channel_version`, `ibc_packet_timeout`.
+Governance-only fields: `max_bridges_per_peer`, `known_content_types`, `max_identity_links_per_user`, `unverified_link_ttl`, `challenge_ttl`, `rate_limit_window`, `min_verifier_trust_level`, `min_verifier_bond`, `verifier_recovery_threshold`, `verifier_slash_amount`, `verification_window`, `challenge_window`, `challenge_fee_amount`, `challenge_jury_deadline`, `verifier_demotion_cooldown`, `verifier_overturn_base_cooldown`, `verifier_unbond_cooldown`, `max_verifier_bond`, `verifier_inactivity_unbond_epochs`, `upheld_to_reset_overturns`, `operator_reward_inflation_share`, `max_operator_reward_pool`, `operator_reward_pool_overflow_burn_ratio`, `operator_reward_epoch_blocks`, `max_operator_reward_per_epoch`, `min_epoch_verified_submissions`, `max_unverified_rate`, `arbiter_quorum`, `arbiter_resolution_window`, `arbiter_escalation_window`, `escalation_fee_amount`, `challenge_cooldown`, `ibc_port`, `ibc_channel_version`, `ibc_packet_timeout`.
 
 > Bridge bond minimums, revocation cooldown, and unbonding period are no longer federation params — they live on `service.ServiceTypeConfig` and are tunable per protocol via gov on `x/service`, not on `x/federation`.
 
@@ -1290,6 +1303,8 @@ Governance-only fields: `max_bridges_per_peer`, `known_content_types`, `max_iden
 | `challenge_jury_deadline` | 3 days | 30 days | Jury must have reasonable time |
 | `verifier_demotion_cooldown` | 1 day | 30 days | Prevents accuracy-reset attacks |
 | `verifier_unbond_cooldown` | 0 | 90 days | Period verifier bond stays locked and slashable after MsgUnbondRole; 0 = legacy instant-unbond path |
+| `max_verifier_bond` | `min_verifier_bond` (or 0 = no cap) | none | Most DREAM one verifier may keep bonded; x/rep queues any excess for unbonding |
+| `verifier_inactivity_unbond_epochs` | 0 (= never) | 3,650 | Consecutive x/rep epochs without a verification, while other verifiers verify, before the uncommitted bond is queued for unbonding |
 | `verifier_overturn_base_cooldown` | 1 hour | 7 days | Base cooldown, escalates 2x per consecutive overturn |
 | `min_verifier_accuracy` | 0.5 | 0.95 | Cannot be impossible to achieve |
 | `operator_reward_inflation_share` | 0 | 1 | A fraction of inflation income; 0 disables automatic funding |
@@ -1368,7 +1383,7 @@ reason.
 - `RepAttestationsByPeer` from `reputation_attestations`, and `PendingChallengeReports` from the verification records whose `pending_challenge_report` is set.
 - `PendingIdChallengeExp`, `PendingIdChallengesByPeer` and `PendingIdChallengeCount` from `pending_identity_challenges`.
 
-**Not carried**: the sliding-window and per-block rate counters (`InboundRateLimits`, `OutboundRateLimits`, `InboundPerBlock`, `OutboundPerBlock`, all under `fed/rate/`) restart empty after an import: at worst a peer gets one fresh window on the restart.
+**Not carried**: the sliding-window and per-block rate counters (`InboundRateLimits`, `OutboundRateLimits`, `InboundPerBlock`, `OutboundPerBlock`, all under `fed/rate/`) restart empty after an import: at worst a peer gets one fresh window on the restart. The per-source verification counters (`VerifierEpochSourceCount`, Section 6.22 step 8) are per-epoch counters and restart empty too: at worst a verifier is credited once more per source in the epoch the restart falls in.
 
 **Also exported**: `pending_identity_challenges` (field 24; challenges awaiting the local owner's confirmation), `peer_removal_queue` (field 25, `PeerRemovalEntry{peer_id, state}`; a peer mid-removal resumes its Phase 9 cleanup instead of staying REMOVED with its data forever) and `attester_revocation_queue` (field 26; a slashed operator's attested links still being returned to UNVERIFIED by Phase 3b).
 
@@ -2026,13 +2041,20 @@ message MsgVerifyContent {
 2. Verify creator is not in `overturn_cooldown_until`
 3. Verify content exists and is in PENDING_VERIFICATION status — **first-verifier-wins**: if another verifier already changed the status (to VERIFIED or DISPUTED) in an earlier transaction in the same block, this check fails with `ErrContentNotPendingVerification`. Only one verifier can verify each piece of content.
 4. Verify creator is NOT the bridge operator who submitted this content (`SameMember(content.submitted_by, creator)` is false, so an address left behind by a member key migration counts as the same member) — reject with `ErrSelfVerification`. This prevents an entity from operating as both bridge operator and verifier for the same content, which would bypass the accountability layer entirely. Note: this is enforced per-content (not per-role). The same person using two unrelated addresses cannot be detected on-chain (see "Operator-verifier role overlap" in Section 14), but they cannot use the *same* member for both roles on the *same* content.
+   4b. Verify creator is not the submitting operator's inviter or invitee (`invited_by` in either direction) — reject with `ErrVerifierNotIndependent`. Such a pair could pay each other, so the verification would credit neither the verifier nor the operator; and because verification is first-verifier-wins, accepting it uncredited would take the operator's `epoch_verified` credit for the item away for good. Refused, the item stays open for a verifier at arm's length.
 5. Verify content is still within `verification_window` (not expired)
 6. Verify verifier has sufficient uncommitted bond: `current_bond - total_committed_bond ≥ verifier_slash_amount`
 7. Compare `content_hash` with the bridge operator's submitted `content_hash` on the FederatedContent record:
    - **Match**: Content status → VERIFIED. Create VerificationRecord with `committed_amount = verifier_slash_amount`. Increment verifier's `total_committed_bond`. Emit `content_verified` event. If the peer policy has `require_review`, the content lands `HIDDEN` instead (`content_awaiting_review` event): the verification itself is unchanged, and an Operations Committee restore (`MsgModerateContent` to ACTIVE, which restores bridged content to VERIFIED while its verification stands) publishes it. Content awaiting review cannot be challenged until it is published.
    - **Mismatch**: Content status → DISPUTED. Create VerificationRecord with `committed_amount = verifier_slash_amount`. Increment verifier's `total_committed_bond`. Initiate two-phase resolution with verifier as implicit challenger (see Section 3.9.2 step 4 for dispute-specific verdict outcomes — no challenge fee, verifier bond at stake). Add to `ArbiterResolutionQueue`. Emit `content_disputed` event.
 8. Increment verifier's `total_verifications`, `epoch_verifications`
-9. Update operator's `content_verified` count (on match only)
+   - **Anti-collusion reward-activity filter:** Before incrementing `x/rep`'s `RoleActivity` counter toward `MinEpochVerifications` (for the SPARK/DREAM verifier pool), `MsgVerifyContent` applies the **per-source epoch cap (`max_verifications_per_source_per_epoch`, default `1` in prod / `0` unlimited in testparams):** tracked in `VerifierEpochSourceCount[(epoch, verifier, peer_id, creator_identity)]`; additional verifications of the same remote creator on the same peer within the same epoch do not increment `RoleActivity` reward eligibility. A record with an empty `creator_identity` has no author to cap and is its own source (keyed by its content id), so unattributed records are each credited. (The verifier's 1-hop invitation neighborhood is refused earlier, at step 4b.)
+
+     Limits of the per-source cap:
+     - **`creator_identity` is the operator's claim.** The key uses the `creator_identity` the submitting bridge operator wrote on the record. On an ActivityPub peer its host must be the peer's (step 4c of `SubmitFederatedContent`), and nothing on chain ties the username to the real remote author. An operator colluding with a verifier can vary it, or leave attribution to many names, and the cap does not hold that pair. What still applies to them: the 1-hop refusal of step 4b, the verifier runner's own check of the username against the fetched post (an honest verifier refuses a misattributed record), challenges against the verifier's bond, and `max_operator_reward_per_epoch`.
+     - **At the production value of 1 an honest verifier is credited once per remote author per epoch.** On a peer with few named authors a verifier who verifies everything submitted may be credited fewer times than `min_epoch_verifications` and earn nothing that epoch, although every verification was correct. Uncredited verifications still verify content and commit bond. Governance should size `max_verifications_per_source_per_epoch` and x/rep's `min_epoch_verifications` together against the number of distinct authors the allowed peers carry.
+     - **The counters are per epoch and not exported.** `VerifierEpochSourceCount` is keyed by x/rep's verifier reward epoch, pruned by the EndBlocker once the epoch closes, and is not part of `GenesisState`: after a genesis export and restart the current epoch's counts start from zero, so a verifier can be credited again for a source already credited in that epoch. The effect ends with the epoch.
+9. Update operator's counts (on match only): `content_verified` and `epoch_verified`, the weight of the operator's reward (Section 3.7)
 
 ### 6.23. ChallengeVerification (Member)
 
@@ -2943,6 +2965,7 @@ Bridge operators can be slashed for:
 | `ErrSelfAttestation` | 2403 | `MsgAttestIdentityLink`: the operator is the member whose link it attests |
 | `ErrOperatorNotMember` | 2404 | `MsgRegisterBridge`, `MsgSubmitFederatedContent`, `MsgAttestOutbound`, `MsgAttestIdentityLink`, identified `MsgSubmitArbiterHash`: the operator is not an active x/rep member |
 | `ErrPeerChainIdMismatch` | 2405 | `MsgResumePeer`: the Tendermint light client behind the Spark Dream peer's federation channel names a chain other than `expected_chain_id`, or the channel's chain cannot be resolved (no connection hop, missing connection or client, non-Tendermint client) |
+| `ErrVerifierNotIndependent` | 2406 | `MsgVerifyContent`: the verifier invited the submitting operator or was invited by it; the content stays open for another verifier |
 
 > `ErrInsufficientStake`, `ErrSlashExceedsStake`, `ErrCooldownNotElapsed`, and `ErrInvalidStakeDenom` are retained in `errors.go` for legacy test fixtures but are no longer produced by federation handlers — bond enforcement runs on `x/service` and surfaces the corresponding service-side errors instead.
 
@@ -3078,6 +3101,7 @@ Bridge operators can be slashed for:
 | `max_operator_reward_pool` | 100,000 SPARK | Matches x/rep's bonded-role pool caps |
 | `operator_reward_pool_overflow_burn_ratio` | 0.5 | Partial burn: a temporary spike is not destroyed outright |
 | `operator_reward_epoch_blocks` | ~7 days (mainnet) | Long enough that submissions can plausibly be verified before the epoch that pays for them closes |
+| `max_operator_reward_per_epoch` | 175 SPARK (mainnet) / 25 SPARK (devnet, testnet) | Per-operator payout ceiling per distribution (applied across all of an operator's bridge bindings); matches x/rep's 25 SPARK/day bonded-role cap; 0 disables |
 | `min_epoch_verified_submissions` | 1 | Must have got at least one item independently verified to earn |
 | `max_unverified_rate` | 0.5 | Above half your submissions expiring unverified, you are spending verifier attention rather than producing value |
 | `arbiter_quorum` | 3 | Minimum for meaningful consensus; odd number avoids ties |

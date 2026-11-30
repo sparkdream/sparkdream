@@ -3,6 +3,8 @@ package keeper_test
 import (
 	"testing"
 
+	"cosmossdk.io/collections"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
 	"sparkdream/x/commons/keeper"
@@ -102,7 +104,8 @@ func TestMigrateV2ToV3GrantsBoardSeatMessages(t *testing.T) {
 // jury one, and the Technical committee the operator side of x/storage. It
 // keeps what each held, adds nothing twice (a network may have granted them
 // by proposal first), takes the storage price message off the Commons
-// Operations Committee, touches no other body, and does not fail on a chain
+// Operations Committee, gives every body with a treasury the x/rep
+// sponsorship messages, touches no other body, and does not fail on a chain
 // without them.
 func TestMigrateV4ToV5GrantsControllerMessages(t *testing.T) {
 	f := initFixture(t)
@@ -137,13 +140,19 @@ func TestMigrateV4ToV5GrantsControllerMessages(t *testing.T) {
 	set(techGov, held)
 	set(commonsOps, held, resolve, scannerSide, keeper.StoragePriceMsg, byJury)
 
+	// Every body with a treasury also gets the x/rep sponsorship messages,
+	// after its controller grants; the governance committee has no funds
+	// and gets nothing.
+	sponsor := keeper.SponsorshipMsgs
 	want := map[string][]string{
-		techOps:     append([]string{held, resolve, byJury}, storageOps...),
-		ecoOps:      {held, resolve, byJury},
-		techCouncil: {held, byJury},
-		ecoCouncil:  {held, byJury},
+		techOps: append(append([]string{held, resolve, byJury}, storageOps...), sponsor...),
+		ecoOps:  append([]string{held, resolve, byJury}, sponsor...),
+		// A council also gets the project approval message its Operations
+		// Committee always held.
+		techCouncil: append(append([]string{held, byJury}, sponsor...), keeper.ProjectApprovalMsg),
+		ecoCouncil:  append(append([]string{held, byJury}, sponsor...), keeper.ProjectApprovalMsg),
 		techGov:     {held},
-		commonsOps:  {held, resolve, scannerSide, byJury},
+		commonsOps:  append([]string{held, resolve, scannerSide, byJury}, sponsor...),
 	}
 	for round := 0; round < 2; round++ { // running it again changes nothing
 		require.NoError(t, f.keeper.MigrateV4ToV5(f.ctx))
@@ -186,4 +195,37 @@ func TestIsGroupPolicyOrParent(t *testing.T) {
 	// An address that is no group policy has no controller's decision to make.
 	require.False(t, f.keeper.IsGroupPolicyOrParent(f.ctx, member, member))
 	require.True(t, f.keeper.IsGroupPolicyOrParent(f.ctx, member, gov))
+}
+
+// taggingFutarchyKeeper records the target policy the migration writes on
+// each market; market 9 is missing from x/futarchy.
+type taggingFutarchyKeeper struct {
+	mockFutarchyKeeper
+	tagged map[uint64]string
+}
+
+func (m taggingFutarchyKeeper) SetMarketTargetGroupPolicy(_ sdk.Context, marketID uint64, policyAddr string) error {
+	if marketID == 9 {
+		return collections.ErrNotFound
+	}
+	m.tagged[marketID] = policyAddr
+	return nil
+}
+
+// The v4 -> v5 migration tags the Confidence Vote markets that are open at
+// the upgrade with their council's policy address, so x/futarchy refuses a
+// council member's trade on them as it does on a market opened afterwards. A
+// link to a group or a market that is gone is skipped.
+func TestMigrateV4ToV5TagsOpenConfidenceMarkets(t *testing.T) {
+	fk := taggingFutarchyKeeper{tagged: map[uint64]string{}}
+	k, ctx, _, _ := setupCommonsKeeperWithFutarchy(t, fk)
+	require.NoError(t, k.Groups.Set(ctx, "Technical Council", types.Group{PolicyAddress: "technical-policy"}))
+	require.NoError(t, k.Groups.Set(ctx, "Ecosystem Council", types.Group{PolicyAddress: "ecosystem-policy"}))
+	require.NoError(t, k.MarketToGroup.Set(ctx, 3, "Technical Council"))
+	require.NoError(t, k.MarketToGroup.Set(ctx, 4, "Ecosystem Council"))
+	require.NoError(t, k.MarketToGroup.Set(ctx, 5, "Deleted Council"))
+	require.NoError(t, k.MarketToGroup.Set(ctx, 9, "Technical Council"))
+
+	require.NoError(t, k.MigrateV4ToV5(ctx))
+	require.Equal(t, map[uint64]string{3: "technical-policy", 4: "ecosystem-policy"}, fk.tagged)
 }

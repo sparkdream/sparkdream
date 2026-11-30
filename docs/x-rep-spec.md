@@ -197,10 +197,19 @@ core anti-gaming mechanism:
 
 | Transition | Reputation input compared to threshold | Other gate |
 |-----------|------------------------------------------|------------|
-| NEW → PROVISIONAL | `sum(reputation_scores) + sum(forum_rep_per_tag)` | `completed_interims >= ProvisionalMinInterims` |
-| PROVISIONAL → ESTABLISHED | `sum(reputation_scores) + sum(forum_rep_per_tag)` | `completed_interims >= EstablishedMinInterims` |
+| NEW → PROVISIONAL | `sum(reputation_scores) + sum(forum_rep_per_tag)` | `completed_interims + completed_initiatives >= ProvisionalMinInterims` |
+| PROVISIONAL → ESTABLISHED | `sum(reputation_scores) + sum(forum_rep_per_tag)` | `completed_interims + completed_initiatives >= EstablishedMinInterims` |
 | ESTABLISHED → TRUSTED | `sum(reputation_scores)` only — **forum rep excluded** | min seasons since join |
 | TRUSTED → CORE | `sum(reputation_scores)` only — **forum rep excluded** | min seasons since join |
+
+**Completed work is interims plus initiatives.** The two config fields keep
+their names (`provisional_min_interims`, `established_min_interims`) but are
+minimums of completed work of either kind. Only interims used to count, and a
+member-created interim completes when an Operations Committee approves it, so
+how fast newcomers reached PROVISIONAL (and could invite) depended on a
+committee of two to five people, while a member whose initiative had cleared
+conviction with external backing and survived its challenge period stayed NEW.
+A completed initiative is the stronger signal and scales with the community.
 
 Forum rep counts toward **PROVISIONAL and ESTABLISHED** because early
 participation and conviction-staked endorsement are legitimate "you're plugged
@@ -301,14 +310,14 @@ cold-start bug.
 **Capital is not required to participate.** The self-assignment bond fires only
 on `IsSelfAssigned`; a member *assigned* work by someone else needs no DREAM at
 all. The intended path is therefore: be invited → be assigned work and complete
-interims → earn DREAM and reputation → reach `PROVISIONAL` → commission your own
+interims or initiatives → earn DREAM and reputation → reach `PROVISIONAL` → commission your own
 work. Zero balance blocks only the last step.
 
 **The creation fee is not what gates that last step — trust level is.**
 Permissionless creation requires `PROVISIONAL` at minimum, which on mainnet
-means 50 reputation and 3 completed interims. Interims pay DREAM, so by the time
-the 1 DREAM apprentice creation fee is even reachable, the member has been paid
-three times. Waiving that fee for "new" members would subsidise a state that
+means 50 reputation and 3 pieces of completed work (interims or initiatives).
+Both pay DREAM, so by the time the 1 DREAM apprentice creation fee is even
+reachable, the member has been paid three times. Waiving that fee for "new" members would subsidise a state that
 cannot occur.
 
 **The inviter is the intended funding channel, and the protocol builds one for
@@ -327,13 +336,15 @@ seed them. Both are that member's judgment.
 
 **Why there is no protocol-wide welcome grant.** A minted grant would replace
 that judgment with a flat entitlement, and the invitation economics cannot price
-it. An invitation costs the inviter `min_invitation_stake` (100 DREAM, returned
-unless slashed) and an irreversible burn of `invitation_stake_burn_rate` (10%,
-so 10 DREAM), escalating by `invitation_cost_multiplier` (1.1x) per invitation.
+it. An invitation costs the inviter `min_invitation_stake` (100 DREAM, locked
+until the outcome is known; see "Invitation stake" below), escalating by
+`invitation_cost_multiplier` (1.1x) per invitation. An invitee who never
+reaches PROVISIONAL costs the inviter `invitation_stake_burn_rate` of it (15%,
+so 15 DREAM) and a zeroed one costs all of it.
 A grant larger than that burn makes inviting **net-profitable** and turns the
-invitation system into a DREAM faucet: at 50 DREAM the first ~17 invitations
-from every member each net a profit, roughly +427 DREAM over 20 invites. Any
-future grant must therefore be bounded by the burn — which at 10 DREAM buys ten
+invitation system into a DREAM faucet: an inviter could admit accounts that
+never do anything, lose the burn on each and collect the grant. Any future
+grant must therefore be bounded by the burn — which at 15 DREAM buys fifteen
 apprentice initiatives and is comfortably covered by the gift channel that
 already exists.
 
@@ -358,6 +369,8 @@ message Invitation {
   int64 accepted_at = 12;
   int64 created_epoch = 13;             // acceptance window counted from here
   int64 accountability_end_epoch = 14;  // last epoch of the accountability / referral window
+  bool stake_held = 15;                 // staked_dream is still locked, waiting for the outcome (see "Invitation stake")
+  InvitationStakeSettlement stake_settlement = 16; // how the held stake was settled; UNSPECIFIED while pending, held, or accepted before the rule
 }
 
 enum InvitationStatus {
@@ -376,20 +389,89 @@ enum InvitationStatus {
 - `vouched_tags` holds at most `MaxVouchedTags` (10) distinct registered tags
   (`ErrTooManyVouchedTags`, 2410); each becomes a reputation key on the new
   member.
-- Acceptance burns `invitation_stake_burn_rate` of the stake out of the
-  invitation's own lock (`BurnLockedDREAM`) and unlocks the rest. The inviter
-  is found through the alias contract, so an inviter that migrated still has
-  its invitation accepted, revoked or expired normally.
+- Acceptance moves no DREAM: the stake stays locked (`stake_held`) until the
+  outcome is known. See "Invitation stake" below. The inviter is found
+  through the alias contract, so an inviter that migrated still has its
+  invitation accepted, settled, revoked or expired normally.
 - A credit returned by expiry or revocation goes back only to an ACTIVE
   inviter and never above the trust level's maximum.
 - The inviter-accountability penalty (an invitee zeroed inside the
-  accountability window) is the original stake, capped at the inviter's
-  **unlocked** balance. It used to burn up to the whole balance, locks
-  included, which left the inviter's own escrows without DREAM behind them.
-  The `inviter_accountability` event carries `penalty` and `burned`.
+  accountability window) is the held stake, burned in full out of its own
+  lock. For an invitation accepted before stakes were held (`stake_held`
+  false and `stake_settlement` UNSPECIFIED), whose stake was returned at
+  acceptance, it is the original stake capped at the inviter's **unlocked**
+  balance, and the `inviter_accountability` event carries `penalty` and
+  `burned`. An invitation whose held stake has been settled
+  (`stake_settlement` set) owes nothing more: zeroing the invitee later,
+  still inside the window, takes nothing from the inviter.
 - `PendingInvitations` indexes PENDING invitations by `(created_at, id)` for the
   expiry sweep; it and the invitee index (rebuilt for PENDING and ACCEPTED
   invitations only) are derived at InitGenesis.
+- `HeldInvitationStakes` indexes ACCEPTED invitations whose stake is still
+  locked by `(accountability_end_epoch, id)` for the settlement sweep; it is
+  rebuilt at InitGenesis from `stake_held`.
+
+**Invitation stake.** The stake stays locked after the invitee accepts and is
+settled on what the invitee does (`keeper/invitation_stake.go`):
+
+| Outcome | Trigger | Stake | Credit |
+|---------|---------|-------|--------|
+| PROVEN | The invitee leaves NEW (`UpdateTrustLevel`) | released in full | the inviter gets one back |
+| FAILED | The invitee is zeroed (`ProcessInviterAccountability`) | burned in full | none |
+| LAPSED | The accountability window closes with neither (`SweepHeldInvitationStakes`, once per epoch, at most 200 per run) | `invitation_stake_burn_rate` (15%) burned, the rest released | none |
+| INVITER_ZEROED | The inviter is zeroed while the stake is held (`terminateEscrowsForZeroing`) | goes with the inviter's balance, which zeroing burns in full | none |
+
+The outcome is stored on the invitation as `stake_settlement`
+(`INVITATION_STAKE_SETTLEMENT_PROVEN`, `_FAILED`, `_LAPSED`,
+`_INVITER_ZEROED`). `stake_held` alone cannot tell an invitation accepted
+before the rule from one already settled, and only the first still owes the
+old liquid-balance penalty.
+
+The stake used to be settled at acceptance: 10% burned and 90% returned at
+once, with a later penalty collected only from the inviter's liquid DREAM. A
+good invitation and a bad one cost the same up front, and since decay pushes
+members to keep their DREAM locked, the penalty usually found nothing to burn.
+Holding the stake makes a good invitation free and a bad one certain to cost.
+
+- The credit a proven invitee returns may take the inviter above the trust
+  level's count; the season reset brings the balance back to that count. Only
+  an ACTIVE inviter receives it.
+- Settlement on promotion and on zeroing runs inside a tx that is not the
+  inviter's, so a fault on the inviter's side is contained (cache context) and
+  never fails the invitee's promotion.
+- Zeroing an inviter closes every stake it still holds: `stake_held` is
+  cleared, the `HeldInvitationStakes` entry removed and the settlement
+  recorded as INVITER_ZEROED, with nothing burned or released by the
+  settlement itself (the lock is burned with the balance). If the zeroing is
+  later overturned the DREAM comes back liquid, and no invitation is left
+  that would settle against whatever the member locks afterwards. The
+  inviter is no longer accountable for those invitees. There is no
+  by-inviter index, so the zeroing reads the whole held-stake index: at most
+  one entry per member who joined within the last
+  `invitation_accountability_epochs`.
+- The sweep removes an index entry whose invitation is missing or no longer
+  held. An entry that fails to settle stays for the next epoch; the sweep
+  reads up to 400 due entries per run so that such entries cannot use up the
+  200-settlement cap.
+- A PENDING invitation written before `accountability_end_epoch` existed
+  carries 0 there. When it is accepted, the window is set to
+  `invitation_accountability_epochs` from the acceptance epoch, so its stake
+  is not settled as lapsed at the next epoch end.
+- Each settlement emits `invitation_stake_settled` (`invitation_id`,
+  `inviter`, `invitee`, `outcome`, `stake_burned`, `stake_released`,
+  `credit_granted`, `reason`). `accept_invitation` keeps `stake_burned` (now
+  always 0) and adds `stake_held`.
+- An invitation accepted before the rule is unchanged: nothing is locked for
+  it, and a promotion returns neither DREAM nor a credit.
+- `invitation_stake_burn_rate` is governance only (it was removed from
+  `RepOperationalParams`; tag 43 is reserved): Operations Committee members
+  are inviters themselves, so the committee must not set the penalty its own
+  members pay. The default moved from 10% to 15% when the stake began to be
+  held; the x/rep v2 migration moves a network still on 10% and leaves any
+  other value alone.
+- A held stake is escrow and does not decay. It is not a way around decay:
+  the lock ends at the first of promotion, zeroing and the window closing,
+  and each inviter's credits bound how many can be open.
 - A RECOVERY or COUNCIL migration that opens with a PENDING invitation to its
   target voids the invitation (`REVOKED`, stake unlocked, credit restored,
   slot freed, event `invitation_voided_by_migration`); see "Member key
@@ -399,7 +481,7 @@ enum InvitationStatus {
 
 Projects come in two flavors:
 
-- **Budget-backed**: Created via `MsgProposeProject` with `requested_budget > 0` or `requested_spark > 0`. Requires Operations Committee approval before becoming ACTIVE. Initiatives draw from the approved budget allocation. The creator must be an ACTIVE member, burns the same `ProjectCreationFee` as the permissionless path, and may hold at most `max_proposed_projects_per_creator` (default 3) proposals in PROPOSED at once, counted across their recent aliases (`ErrTooManyProposedProjects`, 2423): each proposal opens a paid review interim for the picked council's Operations Committee (see Project Review Interims), so proposing was never free work for the committee. The requested amounts are stored (`requested_budget`, `requested_spark`) and bound the approval.
+- **Budget-backed**: Created via `MsgProposeProject` with `requested_budget > 0`. `requested_spark > 0` is optional and needs a positive `requested_budget` (`ErrSparkNeedsTreasury`, 2426; see [SPARK Pay](#spark-pay)). Requires Operations Committee approval before becoming ACTIVE. Initiatives draw from the approved budget allocation. The creator must be an ACTIVE member, burns the same `ProjectCreationFee` as the permissionless path, and may hold at most `max_proposed_projects_per_creator` (default 3) proposals in PROPOSED at once, counted across their recent aliases (`ErrTooManyProposedProjects`, 2423): each proposal opens a paid review interim for the picked council's Operations Committee (see Project Review Interims), so proposing was never free work for the committee. The requested amounts are stored (`requested_budget`, `requested_spark`) and bound the approval.
 - **Permissionless**: Created via `MsgProposeProject` with zero budget. Creator (ACTIVE, ESTABLISHED+) burns the protocol fee (`ProjectCreationFee`) and the project becomes ACTIVE immediately — no committee approval needed. Initiatives under permissionless projects are capped at STANDARD tier and their rewards are minted on conviction completion (no pre-allocated budget).
 
 ```protobuf
@@ -442,6 +524,18 @@ message Project {
   // type is priced from the request. Zero on permissionless projects.
   string requested_budget = 21 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
   string requested_spark = 22 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+
+  // SPARK accounting. approved_spark is the SPARK escrowed for the project
+  // when it was approved (moved from the approving treasury to the project
+  // SPARK escrow), spent_spark what has been paid to assignees, and
+  // allocated_spark what live initiatives have reserved and not yet been
+  // paid: spent_spark + allocated_spark <= approved_spark.
+  string allocated_spark = 23 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+
+  // Policy address the escrowed SPARK came from. The unspent remainder goes
+  // back to it when the project is completed or cancelled. Empty when no
+  // SPARK was approved.
+  string spark_funder = 24;
 }
 
 enum ProjectCategory {
@@ -548,9 +642,9 @@ Exactly **one** hop is excluded, deliberately. A one-hop test is an O(1) read of
 
 Mechanically, `InvitationNeighborhoodOf` resolves the affiliates' inviters once per target and `IsStakerExternalTo` answers per staker against that, so the cost does not scale with staker count. The same test guards content-layer conviction (`GetExternalContentConvictionIn`), or routing conviction through linked content would bypass it.
 
-What this still is **not**: it resists the invitation edge, not sybils generally. A ring assembled through an unrelated inviter is untouched, and staking has no trust-level gate — any member may stake, and membership comes from an invitation.
+What this still is **not**: it resists the invitation edge, not sybils generally. A ring assembled through an unrelated inviter passes the hop rule, and staking has no trust-level gate — any member may stake, and membership comes from an invitation. The trust-level weights below are what make such a ring need more accounts or older ones.
 
-**Open (not built): weight external conviction by trust level.** A `NEW` account invited last week counts exactly as much toward the external floor as an `ESTABLISHED` member who has been earning for a season. Scaling each staker's contribution by trust level composes with the invitation-hop rule rather than replacing it — the hop rule removes voices that are structurally dependent, trust weighting discounts voices that are merely new. It is the cheapest remaining hardening after the hop, because trust level is already on the member record and already drives invitation credits and tier eligibility.
+**External conviction is weighted by trust level.** A `NEW` account invited last week does not count as much toward the external floor as an `ESTABLISHED` member who has been earning for a season: each external staker's contribution is scaled by trust level (0.25 for `NEW`, 0.5 for `PROVISIONAL`, 1 above; see "Per-member limits on shared budgets"). This composes with the invitation-hop rule rather than replacing it — the hop rule removes voices that are structurally dependent, trust weighting discounts voices that are merely new.
 
 **The cost model this is defending against.** Worth recording, because it sets the priority. With default parameters, one cycle of the permissionless self-assigned loop looks like:
 
@@ -561,7 +655,7 @@ What this still is **not**: it resists the invitation edge, not sybils generally
 | Self-assign bond (25% of budget, returned on completion) | 125 DREAM |
 | Minted to the assignee on completion | 450 DREAM |
 
-Setup — the project fee plus the invitations needed to create backers — is roughly 45 DREAM and is paid **once**; the invited accounts stay members and can back all ten of one member's concurrent initiatives. The season cap (`MaxInitiativeRewardsPerSeason`, 100,000 DREAM) is the ceiling.
+Setup — the project fee plus the invitations needed to create backers — is roughly 45 DREAM and is paid **once**; the invited accounts stay members and can back all ten of one member's concurrent initiatives. The table predates three brakes that now apply to it: a budget above `review_required_above_budget` needs reviewer verdicts and a creator-funded review bounty, freshly invited backers count for a quarter each toward the external floor, and one member's completions may mint at most `max_member_initiative_reward_share` of the season cap (15,000 of the 100,000 DREAM at the defaults), which is now the ceiling per account.
 
 Two things about that table are easy to misread:
 
@@ -615,6 +709,11 @@ message Initiative {
   // authorship is answerable from a node query instead of only from the
   // initiative_created event. Immutable once set.
   string creator = 27;
+
+  // SPARK reserved for the assignee from the project's escrowed SPARK, fixed
+  // at creation. Paid on completion; released back to the project when the
+  // initiative is closed or rejected. Zero on permissionless projects.
+  string spark_reward = 32 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
 }
 
 enum InitiativeTier {
@@ -897,8 +996,8 @@ if len(interim.Assignees) > 0 && interim.Type != types.InterimType_INTERIM_TYPE_
 
 Committee members also benefit from:
 
-1. **Trust Level Advancement** - Completed interims count toward trust level progression
-   - Established requires 10+ completed interims (production)
+1. **Trust Level Advancement** - Completed interims count toward trust level progression, as completed initiatives do
+   - Established requires 10+ pieces of completed work (production)
    - Higher trust unlocks more governance participation
 
 2. **Member Staking Revenue** - Committee members can receive stakes from others
@@ -1131,7 +1230,7 @@ accumulators are the half that cannot be recomputed from anything, which is why
 they have to travel. Regressions: `TestGenesisRoundTripsEconomicLedger`,
 `TestGenesisRoundTripsMemberAndTagPools`.
 
-**Registered invariants.** `RegisterInvariants` registers four checks
+**Registered invariants.** `RegisterInvariants` registers six checks
 (run by `app/invariants_test.go`; x/crisis is not wired), where the module previously registered none — so a drifted pool
 denominator, an inverted staked/balance relation, a negative treasury, or an
 emission counter past its cap were all undetectable on-chain:
@@ -1142,6 +1241,8 @@ emission counter past its cap were all undetectable on-chain:
 > | `member-staked-within-balance` | `staked_dream` exceeding `dream_balance` (it is a subset) or either going negative | halting |
 > | `treasury-non-negative` | a treasury spend path failing to clamp | halting |
 > | `season-caps-not-exceeded` | an emission counter above the cap that gates it, i.e. a payout that minted without charging the gate | warning — a governance cap cut mid-season legitimately leaves the counter above it |
+> | `project-spark-escrow` | a project whose `spent_spark + allocated_spark` exceeds `approved_spark`, an ACTIVE project whose `allocated_spark` differs from the `spark_reward` of its live initiatives, or a project SPARK escrow holding less than ACTIVE projects are owed | halting |
+> | `sponsorship-escrow` | a sponsorship total that differs from its contributions, a `treasury_amount` that differs from its group contributions, or a sponsorship escrow holding less than sponsors are owed | halting |
 
 > This is a correctness requirement, not housekeeping. `HasActiveChallenges` reads the challenge-by-status index and `CanCompleteInitiative` reads that, so an unrebuilt challenge index makes an unresolved challenge **invisible** — and a challenged initiative pays out after a genesis restart. Only `Project` was rebuilt originally; the other three were not. Any new derived index has to be added here at the same time it is added to the keeper.
 
@@ -1207,6 +1308,8 @@ is zero under 1,000 micro-DREAM at the default yield — so it is state hygiene
 rather than an economic gate. What bounds the return on a small position is
 `max_completion_bonus_stake_multiple`.
 
+**Per-member share.** After the season cap gate below, `CompleteInitiative` counts the completer and treasury shares against the assignee's share of the season cap and refuses the completion when it would pass it (`ErrMemberInitiativeRewardCap`). See "Per-member limits on shared budgets".
+
 **Season cap gate.** `CompleteInitiative` checks `MaxInitiativeRewardsPerSeason` against *every* DREAM the completion will create — completer share, treasury share, the conviction-weighted staker bonus, and the reviewers' fee — not just the first two. All four are freshly minted inside the same function; the last two used to be minted *after* the gate and counted only afterwards, so a completion could be admitted and then mint past the cap it had just cleared, overrunning by up to ~15% of that initiative's budget.
 
 Both added projections are upper bounds and are skipped when the payout cannot happen: the staker bonus is projected only when the initiative has stakes, the review fee only when the round has verdicts. Where they do apply the estimate can still exceed the actual mint, since per-recipient shares truncate and the bonus pays nothing if no external staker holds conviction. The gate is therefore conservative — it can refuse a completion that would have fitted, never admit one that does not. For a cap, that is the correct direction to err.
@@ -1214,6 +1317,10 @@ Both added projections are upper bounds and are skipped when the payout cannot h
 **Completion bonus ordering.** `CompleteInitiative` distributes the conviction-weighted completion bonus (`initiative_completion_bonus_rate`, default 1/10th of budget) *before* the payout loop deletes the stake records — the weighting is derived from `stake.created_at`, so running it afterwards leaves it nothing to weight. The bonus mint is tracked against `MaxInitiativeRewardsPerSeason` alongside the completer and treasury shares, **and is projected at the cap gate before any minting** — see "Season cap gate" below. The project-side equivalent (`ProjectCompletionBonusRate`) mints directly to stakers; `ProjectStakeInfo.completion_bonus_pool` is vestigial and stays at zero, since nothing is escrowed.
 
 **Staked Decay**: Reward-bearing stake records (initiative, project, member, tag, content conviction) decay at `StakedDecayRate` (0.025%/epoch, ~8.7% annualized compounded), applied once per epoch by `decayStakes` in the EndBlocker bulk decay pass. Each stake's `Amount`, its pool denominators (seasonal pool, per-project info, member/tag pools), its `reward_debt` (scaled with the principal so the pending claim shrinks proportionally instead of clamping to zero), and the staker's `staked_dream`/`dream_balance`/`lifetime_burned` all move in lockstep, so the member aggregate always equals the sum of the obligations backing it and every unlock can be paid in full. This replaces the earlier design that decayed only the `member.StakedDream` aggregate: that left every obligation at face value against a shrinking aggregate, and `UnlockDREAM`'s cap-to-actual fallback dumped the whole shortfall on whoever unlocked last. Escrow-style locks — invitation stakes, challenge stakes, bonded roles, review bounties, report bonds, author bonds — do not decay; a bond that must be slashable at full face value cannot erode. Idle stakes still erode (active stakers earning from the seasonal pool outpace 0.025%), but escrow does not.
+
+A stake record keeps the address it was opened under, so the decay pass, an unstake and a zeroing find the member that now carries it through the alias contract (`Canonical`), for the `staked_dream` burn and for the per-member content-stake aggregate alike. Each block's share of the pass runs in a cache context: on an error nothing it wrote is committed and the next block retries from the same cursor, so no stake is decayed twice. Inside a batch, a stake whose record or pool cannot be written is logged (`stake decay skipped`) and left whole, and the batch moves on, so one bad record cannot stop decay for everyone else.
+
+**Member-target stakes and key migration.** `MemberStakePool` is keyed by the target member's canonical address and is re-keyed when the target migrates. Stakes opened earlier keep the old address in `target_identifier`; every read and update of the pool (rewards, unstake, decay, zeroing, the genesis reconciliation, revenue from work assigned under the old address) resolves it first. `MsgStake` refuses a target address its member has migrated away from (`ErrStakeTargetTombstoned`, 2437): a new stake names the address the member holds now. It also refuses a target that is not an active member (`ErrStakeTargetNotMember`, 2439): such an address earns nothing for its stakers, and a pool opened on it would be overwritten if a member later migrated onto it. For pools opened before that rule, a new address that already has a member stake pool with stake in it is not a fresh migration target (`ErrMigrationTargetNotFresh`); an emptied pool does not block.
 
 **Locked DREAM backs exactly one escrow.** `staked_dream` is the sum of every
 escrow the member holds (stake records, challenge stakes, invitation stakes,
@@ -1264,7 +1371,7 @@ message Challenge {
   ChallengeStatus status = 7;
   int64 created_at = 8;
   int64 resolved_at = 9;
-  int64 response_deadline = 10;   // Block height; auto-uphold if assignee doesn't respond
+  int64 response_deadline = 10;   // Block height; a named challenge is upheld if the assignee doesn't respond, an anonymous one goes to the jury
 
   // The acceptance criterion this challenge says the work fails, when the
   // initiative declared any. Optional — a challenge may still be a free-form
@@ -1367,6 +1474,21 @@ snapshots the initiative's status into `Challenge.status_before_challenge`, and
   `TransitionToChallengePeriod` sets it) restores `SUBMITTED`, re-entering the
   ordinary transition so a real window opens. The zero-value snapshot (chains
   predating the field) restores `IN_REVIEW` like the historical behaviour.
+
+**A rejected challenge gives back the window it used.** No other challenge is
+accepted while an initiative is `CHALLENGED`, so a challenge that is later
+rejected has taken that time out of the challenge window. `RejectChallenge`
+adds the blocks since the challenge was filed (`height - created_at`) to
+`ChallengePeriodEnd` when it restores `IN_REVIEW` with an opened window, and
+the completion sweep is re-queued at the new end. Without this, a weak
+challenge filed as the window opened (free when anonymous, and open to the
+assignee, who cannot be told apart from any other anonymous challenger) ran
+the window down and left nobody else time to contest the work. It applies to
+every rejection, named or anonymous: a jury verdict, a committee decision,
+the adjudication timeout and the forfeit of a zeroed challenger's challenge.
+A `SUBMITTED` restore has no window to extend (`ChallengePeriodEnd` is 0) and
+gets a full one from the ordinary transition. The `challenge_rejected` event
+carries the new `challenge_period_end`.
 
 The SUBMITTED case is the load-bearing one: before the snapshot, a rejected
 challenge flipped the initiative to `IN_REVIEW` with `ChallengePeriodEnd == 0`,
@@ -1650,12 +1772,16 @@ message BondedRoleConfig {
   uint64   upheld_to_reset_overturns   = 9;
   int64    overturn_base_cooldown      = 10;
   bool     overturn_cooldown_escalates = 11;
+  // Idle-bond limits, applied by x/rep (see "Idle-bond limits" below).
+  string   max_bond                    = 12; // math.Int string; empty or "0" = no cap
+  uint64   inactivity_unbond_epochs    = 13; // 0 = never
 }
 ```
 
 **Storage** (single Map keyed by the `(role_type, address)` pair, plus a per-role config Map):
 - `BondedRoles collections.Map[Pair[int32, string], BondedRole]`
 - `BondedRoleConfigs collections.Map[int32, BondedRoleConfig]`
+- `RoleBondSweepEpoch collections.Item[int64]`: the last epoch the idle-bond sweep processed (not exported at genesis; an imported chain starts counting from its first block)
 
 **rep/owning-module boundary:** rep owns the generic bond/status/activity state; the owning module owns per-role action counters in its own proto:
 
@@ -1666,7 +1792,7 @@ message BondedRoleConfig {
 | `ROLE_TYPE_FEDERATION_VERIFIER` | x/federation | `sparkdream.federation.v1.VerifierActivity` (verifications, upheld/overturned/unchallenged, slash count, overturn cooldown) |
 | `ROLE_TYPE_INITIATIVE_REVIEWER` | x/rep | none — rep owns the role outright, so its verdict counters live in the shared `RoleActivity` with nothing split out |
 
-**Config write-through:** each role's owning module keeps the operational params (min bond, trust level, demotion cooldown, etc.) in its own proto and calls `SetBondedRoleConfig` on update + `InitGenesis` so rep's enforcement state stays in sync. The initiative reviewer's owning module is **x/rep itself**: `SyncReviewerBondedRoleConfig` projects rep's own `min_reviewer_*` / `reviewer_*` params onto the config from `InitGenesis`, `MsgUpdateParams` and `MsgUpdateOperationalParams`. See "The bond floor, and who owns it" under Initiative Review.
+**Config write-through:** each role's owning module keeps the operational params (min bond, trust level, demotion cooldown, etc.) in its own proto and calls `SetBondedRoleConfig` on update + `InitGenesis` so rep's enforcement state stays in sync. x/forum and x/collect also write through from `MsgUpdateParams`, because each role's idle-bond limits are governance-only params. The initiative reviewer's owning module is **x/rep itself**: `SyncReviewerBondedRoleConfig` projects rep's own `min_reviewer_*` / `reviewer_*` params onto the config from `InitGenesis`, `MsgUpdateParams` and `MsgUpdateOperationalParams`. See "The bond floor, and who owns it" under Initiative Review.
 
 **Owning-module → rep API surface** (content-module handlers call these on the rep keeper):
 
@@ -1678,12 +1804,82 @@ message BondedRoleConfig {
 | `ReserveBond(ctx, role_type, addr, amount)` | Commit bond against a pending action (hide, review, verification); draws only on staying, uncommitted bond (pending-aware) |
 | `ReleaseBond(ctx, role_type, addr, amount)` | Release commitment on successful/expired action |
 | `SlashBond(ctx, role_type, addr, amount, reason)` | Unlock + burn DREAM; decrement both `current_bond` and `total_committed_bond` |
-| `RecordActivity(ctx, role_type, addr)` | Stamp `last_active_epoch`, reset `consecutive_inactive_epochs` |
+| `RecordActivity(ctx, role_type, addr)` | Stamp `last_active_epoch`, reset `consecutive_inactive_epochs`. `RecordRoleAction` calls it for every kind except the appeal-filed kinds, so every reported action counts as activity |
 | `SetBondStatus(ctx, role_type, addr, status, cooldown_until)` | Transition NORMAL / RECOVERY / DEMOTED with cooldown |
 | `SetBondedRoleConfig(ctx, cfg)` | Write-through from the owning module's operational params |
 | `GetBondedRoleConfig(ctx, role_type) (BondedRoleConfig, error)` | Read the per-role policy snapshot |
 
 **Scope (non-goals).** BondedRole is DREAM-bond only and reputation-gated. SPARK-staked economic actors (cosmos-sdk validators via x/staking, federation bridge operators) use their own primitives — different unbonding semantics, different slash destinations, different eligibility signals.
+
+### Idle-bond limits
+
+A role bond is escrow, so it never decays, and role pay is scored on activity and accuracy, never on the size of the bond. Without a limit a bond was a free and unlimited place to keep DREAM out of decay: a member could bond a role, never act, and hold the DREAM at face value while every stake on real work is charged `staked_decay_rate`. That pulled DREAM away from staking on projects and initiatives. Two per-role limits close it. Both are governance-only params of the role's owning module, projected into `BondedRoleConfig`:
+
+| Role | Cap param | Idle-window param | Default cap | Default window |
+|------|-----------|-------------------|-------------|----------------|
+| `CONTENT_SENTINEL` | x/forum `max_sentinel_bond` | `sentinel_inactivity_unbond_epochs` | 2,500 DREAM | 30 epochs |
+| `COLLECT_CURATOR` | x/collect `max_curator_bond` | `curator_inactivity_unbond_epochs` | 2,500 DREAM | 30 epochs |
+| `FEDERATION_VERIFIER` | x/federation `max_verifier_bond` | `verifier_inactivity_unbond_epochs` | 2,500 DREAM | 30 epochs |
+| `INITIATIVE_REVIEWER` | x/rep `max_reviewer_bond` | `reviewer_inactivity_unbond_epochs` | 5,000 DREAM | 30 epochs |
+
+The caps are five times the 500 DREAM floor, which leaves room for the bond a role reserves per open action; the reviewer's is ten times, because each open verdict reserves `reviewer_bond_reserve_rate` of the initiative's budget (1,000 DREAM for an EPIC one). An empty or zero cap means no cap and a zero window means never. A cap must be at least the role's minimum bond, and a window at most 3,650 epochs (`ValidateRoleBondLimits`). **Both limits are off in the test build** (`params_vals_testparams.go`): an e2e epoch is 10 blocks and the suites bond above the network caps.
+
+The limits are governance-only, not operational params: they bound how much DREAM a role-holder keeps out of decay, so the committee whose members hold the role must not set them.
+
+**Bond cap.** `MsgBondRole` refuses a deposit that would take `current_bond` above `max_bond` (`ErrBondAboveMax`, 2425). The cap is on the whole bond, including `pending_unbond_amount`: DREAM queued to unbond is still locked and out of decay until it matures. (The cap was first checked against the staying bond alone, which let a holder alternate deposits and unbonds and hold any multiple of the cap pending.) A holder who queued too much brings it back with `MsgCancelUnbondRole`, not with a second deposit. `IncreaseBond`, the keeper call behind reward auto-bonding, applies the same cap.
+
+**Sweep.** `SweepRoleBonds` runs in the first EndBlocker of each epoch, for the epoch that just closed (`role_idle_sweep.go`). For every holder of every role that has a limit set:
+
+1. If `inactivity_unbond_epochs > 0`, the holder recorded no action in the closed epoch, and **some holder of the same role did**, `consecutive_inactive_epochs` goes up by one. A role with nothing to do (no content to moderate, no initiative in review) therefore counts nobody idle, and a quiet chain keeps its role-holders. Any reported action resets the count to zero.
+2. If the count has reached `inactivity_unbond_epochs`, the whole uncommitted bond (`current_bond - total_committed_bond - pending_unbond_amount`) is queued for unbonding.
+3. Otherwise, if the staying bond (`current_bond - pending_unbond_amount`) is above `max_bond` (a bond that predates the cap, or a cap governance lowered), the excess is queued for unbonding, bounded by the uncommitted bond. The holder keeps working and keeps being paid: the staying bond still covers the minimum.
+
+A queued release is the ordinary unbond (`unbondFromRole`, shared with `MsgUnbondRole`): the DREAM stays locked and slashable for the role's `unbond_cooldown`, then returns to the holder's liquid balance, where it decays like any other idle DREAM. Bond reserved against open actions is never released. Each holder's release runs in its own cache context, so a failure changes nothing for that holder and the pass continues. Each release emits `bonded_role_auto_unbond` (`role_type`, `address`, `amount`, `reason` = `inactive` or `above_max_bond`). Records with no bond left are skipped. They are kept for their cooldown and reward history, so the walk still reads one record per past holder of a limited role each epoch.
+
+A release by the sweep differs from the holder's own unbond in two ways. It joins an unbond already in flight on that unbond's clock and never restarts it. And on a role with `unbond_cooldown = 0` it may leave the holder `DEMOTED` with bond still committed, which the holder's own unbond refuses; the committed bond stays locked, as it does when a queued release matures.
+
+**A cap release does not cost the role.** The record reads `UNBONDING` until the excess matures, then `NORMAL` again. While it does, every gate and every reward distribution treats an `UNBONDING` holder whose staying bond is at or above `min_bond`, with no demotion cooldown running, as a `NORMAL` one: `EligibleForRole` for sentinel, curator and verifier actions, and `roleBacksNewWork` for initiative verdicts (`QualifiedReviewer`) and for reviewer, curator and verifier pay. The same holds for a holder's own partial unbond. Before this rule the reviewer gate and those three distributions required `NORMAL`, so every holder above a new or lowered cap was out of work and pay for the whole unbond cooldown.
+
+**The holder cannot undo or stall a release.** All four rules below are no-ops while the role has no limit set.
+
+| Message | Rule | Error |
+|---------|------|-------|
+| `MsgBondRole` | `current_bond` after the deposit, pending included, may not exceed `max_bond` | `ErrBondAboveMax` (2425) |
+| `MsgBondRole` | refused for a holder with bond whose idle count has reached the window; a deposit just before the release matured would otherwise stay bonded and skip the demotion cooldown | `ErrRoleIdleReleased` (2435) |
+| `MsgCancelUnbondRole` | the staying bond after the cancel may not exceed `max_bond`, so cap excess cannot be cancelled back (after a slash, a cancel may refill the staying bond up to the cap) | `ErrBondAboveMax` (2425) |
+| `MsgCancelUnbondRole` | refused while the idle count stands at or past the window, in full or in part; a cancelled crumb would only be released again by the next sweep | `ErrRoleIdleReleased` (2435) |
+| `MsgUnbondRole` | refused while an unbond is in flight and the bond is above `max_bond` or idle-released: an incremental unbond restarts the one maturity clock for everything pending, so a small unbond per cooldown would hold the release open for good. The first unbond (nothing pending) is always accepted | `ErrRoleReleaseInFlight` (2436) |
+
+An inactivity release is reopened only by role work: a reported action sets the idle count to zero, after which the holder may cancel. A released holder whose staying bond (what was committed at the time) is below the minimum cannot act, so for them the release runs to maturity. Voluntary flows under the cap are unchanged: incremental unbonds, a deposit while an unbond is in flight, and partial or full cancels.
+
+**Known limit: "another holder acted" is cheap to trigger.** One action by one holder in an epoch is enough to count that epoch against every other holder of the role. In a role with little work, a holder who takes the few available actions keeps the idle clock running for the rest, and each of them needs one action per idle window to stay. This is accepted. A rule that needed several active holders, or a share of them, would let a role with one diligent holder shelter any number of idle bonds, which is the case the limit exists for. The window (30 epochs by default) is the tuning knob, and a released holder loses nothing but the decay exemption.
+
+A holder released for idleness lands on `DEMOTED` when the unbond matures and waits out `demotion_cooldown` before bonding again. A bond started from zero starts with a clean idle count; a top-up does not reset it, and is refused once the count has reached the window. Cycling a bond to stay out of decay therefore costs about what a stake costs: with the defaults, 30 idle epochs plus a 14-day unbond are followed by at least 7 days liquid at 0.2% per epoch, about 0.027% per epoch over the cycle against the 0.025% a stake is charged, and with none of a stake's yield.
+
+**Upgrade.** The four params are new, so they decode as unset on a running network. The `forum-category-index` upgrade's migrations (x/forum v2, x/collect v2, x/federation v2, x/rep v2) set them to the build's defaults and write the role configs through. If a network has raised a role's minimum bond above the default cap, the migration writes five times the minimum instead.
+
+### Per-member limits on shared budgets
+
+Three budgets in this module are sized for the whole membership and were paid out with no limit on what one member could take. A member acting only for themselves could therefore collect most of each. Four governance-only params bound that. A fifth, in x/season, does the same for the retro funding budget ([x-season-spec.md](x-season-spec.md), "Reward distribution").
+
+| Param | Default | Bounds |
+|-------|---------|--------|
+| `max_role_reward_per_holder_per_epoch` | 25 SPARK (off in the test build) | What one holder is paid from a bonded role's SPARK pool |
+| `max_member_initiative_reward_share` | 0.15 | One member's share of `max_initiative_rewards_per_season` |
+| `new_member_external_conviction_weight` | 0.25 (1 in the test build) | What a NEW staker adds to external conviction |
+| `provisional_member_external_conviction_weight` | 0.5 (1 in the test build) | What a PROVISIONAL staker adds to external conviction |
+
+**Role pay per holder.** Each role's pool is divided among its eligible holders by score, and before this cap a role with one eligible holder paid that holder the whole pool. Every holder's share is now capped at `max_role_reward_per_holder_per_epoch` per rep epoch (`epoch_blocks`), scaled to the role's reward cadence: the verifier pool pays weekly on mainnet, so a verifier may receive seven epochs' worth per payout. What the cap withholds stays in the pool. Funding is by headroom (see "Automatic funding for bonded-role pools"), so a pool that stays full draws less from the community pool and x/split passes the difference to the councils. At the default, the four pools' income of roughly 400 to 1,000 SPARK a day is fully paid out once a role has about four to ten active holders. `"0"` means no cap. The federation verifier's DREAM stipend has its own cap (`max_verifier_dream_mint_per_epoch`) and is not affected.
+
+**Initiative mint per member.** `max_initiative_rewards_per_season` is one cap shared by every member, so the first members to complete could use all of it and later work could not be paid until the next season. `CompleteInitiative` now also counts the DREAM a completion mints for the completer and the treasury (the initiative's budget) against the assignee, and refuses the completion (`ErrMemberInitiativeRewardCap`, 1517) when the assignee's total for the season would pass `max_member_initiative_reward_share` of the season cap: 15,000 DREAM at the defaults, which leaves room for one EPIC initiative (10,000) and needs at least seven members to use the whole cap. The count is kept on the member record (`initiative_rewards_this_season`, valid for `last_initiative_reward_season`), follows the member through a key migration, and reads as zero in a new season without a sweep. A refused completion behaves like one refused by the season cap: the EndBlocker retries it, and it completes once a new season starts. Zero means no per-member cap. The share bounds one member, not a group of accounts; the external conviction floor, the reviewers and the challenge window are what bound a group.
+
+**External conviction by trust level.** The invitation-hop rule removes backers who depend on an insider, but a ring recruited through an unrelated inviter passed it, and an account invited last week counted as much toward the external floor as a member who had earned ESTABLISHED. An external staker's contribution to `external_conviction` is now multiplied by the weight of their trust level: `new_member_external_conviction_weight` for NEW, `provisional_member_external_conviction_weight` for PROVISIONAL, and 1 from ESTABLISHED up. The weight applies after `max_conviction_share_per_member`, so a larger stake does not make up for it. With the 35% per-member cap, one NEW staker adds at most 8.75% of an initiative's required conviction to the floor, so the default 50% floor takes six NEW backers where it took two, and a self-assigned initiative's 75% floor takes nine. Total conviction is not weighted, and neither is the completion bonus. The same weight applies to conviction propagated from linked content, which counts as external, so routing stakes through content does not avoid it. A staker with no member record is weighted as NEW. Each weight is in (0, 1] and the NEW weight is at most the PROVISIONAL one. A value left unset (params stored before the fields existed) is valid and reads as the limit being off, for all four params. The trust level is read from the member record the hop rule already loads, so the conviction sweep does no extra reads.
+
+This raises the cost of a ring in members and in time; it does not make one impossible. A ring of ESTABLISHED accounts counts in full, and reaching ESTABLISHED takes completed work that other members accepted.
+
+**Test build.** The role pay cap and the two weights are off in the test build (the e2e suites pay a seeded pool to one or two holders and complete initiatives on the conviction of freshly invited accounts). Unit tests set them.
+
+**Upgrade.** All four params are new, so they decode as unset on a running network, which would read as no limit. The x/rep v2 migration of the `forum-category-index` upgrade sets them to the build's defaults. An initiative open at the upgrade holds less external conviction afterwards wherever its backers are NEW or PROVISIONAL, and completes once it has enough again.
 
 ### RoleActivity (shared per-role accountability record)
 
@@ -1731,12 +1927,14 @@ depart from the moderation defaults, written through by the owning module:
 | `overturn_cooldown_escalates` | off — flat lockout per overturn | on — `base * 2^(streak-1)`, capped at `MaxRoleOverturnCooldown` (7 days) |
 
 **Upheld verdicts that keep the streak (`UpheldKeepsStreak`).** An upheld
-`forum_curation` outcome (a confirmed accepted-reply proposal) counts in the
-accuracy ring and the per-kind upheld counter, but does not bump
-`consecutive_upheld` and never clears `consecutive_overturns`. A confirmation
-is the thread author's say-so, not a verdict on a contested action; letting it
-reset the streak would let a sentinel undo every overturned hide with one
-confirmed curation. The mirror case is not a verdict either: an author
+`forum_curation` outcome (a confirmed accepted-reply proposal) records the
+per-kind upheld counter for audit, but does not bump `consecutive_upheld`,
+never clears `consecutive_overturns`, does not credit the rolling
+contested-verdict accuracy ring, and does not increment `epoch_appeals_resolved`.
+A confirmation is the thread author's say-so, not a jury verdict on a contested
+action; crediting the accuracy ring or streak would let a sentinel colluding
+with a 2-hop thread author farm the sentinel SPARK pool or undo overturned hides
+with zero moderation work. The mirror case is not a verdict either: an author
 rejecting the proposal is reported through `RecordRoleRejection`, which books
 an accuracy-ring miss, `epoch_appeals_resolved` and the per-kind overturned
 counter but moves neither streak, starts no overturn cooldown and never
@@ -1975,7 +2173,9 @@ member ever held:
   testify;
 - releases its stake records (author bonds included) through the by-staker
   index, and drops its initiative-bounty contributions and self-assign bonds,
-  as before.
+  as before. Its SPARK sponsorships (`InitiativeSponsorship`) are left alone:
+  they are SPARK in the sponsorship escrow, not locked DREAM, so a zeroed
+  sponsor is still refunded or their contribution still paid.
 
 Each of these used to stay behind: its later `UnlockDREAM` failed against the
 zeroed aggregate and wedged whatever waited on it, a challenged initiative for
@@ -2273,7 +2473,8 @@ message MsgCompleteProject {
 | Condition | Path | Result |
 |-----------|------|--------|
 | `requested_budget == 0` AND `requested_spark == 0` | **Permissionless** | ACTIVE immediately |
-| `requested_budget > 0` OR `requested_spark > 0` | **Budget-backed** | PROPOSED → awaits `MsgApproveProjectBudget` |
+| `requested_budget > 0` (with or without `requested_spark`) | **Budget-backed** | PROPOSED → awaits `MsgApproveProjectBudget` |
+| `requested_budget == 0` AND `requested_spark > 0` | **Refused** | `ErrSparkNeedsTreasury` (SPARK rides on DREAM-valued work) |
 
 **Permissionless path** handler logic:
 1. Validate creator is an ACTIVE member of ESTABLISHED+ trust level (`ErrMemberNotActive`, `ErrInsufficientTrustLevel`)
@@ -2303,7 +2504,12 @@ message MsgCompleteProject {
 #### Approving a Project Budget
 
 `MsgApproveProjectBudget` moves a `PROPOSED` project to `ACTIVE` with the
-approved DREAM and SPARK budgets. Neither may exceed what the proposal
+approved DREAM and SPARK budgets. A positive `approved_spark` is escrowed from
+the approver's treasury in the same transaction, so only the policy of the
+project's council or of its Operations Committee may approve one, with a
+positive `approved_budget` (`ErrSparkNeedsTreasury`, 2426; see
+[SPARK Pay](#spark-pay)). A single committee member and the gov authority
+approve with `approved_spark = 0`. Neither may exceed what the proposal
 requested (`ErrApprovedBudgetExceedsRequested`, 2424): the review interim was
 priced from the request (`budget_review_threshold`), so a larger approval
 would have been reviewed at the wrong rate. Authority is resolved against
@@ -2509,6 +2715,10 @@ message MsgCreateInitiative {
   uint64 category = 6;
   repeated string tags = 8;
   string budget = 9 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+
+  // Optional SPARK reserved for the assignee from the project's escrowed
+  // SPARK (budget-backed projects only); see "SPARK Pay".
+  string spark_reward = 10 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
 }
 
 message MsgAssignInitiative {
@@ -3181,7 +3391,9 @@ counted as having voted for participation and juror pay.
 
 Juror pay scales with the amount in dispute: each seat is worth
 `initiative.budget × juror_reward_rate / len(jurors)`, floored at
-`min_juror_reward` (5 DREAM) and capped at `StandardComplexityBudget`.
+`min_juror_reward` (5 DREAM) and capped at `StandardComplexityBudget`. The
+jury of an anonymous initiative challenge is paid the floor: there is no
+stake to burn against the mint (see "Anonymous Challenge Flow").
 
 Both halves are parameters, and the floor is the one that carries most of the
 weight: content challenges and moderation appeals have no initiative budget to
@@ -3412,15 +3624,50 @@ fields are for:
 A reviewer qualifies for a given initiative when they pass the shared
 `EligibleForRole` gate (tombstone, `min_age_blocks`, status, staying bond,
 demotion cooldown; `QualifiedReviewer` does not re-implement any of it,
-REP-R-204) **and** hold the role at `NORMAL` status (RECOVERY and UNBONDING
-pass the shared gate but back no new liability), clear the reputation bar,
+REP-R-204) **and** hold a full bond behind the role: `NORMAL`, or `UNBONDING`
+with the staying bond at or above `min_bond` (a partial unbond, or the
+idle-bond sweep releasing excess above `max_bond`; the verdict's reserve is
+taken from the staying bond). `RECOVERY` passes the shared gate but is
+refused here. They must also clear the reputation bar,
 and are **independent of the work** — the same `InitiativeAffiliates` plus
 one-invitation-hop test that gates external conviction, reused rather than
 reinvented.
 
 **A staker on an initiative may not review it.** Holding conviction on the
 outcome is the conflict this whole role exists to remove; permitting it would
-reintroduce the problem one layer down.
+reintroduce the problem one layer down. Two governance-only progressive
+hardening flags extend this check as the reviewer roster matures (both default
+`false` at launch so early networks are not starved of reviewers):
+- `block_reviewer_assignee_member_stake`: blocks reviewing while holding an
+  active `STAKE_TARGET_MEMBER` stake on the initiative's assignee, and blocks
+  opening a member stake on an assignee while holding an unsettled review on
+  any of their live initiatives.
+- `block_reviewer_project_stake`: blocks reviewing while holding an active
+  `STAKE_TARGET_PROJECT` stake on the initiative's parent project, and blocks
+  opening a project stake while holding an unsettled review on any live
+  initiative under that project.
+
+Both flags act at two moments only: when a verdict is filed
+(`QualifiedReviewer`) and when a stake is opened (`CreateStake`). **Enabling a
+flag is not retroactive, and this is intended.** A reviewer who already holds
+both an unsettled verdict and the conflicting stake when governance turns the
+flag on keeps both: the verdict stands, the stake stays open, and the stake
+still earns its `member_stake_revenue_share` when that initiative completes, or
+its project completion bonus when the project does. Neither completion nor
+payout re-checks the pair.
+The flag stops new verdicts and new stakes from that block on, so the
+grandfathered pairs are bounded by the reviews open at the change and end as
+they settle. A network that wants no grandfathered pair enables the flags
+before reviewers take stakes.
+
+The stake-side check reads the reviewer's own unsettled verdicts from the
+`UnsettledReviewsByReviewer` index (`(reviewer, initiative_id, round)`, under
+every address the member ever had), so its cost is the number of verdicts the
+reviewer has open, which their bond limits, never the number of initiatives on
+the chain. An entry exists exactly while the review is unsettled; the index is
+derived state, rebuilt on genesis import and backfilled by the upgrade that
+introduces it. Both checks fail closed: a stake or initiative record that
+cannot be read is an error, not the absence of a conflict.
 
 **Windows may only lengthen.** `review_period_epochs` and
 `challenge_period_epochs` are clamped to `max(global, project)`. Without that, a
@@ -3548,6 +3795,15 @@ liveness.
    every staker's conviction and the assignee's bond locked inside it. Every
    timeout ends in a resubmittable round or a close.
 
+**The sweep is bounded per block.** `SweepReviewDeadlines` reads at most 100
+`SUBMITTED` and 100 `IN_REVIEW` initiatives per block, and the
+escalation-timeout pass at most 100 escalated reviews, each from a stored
+round-robin cursor (`ReviewSweepCursors`, `EscalatedReviewSweepCursor`; not
+exported, they restart at 0), and escalates or times out at most 50 per
+block. With more initiatives waiting than one block reads, each is visited at
+least once every `ceil(n / 100)` blocks, so a deadline is acted on at or
+shortly after its block and never before it.
+
 **All three committee outcomes still run the challenge window.** Committee
 approval satisfies the reviewer requirement and nothing else — it is not a
 bypass around the one brake that does not depend on somebody showing up.
@@ -3614,6 +3870,9 @@ in `RepOperationalParams`, and `SyncReviewerBondedRoleConfig` writes them
 through to the `BondedRoleConfig` for `ROLE_TYPE_INITIATIVE_REVIEWER` on
 `InitGenesis`, on `MsgUpdateParams`, and on `MsgUpdateOperationalParams`. This
 is the same shape x/forum uses for the sentinel and x/collect for the curator.
+The reviewer's idle-bond limits (`max_reviewer_bond`,
+`reviewer_inactivity_unbond_epochs`) are in `Params` only, so only governance
+sets them; see "Idle-bond limits".
 Before it, the reviewer was the one bonded role no module owned: its config was
 whatever genesis seeded, reachable only by editing genesis or shipping an
 upgrade. It is now council-tunable like every other role's.
@@ -3670,6 +3929,15 @@ Close, cancel cascade and upheld challenge return the initiative budget to the
 project net of `ReviewFeesPaid` — the sum over every round — not just the final
 round's fees. Fees emit `initiative_review_fee_paid` with the round.
 
+Each reviewer (by canonical address) is paid at most once per initiative,
+whatever the number of rounds they judge: a reviewer gains nothing from a
+reject and resubmit loop. The fee pool is per round, so the reviewers of a
+resubmitted round are paid like those of the first, and an initiative mints at
+most `max_review_rounds` pools, which takes a different set of reviewers on
+every round. The share of a reviewer already paid on an earlier round is not
+minted. A cap across rounds was tried and removed: it left the later rounds
+unpaid whenever a rejected round had taken the pool.
+
 A round discarded by `MsgUnassignInitiative` (verdicts filed, but the round
 neither resolved nor rejected) is not paid: rounds advanced that way are not
 bounded by `max_review_rounds`, so paying them would turn assignment churn into
@@ -3688,11 +3956,20 @@ directions, and the accuracy-gated SPARK pool below.
 ##### The SPARK pool
 
 Paid on `reviewer_reward_epoch_blocks`, weighted by windowed accuracy against
-the square root of decided verdicts, to reviewers at `NORMAL` status clearing
-`min_reviewer_accuracy` (0.70) over `reviewer_accuracy_window_epochs`. Capped at
-`max_reviewer_reward_pool`, with `reviewer_reward_pool_overflow_burn_ratio` of
-the excess burned each epoch so an over-funded pool cannot become a standing
-prize worth farming.
+the square root of decided verdicts, to reviewers at `NORMAL` status who
+recorded at least `min_epoch_activity_for_reward` review actions in the epoch,
+have at least `min_appeals_for_accuracy` decided verdicts (floored at 1) in
+`reviewer_accuracy_window_epochs`, and clear `min_reviewer_accuracy` (0.70).
+A verdict is decided only when a challenge on the initiative is resolved, so
+on a network with few challenges no reviewer reaches the sample floor
+(default 10) and none is paid from the pool, which fills to its cap; the same
+holds for curators, whose verdicts are decided by collection challenges.
+Lowering `min_appeals_for_accuracy` is the lever. It applies to the sentinel,
+reviewer and curator pools alike and must be at least 1.
+Capped at `max_reviewer_reward_pool` (and per-holder by
+`max_role_reward_per_holder_per_epoch`), with
+`reviewer_reward_pool_overflow_burn_ratio` of the excess burned each epoch so
+an over-funded pool cannot become a standing prize worth farming.
 
 Every knob is separate from the sentinel equivalent, and the pools are separate
 bank sub-addresses. That is the same reasoning that made this a distinct role
@@ -4171,6 +4448,346 @@ a buyer from immediately spending or re-routing what they received, at the cost
 of a vesting record per payout. Not in the first cut; revisit if bounty volume
 turns out to concentrate on a few recipients.
 
+#### SPARK Pay
+
+> Members who do the work earn DREAM and reputation, while x/gov votes by
+> staked SPARK. SPARK pay is the route by which SPARK reaches contributors,
+> so that the people working and the people deciding do not become different
+> groups. Keeper: [spark_pay.go](../x/rep/keeper/spark_pay.go).
+
+DREAM is what a completed initiative mints. **SPARK is never minted here**:
+every SPARK an assignee is paid was escrowed first, by one of two payers.
+Inflation is untouched.
+
+| | Budget-backed project | Permissionless project |
+|---|---|---|
+| DREAM | From the approved budget | Minted on completion |
+| Project SPARK | Escrowed from the approving treasury at approval, reserved per initiative, paid on completion | None, ever |
+| Sponsorship | Any active member or group may escrow SPARK on one initiative | Same |
+| Who decides the SPARK | The council or its Operations Committee, by proposal | Each sponsor |
+
+SPARK is paid only on `COMPLETED`, at the point the DREAM reward and the
+initiative bounty are paid, so it passes the same conviction, review and
+challenge-period conditions. It is paid to the assignee in full and liquid: no
+tax, no recipient limit, no share for the treasury or the apprentice. Those
+rules throttle DREAM, which must not become a currency. SPARK already is one.
+
+##### Project SPARK
+
+State is on the records: `Project.approved_spark` (escrowed),
+`allocated_spark` (reserved by live initiatives), `spent_spark` (paid),
+`spark_funder` (the paying policy), and `Initiative.spark_reward`. Per project
+`spent_spark + allocated_spark <= approved_spark`. The SPARK sits in one module
+sub-address, `ProjectSparkEscrowAddress()`, which holds `approved_spark -
+spent_spark` summed over ACTIVE projects.
+
+**Proposal.** `MsgProposeProject` with `requested_spark > 0` requires
+`requested_budget > 0`. SPARK always rides on DREAM-valued work: the
+conviction threshold, the tier bounds and the review requirement are all
+scaled from the DREAM budget, so SPARK without DREAM would pay real money
+through gates sized for nothing.
+
+**Approval escrows the SPARK.** `MsgApproveProjectBudget` with
+`approved_spark > 0`:
+
+1. The approver must be the policy address of the project's council or of
+   that council's Operations Committee. The gov authority and a single
+   committee member are refused: neither signs for a treasury.
+2. `approved_budget` must be positive.
+3. The amount passes the approver's x/commons spend gates and is recorded
+   against its `MaxSpendPerEpoch` (`CheckSpendPreconditions`, the call
+   `MsgSpendFromCommons` uses), like any other spend from that treasury.
+4. The SPARK moves from the approver to the project SPARK escrow and
+   `spark_funder` is set to the approver (event `project_spark_escrowed`).
+
+The approval is atomic: if the treasury cannot pay or its epoch limit is
+reached, the project stays `PROPOSED`. The epoch limit therefore bounds the
+SPARK of one project: 10,000 SPARK through an Operations Committee and
+500,000 through a council, at the bootstrap values. The three Operations
+Committees and the three councils hold `MsgApproveProjectBudget` (the
+councils since the x/commons v4 -> v5 migration), so a project too large for
+the committee's limit is approved by a proposal of the council itself.
+
+**Reserving SPARK for an initiative.** `MsgCreateInitiative.spark_reward` is
+optional. When positive:
+
+- the project must be budget-backed and `spark_reward <= approved_spark -
+  spent_spark - allocated_spark` (`ErrInsufficientProjectSpark`, 2427);
+- the initiative takes at most its DREAM share of the project's SPARK,
+  compared without division:
+
+  ```
+  spark_reward * approved_budget <= budget * approved_spark
+  ```
+
+  (`ErrSparkRewardAboveShare`, 2428). The committee approved one DREAM total
+  and one SPARK total, so it set a ratio; no initiative may be richer in SPARK
+  than that ratio. This stops a project creator from concentrating the
+  project's SPARK in one small initiative, and it needs no exchange-rate
+  parameter;
+- `spark_reward <= max_spark` of the initiative's tier
+  (`ErrSparkAboveTierCap`, 2430; below).
+
+The amount is added to `allocated_spark` and stored on the initiative (event
+`initiative_spark_reserved`). It can be raised later, never lowered; it is
+released only when the initiative ends without completing. Who may create an
+initiative under a budget-backed project is unchanged, and a creator who
+assigns the work to themself still posts the DREAM self-assign bond.
+
+**Adding SPARK later.** `MsgReserveInitiativeSpark(creator, initiative_id,
+amount)` reserves `amount` more of the project's SPARK for an initiative that
+is `OPEN` or `ASSIGNED`. The signer is the project's creator or a member with
+Operations Committee standing. The same three bounds apply to the new total
+(`spark_reward + amount`), and the response carries that total. The message
+is never session-delegable and is refused under `MsgExecSession`: a session
+key creates initiatives with little or no SPARK (bounded by
+`max_session_spark_reward`), and the main key attaches the rest in one
+explicit transaction.
+
+An assignee who sits on the body that funded the project's SPARK
+(`spark_funder`, its parent or a direct child body) is self-assigned only
+while the initiative carries project SPARK, and the self-assign bond is locked
+once, at assignment. A reservation made after the assignment that turns it
+self-assigned therefore locks the bond then, from the assignee, at the same
+rate as at assignment; if the assignee cannot cover it the reservation is
+refused. Without this, assigning first and reserving second took the SPARK
+without the bond.
+
+**SPARK raises required conviction.** Required conviction is
+`conviction_per_dream * sqrt(effective_budget)`, recomputed whenever SPARK is
+reserved, sponsored or reclaimed:
+
+```
+treasury  = spark_reward + group-sponsored SPARK        (capped by the tier's max_spark)
+members   = SPARK sponsored by members
+ceiling   = max(4 * budget, treasury * spark_conviction_weight)
+effective = max(budget, min((treasury + members) * spark_conviction_weight, ceiling))
+```
+
+`spark_conviction_weight` (default 10 DREAM per SPARK, governance only) makes
+work that pays more SPARK need more conviction. Treasury SPARK counts in full:
+it is tier-capped and a body voted it. A member's own sponsorship has no cap
+and any unaffiliated member can add it to someone else's work, so what it adds
+is bounded by the compiled constant `MaxSponsorConvictionBudgetMultiple` (4):
+members' sponsorship can raise the effective budget to at most four times the
+DREAM budget, which is at most twice the required conviction (square root).
+It still raises scrutiny for larger pay, up to that point. Without the bound,
+one large sponsorship on an assigned initiative put completion out of the
+stakers' reach, and the sponsor was refunded in full when the work was closed.
+
+**Settlement.**
+
+| Initiative ends | Project SPARK |
+|---|---|
+| `COMPLETED` | `spark_reward` paid from the escrow to the assignee; moves from `allocated_spark` to `spent_spark` |
+| `CLOSED` (including the project-cancel cascade) | Released: `allocated_spark` falls and the SPARK is reservable again |
+| `REJECTED` (challenge upheld) | Released, as above |
+
+The initiative keeps `spark_reward` as the record of what was reserved. The
+assignee is resolved through the alias contract, as the DREAM mint does. With
+no payable assignee the reservation is released and the sponsors refunded; the
+initiative still completes.
+
+When the project reaches `COMPLETED` or `CANCELLED`, `approved_spark -
+spent_spark` goes back to `spark_funder` (event `project_spark_returned`).
+`MsgCompleteProject` requires every initiative to be terminal and the cancel
+cascade closes them first, so nothing is reserved at that point.
+`approved_spark` and `spent_spark` stay as the record of what was escrowed and
+paid. If the funding group no longer exists the SPARK goes to the policy of
+the project's council, and failing that to the community pool.
+
+##### Per-tier cap on treasury SPARK
+
+SPARK is tradeable, so a completion pushed through by collusion pays real
+money, and the completion gates are only as strong as the tier. `TierConfig`
+carries `max_spark`, and for an initiative:
+
+```
+spark_reward + group-sponsored SPARK <= tier.max_spark
+```
+
+"Group-sponsored" is the part of the sponsorship that came from group policies
+(`InitiativeSponsorship.treasury_amount`). A member's own sponsorship is
+outside the cap: it is their money, and nobody else loses if they overpay.
+Zero means the tier carries no treasury SPARK.
+
+| Tier | `max_spark` default | Gates on the tier (defaults) |
+|---|---|---|
+| APPRENTICE | 20 SPARK | No reputation needed, no mandatory review up to 100 DREAM |
+| STANDARD | 200 SPARK | 25 reputation, review above 100 DREAM |
+| EXPERT | 1,200 SPARK | 100 reputation, review |
+| EPIC | 8,000 SPARK | 250 reputation, review |
+
+The values are set in SPARK terms and deliberately do not track the DREAM
+`max_budget` of each tier. Equal numbers, or any constant multiple, would read
+as a DREAM price in SPARK, and DREAM is not meant to have one. The cap is
+small where the gates are weak and grows faster than the DREAM cap, and the
+largest fits inside the 10,000 SPARK an Operations Committee may spend per
+epoch. The tier cap and the share rule do different work: the cap holds even
+against a committee that approves little DREAM and a lot of SPARK, the share
+rule stops concentration below that ceiling.
+
+##### Sponsorship
+
+A sponsor escrows their own SPARK against one initiative, under either kind of
+project. It is the SPARK counterpart of the DREAM initiative bounty, with the
+DREAM throttles removed and the self-dealing rules kept.
+
+```protobuf
+message InitiativeSponsorship {
+  uint64 initiative_id = 1;
+  string amount = 2;                              // total escrowed, unpaid
+  repeated SponsorshipContribution contributions = 3;  // one entry per sponsor
+  string treasury_amount = 4;                     // part of amount from group policies
+}
+
+message SponsorshipContribution {
+  string sponsor = 1;
+  string amount = 2;
+  int64 funded_at = 3;   // height of the latest contribution, for the reclaim delay
+  bool group = 4;        // the sponsor is a group policy
+  string refund_parent = 5; // group sponsors: the group's parent policy at its latest contribution
+}
+
+message MsgSponsorInitiative {
+  option (cosmos.msg.v1.signer) = "sponsor";
+  option (amino.name) = "sparkdream/x/rep/MsgSponsorInitiative";
+  string sponsor = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 initiative_id = 2;
+  string amount = 3;
+}
+
+message MsgReclaimSponsorship {
+  option (cosmos.msg.v1.signer) = "sponsor";
+  option (amino.name) = "sparkdream/x/rep/MsgReclaimSponsorship";
+  string sponsor = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 initiative_id = 2;
+}
+```
+
+The SPARK sits in `SponsorshipEscrowAddress()`. Query: `initiative-sponsorship
+[initiative-id]` returns the escrow and each sponsor's reclaim state.
+
+`MsgSponsorInitiative` fails unless all of these hold:
+
+1. **The sponsor is an active member or a registered group policy**
+   (`ErrInvalidSponsorship`, 2429). A group signs through an executed
+   proposal, and the amount passes its spend gates and counts against its
+   `MaxSpendPerEpoch`. The six genesis bodies with a treasury hold the
+   message.
+2. **The initiative is `OPEN` or `ASSIGNED`.** A sponsorship is a bid for
+   work. Paying for work already delivered needs no escrow: SPARK can simply
+   be sent.
+3. **A member sponsor is not affiliated** with the initiative: not the
+   assignee, apprentice, initiative creator or project creator
+   (`ErrUnauthorized`).
+4. **A group sponsor does not pay its own members**: the assignee and the
+   apprentice may not be members of the sponsoring group. `MsgAssignInitiative`
+   enforces the converse and refuses an assignee who sponsors the initiative
+   or belongs to a group that does.
+   **Nor does it fund work its own members commissioned**: the initiative
+   creator and the project creator may not be members of the sponsoring group
+   (`ErrUnauthorized`). Membership is read as for the assignee: the group
+   itself, its parent body and its direct child bodies, with migrated
+   addresses resolved. The rule is a refusal in x/rep, not a vote recusal in
+   x/commons, so it holds however the group came to sign the message; such an
+   initiative can still be sponsored by another body or by members with their
+   own SPARK.
+5. **`amount >= min_initiative_sponsorship`**; zero disables sponsorship.
+6. **At most `max_initiative_bounty_contributions` member sponsors and
+   `max_treasury_sponsorship_slots` group sponsors** (default 10; when 0 the
+   member count is used). The two are counted separately, so members
+   sponsoring the minimum cannot take the slots a council would need. A
+   second contribution from the same sponsor is added to their entry (and
+   restarts its reclaim delay), so nobody can fill the slots with minimum
+   amounts.
+7. **A group's sponsorship fits the tier cap**, together with the
+   initiative's `spark_reward` and what other groups already sponsored
+   (`ErrSparkAboveTierCap`).
+
+For a member's own sponsorship there is no cap against the budget, no
+per-sponsor epoch cap and no transfer tax: a sponsor pays SPARK they could
+have sent directly. What it adds to required conviction is bounded (see "SPARK
+raises required conviction" above). Sponsoring is refused during x/season maintenance, like
+the other initiative messages; reclaiming is not.
+
+`MsgReclaimSponsorship` returns the signer's own contribution while the
+initiative is `OPEN` and the contribution is older than
+`initiative_bounty_reclaim_delay`. Once someone is assigned they are working
+on the strength of the advertised amount.
+
+| Initiative ends | Sponsorship |
+|---|---|
+| `COMPLETED` | Paid to the assignee in full |
+| `CLOSED` | Refunded to each sponsor |
+| `REJECTED` | Refunded to each sponsor |
+
+**Member sponsors keep their claim.** Membership is checked when funding, not
+afterwards: a sponsor who later leaves, is zeroed or goes inactive is still
+refunded, and their contribution is still paid on completion. It is their own
+SPARK, and zeroing burns DREAM, never SPARK. Contributions are stored under
+the address that funded and read through the alias contract: a reclaim matches
+with `CanActAs`, a refund goes to the canonical address, and the affiliation
+and assignment checks compare with `SameMember`. A refund to a group that no
+longer exists goes to the parent the group had at its latest contribution
+(`refund_parent`, where the deleted group's treasury was swept), if that is
+still a group policy; otherwise to the project's council, then the community
+pool. A sponsorship record that cannot be read is an error on every path that
+moves SPARK or sets a gate, never "no sponsorship".
+
+**Why permissionless projects get no project SPARK.** A permissionless
+initiative mints DREAM nobody approved, which the tier cap and the heavier
+self-assign bond already answer. SPARK cannot be minted, so an automatic SPARK
+reward would have to come out of a treasury that never agreed to it, and a
+self-assigned loop that today farms diluting DREAM would drain real money
+instead. Sponsorship gives every SPARK paid a named payer who chose that
+initiative. Members may sponsor as well as groups: a member spends their own
+balance, so collusion drains nobody else, and without it self-published work
+would get SPARK only through a council proposal. A completed initiative can
+also back an x/artifact impact certificate, which accepts SPARK retroactive
+funding.
+
+##### Delegation, parameters and upgrade
+
+`MsgSponsorInitiative` and `MsgReclaimSponsorship` move the signer's SPARK:
+neither is session-delegable (`x/session/types/rep_allowlist_test.go`) or
+shield-compatible. `MsgReserveInitiativeSpark` is not delegable either.
+`MsgCreateInitiative` stays delegable; its `spark_reward` reserves SPARK the
+council already escrowed, on the granter's standing as project creator, as it
+reserves the DREAM budget, up to `max_session_spark_reward` per message when
+it runs under a session key.
+
+| Param | Default | Notes |
+|---|---|---|
+| `min_initiative_sponsorship` | 1 SPARK | Operational (Operations Committee editable). An operational update must carry it: a message without the field is refused, and an explicit 0 disables sponsorship |
+| `TierConfig.max_spark` (four tiers) | 20 / 200 / 1,200 / 8,000 SPARK | Governance only, like `max_budget` |
+| `spark_conviction_weight` | 10 | Governance only. DREAM-equivalent per SPARK in required conviction; 0 turns the uplift off |
+| `max_treasury_sponsorship_slots` | 10 | Governance only. Group sponsors per initiative, counted apart from member sponsors |
+| `max_session_spark_reward` | 200 SPARK | Governance only. Ceiling on `spark_reward` in a session-executed `MsgCreateInitiative`; 0 disables it |
+| `max_session_stake_amount` | 500 DREAM | Governance only. Ceiling on one session-executed `MsgStake`; 0 or unset disables staking under a session key |
+
+The sponsor count and the reclaim delay reuse
+`max_initiative_bounty_contributions` and `initiative_bounty_reclaim_delay`.
+
+On a running network these values decode as unset (no treasury SPARK, no
+sponsorship, no session ceilings), so the x/rep v1 -> v2 migration
+(`MigrateSparkPay`) sets them to the build's defaults. It also sets
+`approved_spark` to zero on every stored project: before SPARK pay the figure
+was only recorded and no SPARK was ever escrowed for it. `requested_spark` is
+kept. The same migration sets a stored `min_appeals_for_accuracy` of 0 to the
+default, and backfills `Member.completed_verified_initiatives_count` from the
+initiatives completed before the field existed: a COMPLETED initiative keeps
+its assignee, creator, project and final review round, and review records are
+never deleted, so the live rule (not self-assigned, or an approving review in
+the final round) is applied to each one and credited to the member that
+carries the assignee's address now, never above the member's
+`completed_initiatives_count`. The x/commons v4 -> v5 migration
+gives the six bodies with a treasury the two sponsorship messages.
+
+Every terminal path settles the SPARK. The hooks sit beside the initiative
+bounty's in `CompleteInitiative`, `CloseInitiative`, the upheld-challenge path
+in `challenge.go` and the project-cancel cascade.
+
 #### Jury verdicts are final
 
 A jury verdict on a challenge or an appeal **cannot be overturned**. There is no
@@ -4592,16 +5209,30 @@ message MsgSubmitExpertTestimony {
 
 #### Anonymous Challenge Flow (via x/shield)
 
-> **Not live.** The x/shield op table registers `MsgCreateChallenge` **inactive**: x/rep refuses a challenge whose creator is the shield module until it can derive the challenger from the member's identity (see the note on the Challenge proto and `TestShieldedChallengePathFailsClosed`). Governance activates the registration once that exists. The flow below is the target design.
+> **Live (`forum-category-index` upgrade).** `x/shield` registers `/sparkdream.rep.v1.MsgCreateChallenge` as active (`PROOF_DOMAIN_TRUST_TREE`, `min_trust_level = 2` (`ESTABLISHED+`), `nullifier_domain = 41`, `NULLIFIER_SCOPE_EPOCH`, `SHIELD_BATCH_MODE_EITHER`) and injects `commontypes.ContextKeyShieldExec = true` into the inner-message context. Direct calls signed by the shield module address without `ContextKeyShieldExec` still fail closed (`TestShieldedChallengePathFailsClosed`).
 
-Anonymous challenges are not submitted directly to x/rep with per-module ZK proof verification. Instead, they go through x/shield's unified privacy layer:
+Anonymous whistleblower challenges route through `x/shield`'s unified privacy layer:
 
-1. **Submission**: The challenger submits `MsgShieldedExec` to x/shield, wrapping a standard `MsgCreateChallenge`. x/shield handles ZK proof verification (Groth16 over BN254), nullifier checking (domain 41, GLOBAL scope), and module-paid gas.
-2. **Proof verification**: x/shield verifies the ZK proof against the trust tree root maintained by x/rep (`GetTrustTreeRoot()`). The proof demonstrates membership and sufficient trust level without revealing the challenger's identity.
-3. **Execution**: x/shield unwraps and dispatches the inner `MsgCreateChallenge` to x/rep's message server. The `challenger` field is set to x/shield's module address (not the real challenger).
-4. **Batch mode**: Anonymous challenges use ENCRYPTED_ONLY batch mode -- the inner message is TLE-encrypted and only decrypted/executed after epoch key revelation, providing maximum privacy.
+1. **Submission**: An `ESTABLISHED+` member submits `MsgShieldedExec` (immediate or encrypted batch) wrapping `MsgCreateChallenge` with `challenger` set to the `x/shield` module account address and `staked_dream = 0` (`ErrAnonymousChallengeZeroStake` if non-zero). `x/shield` verifies the Groth16 proof, enforces the per-epoch nullifier (`domain 41`, max 1 anonymous challenge per member per shield epoch), and pays gas from the shield reserve.
+2. **Anti-spam & anti-profit rules**: At most one anonymous challenge is allowed per `(initiative, review_round)` (`ErrAnonymousChallengeAlreadyFiled`, checked via the `ChallengesByInitiative` index). Because an anonymous whistleblower posts zero DREAM stake, upholding the challenge mints **zero DREAM reward** to the challenger (eliminating self-challenge profit) while still slashing the assignee's reputation (30%) and halting/protecting any SPARK payout. Weak rejected zero-stake anonymous challenges do not exempt SPARK-paying initiatives from random post-completion audits.
+3. **Direct execution**: `Challenge.anonymous = true` marks the record so `LockDREAM`, `UnlockDREAM`, and challenger `MintDREAM` are skipped throughout resolution while the standard jury review and assignee penalties execute normally.
 
-x/rep's `IsShieldCompatible()` method (in `shield_aware.go`) identifies `MsgCreateChallenge` as eligible for shielded execution.
+**What replaces the stake and the self-challenge ban.** An anonymous challenge costs nothing and names no challenger, so the minimum stake, the `SameMember` self-challenge ban and the affiliation rules cannot be applied to it: the assignee, a reviewer of the work or anyone acting for them can file one. Four rules keep that from being used against the work or to earn from it:
+
+| Rule | Where | Why |
+|------|-------|-----|
+| **No uphold without a verdict.** An anonymous challenge the assignee does not answer by `response_deadline` is sent to the jury with an empty response (event `challenge_unanswered_sent_to_jury`), or to the committee when fewer than `MinSeatedJurors` jurors are eligible. An empty response from the assignee is treated the same way and is not a concession. A named, staked challenge keeps the default uphold | `SweepDueChallengeResponses`, `TriageChallenge` | A default uphold slashes the assignee's reputation, burns the self-assign bond, rejects the work and slashes the approving reviewers' bonds. With no stake behind it, one `ESTABLISHED` member could do that once per shield epoch to any assignee who missed the deadline |
+| **A rejection gives back the challenge window** (all challenges, see "Challenge") | `RejectChallenge` | Otherwise a free challenge filed as the window opens consumes it |
+| **A rejection credits no reviewer.** `RecordReviewRoundUpheld` is skipped for an anonymous challenge; a rejected named challenge still credits the round's reviewers | `RejectChallenge` | An upheld verdict feeds reviewer pay, and a reviewer could file a weak challenge against work they approved |
+| **The jury is paid the floor.** Each voting juror gets `min_juror_reward`, never the budget-scaled fee | `jurorRewardPerSeat` | Juror pay is minted. A losing named challenge burns its stake against that mint; an anonymous one burns nothing |
+
+A rejected anonymous challenge still uses the round's one anonymous slot. This is the conservative choice: each anonymous challenge holds the initiative `CHALLENGED` for a jury's deliberation and mints juror pay at no cost to the filer, so a slot that reopened on rejection would let one member repeat that every shield epoch. The cost is that a weak anonymous challenge, including one filed by the assignee, takes the slot a real whistleblower might have used in that round. Named challenges stay open throughout, the window is restored, and a new review round opens a new slot.
+
+With these rules an anonymous challenge is resolved only by: a jury verdict, a committee adjudication (`UPHOLD` or `REJECT`), the adjudication timeout (rejects), a void when the parent project is cancelled, or the assignee's zeroing.
+
+**Accepted limit: the anonymous challenger may sit on the jury.** `juryExclusions` keeps the challenger out of the pool by address, and for an anonymous challenge that address is the x/shield module account. The real challenger, if eligible, can be drawn as a juror of their own challenge or called as an expert witness. Excluding them would need a second proof that links the draw to the challenge nullifier, which no circuit provides and which would itself narrow the anonymity set. It is accepted with these bounds: the draw is random and weighted (beacon-seeded, see "Jury Selection"), so the challenger cannot choose to be seated and holds at most one of `jury_size` seats; upholding takes a supermajority of the votes cast and no verdict binds on fewer than two concurring jurors; an expert witness needs a second juror's endorsement; and the challenger earns no reward from an uphold and only the floor juror fee for the vote. A larger jury or a higher supermajority for anonymous challenges was considered and not adopted: at the default `jury_size = 5` and 67%, one more required vote makes an uphold unanimous, which sends most anonymous challenges to the committee instead of the jury.
+
+`x/rep`'s `IsShieldCompatible()` method (in `shield_aware.go`) identifies `MsgCreateChallenge` as eligible for shielded execution.
 
 ### Content Challenge Messages
 
@@ -4790,6 +5421,8 @@ The EndBlocker calls `MatureUnbonds` every block. For any record whose `UnbondCo
 
 When `UnbondCooldown == 0` the handler falls back to the legacy immediate-unlock path: DREAM is released in the same transaction and status is recomputed from the new bond. Tests opt into this for the rare cases that want to exercise the synchronous flow.
 
+`MsgBondRole` also refuses a deposit that takes `current_bond` past the role's `max_bond` (`ErrBondAboveMax`, 2425), and once per epoch the EndBlocker's `SweepRoleBonds` queues an idle or over-cap bond through the same unbond path. While such a release is in flight, `MsgCancelUnbondRole`, a further `MsgUnbondRole` and a top-up are restricted. See "Idle-bond limits".
+
 **A cancelled unbond cannot launder away a demotion.** `computeBondStatus`
 derives status from bond size alone, which made the demotion punishment
 escapable in a single round trip: unbond a token amount (status → `UNBONDING`),
@@ -4948,10 +5581,13 @@ Sentinels (forum moderators registered via `MsgBondRole` with `role_type = ROLE_
 
 Held at `CuratorRewardPoolAddress()`, capped by `max_curator_reward_pool`
 (100,000 SPARK — equal to the sentinel pool), distributed every
-`curator_reward_epoch_blocks` to bonded curators at `NORMAL` clearing
-`min_curator_accuracy` over `curator_accuracy_window_epochs`, weighted by
-accuracy against the square root of decided ratings. Overflow above the cap is
-partially burned per `curator_reward_pool_overflow_burn_ratio`.
+`curator_reward_epoch_blocks` to bonded curators at `NORMAL` who recorded at
+least `min_epoch_activity_for_reward` ratings in the epoch, have at least
+`min_appeals_for_accuracy` decided challenges (floored at 1) in
+`curator_accuracy_window_epochs`, and clear `min_curator_accuracy`, weighted by
+accuracy against the square root of decided ratings (capped per-holder by
+`max_role_reward_per_holder_per_epoch`). Overflow above the cap is partially
+burned per `curator_reward_pool_overflow_burn_ratio`.
 
 Its only funding source is the automatic community-pool draw.
 
@@ -5049,7 +5685,7 @@ Runs in the rep EndBlocker every `sentinel_reward_epoch_blocks` blocks (default 
 **Eligibility gates** (evaluated per sentinel, in order):
 
 1. Counter presence — a forum-side `SentinelActivityCounters` record exists and is non-zero.
-2. `min_appeals_for_accuracy` — total upheld + overturned decisions meets the floor.
+2. `min_appeals_for_accuracy` — total upheld + overturned decisions meets the floor (floored at 1, because the accuracy rate divides by the decided count; `Params.Validate` and `RepOperationalParams.Validate` refuse 0).
 3. `min_epoch_activity_for_reward` — epoch actions (hides + locks + moves + pins) meet the floor.
 4. `min_appeal_rate` — if `epoch_hides > 0`, `epoch_appeals_filed / epoch_hides` ≥ floor.
 5. `min_sentinel_accuracy` — `upheld / (upheld + overturned)` ≥ floor.
@@ -5083,7 +5719,7 @@ All seven live on `Params` and `RepOperationalParams` (council-tunable via `MsgU
 | `sentinel_reward_pool_overflow_burn_ratio` | 0.50 | Fraction of over-cap pool burned each block |
 | `sentinel_reward_epoch_blocks` | 14,400 (testparams: 20) | Distribution cadence |
 | `min_sentinel_accuracy` | 0.70 | Upheld / decided floor |
-| `min_appeals_for_accuracy` | 10 | Min decisions before accuracy gate applies |
+| `min_appeals_for_accuracy` | 10 | Min decisions before accuracy gate applies; at least 1 |
 | `min_epoch_activity_for_reward` | 1 | Min epoch actions required |
 | `min_appeal_rate` | 0.05 | Min `appeals_filed / hides` ratio when hides > 0 |
 
@@ -5348,6 +5984,12 @@ type CommonsKeeper interface {
     IsCommitteeMember(ctx context.Context, address sdk.AccAddress, council string, committee string) (bool, error)
     GetCommitteeGroupInfo(ctx context.Context, council string, committee string) (interface{}, error)
     IsCouncilAuthorized(ctx context.Context, addr string, council string, committee string) bool
+    // SPARK pay: a treasury's spend gates (and the epoch debit) for the
+    // SPARK a policy escrows when it approves a project or sponsors an
+    // initiative, and the council policy escrowed SPARK returns to when the
+    // group that paid it is gone.
+    CheckSpendPreconditions(ctx context.Context, authority string, amount sdk.Coins) error
+    GetCouncilPolicyAddress(ctx context.Context, council string, committee string) (string, bool)
 }
 
 // SeasonKeeper defines the expected interface for the Season module.
@@ -5549,9 +6191,11 @@ func (k Keeper) EndBlocker(ctx context.Context) error {
     // exempt from both.
 
     // 5. Process expired challenge responses
-    // If assignee doesn't respond within deadline, challenge is auto-upheld
-    // as conceded: the challenger's reward is capped at the forfeited
-    // self-assign bond (see Challenge).
+    // If assignee doesn't respond within deadline, a named challenge is
+    // auto-upheld as conceded: the challenger's reward is capped at the
+    // forfeited self-assign bond (see Challenge). An anonymous challenge is
+    // never upheld by default: it goes to the jury with an empty response
+    // (see "Anonymous Challenge Flow").
     // Same cache-context containment as step 3: the uphold marks the
     // challenge resolved before it releases the stakes, and a resolved
     // challenge never re-enters this sweep.
@@ -5772,8 +6416,11 @@ exception (an entry the code no longer matches also fails).
 `RecentAddressesOf` is the only form allowed inside gas-tight transactions
 (a council vote has ~50k gas of headroom); x/commons re-keys votes on open
 proposals eagerly instead. Compiled constants (`x/rep/types/migration.go`):
-`AliasDedupHorizonEpochs` 240 (test build: effectively unbounded, so the e2e
-season pin stays valid), `MaxRecentAliases` 8, `AliasRecoveryReserve` 2,
+`AliasDedupHorizonEpochs` 240 (testnet build: 450, because a testnet season
+is 350 epochs of 2.4 hours and can run 409 with its transition, extensions
+and abort grace periods, which is still only 45 days of wall time; test
+build: effectively unbounded, so the e2e season pin stays valid),
+`MaxRecentAliases` 8, `AliasRecoveryReserve` 2,
 `MaxLifetimeAliases` 64, `MaxRecoveryCommitments` 4. The x/season params
 validator keeps `season_duration_epochs + season_transition_epochs +
 max_extension_epochs` inside the horizon.
@@ -6235,24 +6882,28 @@ var DefaultParams = Params{
         MinReputation:    math.LegacyZeroDec(),
         ReputationCap:    math.LegacyNewDec(25),
         RewardMultiplier: math.LegacyNewDecWithPrec(50, 2),    // 0.5x
+        MaxSpark:         math.NewInt(20_000_000),               // 20 SPARK
     },
     StandardTier: TierConfig{
         MaxBudget:        math.NewInt(500_000_000),             // 500 DREAM
         MinReputation:    math.LegacyNewDec(25),
         ReputationCap:    math.LegacyNewDec(100),
         RewardMultiplier: math.LegacyOneDec(),                  // 1.0x
+        MaxSpark:         math.NewInt(200_000_000),              // 200 SPARK
     },
     ExpertTier: TierConfig{
         MaxBudget:        math.NewInt(2_000_000_000),           // 2000 DREAM
         MinReputation:    math.LegacyNewDec(100),
         ReputationCap:    math.LegacyNewDec(500),
         RewardMultiplier: math.LegacyNewDecWithPrec(150, 2),   // 1.5x
+        MaxSpark:         math.NewInt(1_200_000_000),            // 1,200 SPARK
     },
     EpicTier: TierConfig{
         MaxBudget:        math.NewInt(10_000_000_000),          // 10000 DREAM
         MinReputation:    math.LegacyNewDec(250),
         ReputationCap:    math.LegacyNewDec(1000),
         RewardMultiplier: math.LegacyNewDec(2),                 // 2.0x
+        MaxSpark:         math.NewInt(8_000_000_000),            // 8,000 SPARK
     },
 
     // Conviction (sqrt scaling on both sides)
@@ -6286,19 +6937,24 @@ var DefaultParams = Params{
     // Trust levels (production values)
     TrustLevelConfig: TrustLevelConfig{
         ProvisionalMinRep:              math.LegacyNewDec(50),
-        ProvisionalMinInterims:         3,
+        ProvisionalMinInterims:         3,  // completed work: interims + initiatives
         EstablishedMinRep:              math.LegacyNewDec(200),
-        EstablishedMinInterims:         10,
+        EstablishedMinInterims:         10, // completed work: interims + initiatives
         TrustedMinRep:                  math.LegacyNewDec(500),
         TrustedMinSeasons:              1,
         CoreMinRep:                     math.LegacyNewDec(1000),
         CoreMinSeasons:                 2,
-        // Invitation credits per trust level (max per season)
+        // Invitation credits per trust level (max per season), mainnet
+        // values. PROVISIONAL and ESTABLISHED are bootstrap counts for a
+        // community starting from a handful of founders; governance should
+        // lower them to 3 and 6 once membership passes about 100. Testnet
+        // uses 0/4/8/14/30 and devnet 0/5/10/18/40. A proven invitee also
+        // returns one credit to the inviter (see "Invitation stake").
         NewInvitationCredits:           0,
-        ProvisionalInvitationCredits:   1,
-        EstablishedInvitationCredits:   3,
-        TrustedInvitationCredits:       5,
-        CoreInvitationCredits:          10,
+        ProvisionalInvitationCredits:   5,
+        EstablishedInvitationCredits:   10,
+        TrustedInvitationCredits:       10,
+        CoreInvitationCredits:          20,
     },
 
     // Challenges
@@ -6356,6 +7012,7 @@ var DefaultParams = Params{
     MinInitiativeBountyContribution:   math.NewInt(1_000_000),      // 1 DREAM
     MaxInitiativeBountyContributions:  20,
     InitiativeBountyReclaimDelay:      14400,                       // ~1 day
+    MinInitiativeSponsorship:          math.NewInt(1_000_000),      // 1 SPARK (SPARK pay)
 
     // Reviewer bonded-role policy. Projected onto the BondedRoleConfig for
     // ROLE_TYPE_INITIATIVE_REVIEWER by SyncReviewerBondedRoleConfig; these
@@ -6413,13 +7070,25 @@ change it (`ErrParamGovernanceOnly`, 2405). Resending the current values, as a
 full operational-params update does, is accepted.
 
 **Governance-only fields** (NOT in RepOperationalParams):
-- `ApprenticeTier`, `StandardTier`, `ExpertTier`, `EpicTier`
+- `ApprenticeTier`, `StandardTier`, `ExpertTier`, `EpicTier`, including each tier's `MaxSpark` (the treasury SPARK cap of SPARK pay: math.Int string in base units of the bond denom, non-negative, unset or 0 = the tier carries no treasury SPARK)
 - `SevereSlashPenalty` (the one reputation slash rate: lost challenge, demotion; the former minor/moderate/zeroing tiers were removed as unused, and zeroing burns everything regardless)
 - `TrustLevelConfig`
 - `CompleterShare`, `TreasuryShare`
 - `PermissionlessMinTrustLevel`, `PermissionlessMaxTier` (structural access control — governance only)
 - `BudgetReviewThreshold` (requested DREAM at or above which a project proposal opens a BUDGET_REVIEW interim instead of a PROJECT_APPROVAL one; it prices the committee's own review work, so a committee must not set it)
 - `MaxProposedProjectsPerCreator` (uint32, default 3, must be positive: how many budget-backed proposals one member may hold in PROPOSED at once across their recent aliases; each opens a paid committee review interim)
+- `MaxReviewerBond` (math.Int string, default 5,000 DREAM, empty or 0 = no cap, otherwise at least `MinReviewerBond`; governance only) and `ReviewerInactivityUnbondEpochs` (uint64, default 30, 0 = never, at most 3,650; governance only): the reviewer's idle-bond limits. Both are off in the test build
+- `SparkConvictionWeight` (math.LegacyDec, default `10.0`; governance only): DREAM-equivalent conviction multiplier per unit of treasury/sponsored SPARK (`effective_budget = max(budget, spark * spark_conviction_weight)`, with the part added by members' own sponsorship bounded at 4 times the budget; see "SPARK raises required conviction"), ensuring small-DREAM / large-SPARK initiatives require proportional conviction. Any initiative with `spark_reward > 0` or active group sponsorship also requires mandatory reviewer sign-off (`>= 1` approval) regardless of `ReviewRequiredAboveBudget`.
+- `MaxSessionSparkReward` (math.Int, default `200 SPARK`, `0` disables session SPARK reservation; governance only) and `MaxSessionStakeAmount` (math.Int, default `500 DREAM`, `0` or unset disables session staking, which `MsgStake` enforces with `ErrSessionStakeCapExceeded`; governance only): Layer 1 protocol ceilings enforced under `commontypes.ContextKeySessionExec` in `MsgCreateInitiative` and `MsgStake` alongside Layer 3 user-chosen per-session budgets (`commontypes.ContextKeySessionBudget`). The Layer 3 DREAM budget also counts the granter's own DREAM that the other delegable messages burn or lock (`debitSessionDream`): the creation fee and minimum review bounty of an initiative in a permissionless project and the granter's self-assignment bond, refused with `ErrSessionDreamBudgetExceeded` (2438) when over budget. An initiative's DREAM budget is not counted, and neither is a bond another member puts up. Large SPARK reservations up to tier `max_spark` use the non-delegable `MsgReserveInitiativeSpark` (main key only; blocked in `x/session` `ForbiddenAllowlistMsgs`).
+- `EstablishedMinReviewedInitiatives` (uint32, default `2` in prod / `0` in testparams; governance only): minimum number of `PROVISIONAL → ESTABLISHED` completions that must come from completed interims or non-self-assigned / reviewed initiatives (`Member.completed_verified_initiatives_count`, backfilled by the v1 -> v2 migration for work completed earlier).
+- `PostCompletionAuditBps` (uint64, default `1000` = 10% in prod / `0` in testparams, max `10000`; governance only): probability (seeded from the `x/shield` randomness beacon) of spawning an independent `INTERIM_TYPE_AUDIT` interim on completed unchallenged SPARK-paying initiatives. Limits of the post-completion audit (`post_completion_audit.go`):
+  - **It is advisory.** The interim is assigned to the module authority and asks for the work to be looked at. Nothing is held back while it is open, and no finding claws back DREAM or SPARK already paid; acting on a finding is a governance matter.
+  - **The roll is predictable to a block proposer.** The seed is the beacon value of the last closed shield epoch (`epoch - 1`, public by then) mixed with the header hash, the initiative id and the height. A member cannot steer it, but the proposer of the block in which a completion lands can tell whether it would be picked.
+  - **Any named challenge exempts the work, including a rejected one.** Only a rejected anonymous challenge does not. A member willing to burn `min_challenge_stake` on a weak named challenge buys the exemption.
+  - The interim is written in a cache context, so a failed creation is logged and leaves nothing behind; it never blocks the completion.
+- `MaxTreasurySponsorshipSlots` (uint32, default `10`; governance only): dedicated slot pool for group/treasury sponsorships in `MsgSponsorInitiative`, preventing individual 1-SPARK accounts from squatting sponsor slots. Group sponsorship conflicts check parent and direct child bodies via `x/commons.IsGroupOrRelatedMember`, and an assignee sitting on `project.SparkFunder` is treated as self-assigned when `spark_reward > 0`.
+- `BlockReviewerAssigneeMemberStake` and `BlockReviewerProjectStake` (bool, default `false`; governance only): progressive indirect-stake conflict gates for bonded initiative reviewers. When enabled, `QualifiedReviewer` rejects reviewers holding an active `STAKE_TARGET_MEMBER` stake on the assignee or `STAKE_TARGET_PROJECT` stake on the parent project, and `CreateStake` rejects opening such a stake while the caller holds an unsettled review on a live initiative of that assignee or project.
+- **Review-fee cap & escrow decay:** Each canonical reviewer is paid a review fee at most once per initiative, and each round pays at most one fee pool, so a reject and resubmit loop pays a reviewer nothing extra and an initiative mints at most `max_review_rounds` pools. Reclaiming user-controlled refundable escrows (`MsgReclaimInitiativeBounty`, `MsgReclaimReviewBounty`, and `x/season`'s `MsgUnstakeNomination`) runs `ReleaseEscrowWithStakedDecay`, burning accrued `StakedDecayRate` for the held duration.
 
 **Validation shared by both sets.** `interim_deadline_epochs` must be in
 `[1, MaxInterimDeadlineEpochs]` (3650) and `interim_deadline_epochs ×
@@ -6429,6 +7098,7 @@ the deadline negative so the interim expired on the next block.
 
 **Operational fields** (council-tunable, included in RepOperationalParams):
 - `ProjectCreationFee`, `InitiativeCreationFeeApprentice`, `InitiativeCreationFeeStandard` (fee amounts are tuning knobs)
+- `MinInitiativeSponsorship` (math.Int string, default 1 SPARK, non-negative, unset or 0 disables `MsgSponsorInitiative`; see [SPARK Pay](#spark-pay))
 
 **Cross-field constraint.** `MaxConvictionSharePerMember` is operational, but the
 staker floors it sets are shared with `SelfAssignedExternalConvictionRatio` and
@@ -6493,6 +7163,7 @@ naming the field the committee actually set.
 | 1514 | `ErrAuthorBondViaMsg` | Author bonds must be created via content module, not `MsgStake` |
 | 1515 | `ErrInitiativeStakeCap` | Exceeds max initiative stake per member for this target |
 | 1516 | `ErrInitiativeRewardCapReached` | Season initiative reward minting cap reached |
+| 1517 | `ErrMemberInitiativeRewardCap` | The assignee's completions would mint more than their share of the season cap (see "Per-member limits on shared budgets") |
 | 1600 | `ErrInvalidRequest` | Invalid request |
 | 1701 | `ErrChallengeNotFound` | Challenge not found |
 | 1702 | `ErrChallengeNotPending` | Challenge is not pending |
@@ -6746,3 +7417,18 @@ type ModuleInputs struct {
 | 2422 | `ErrRoleTooNew` | A bonded role acted before its config's `min_age_blocks` had passed since registration (`EligibleForRole`, every bonded role) |
 | 2423 | `ErrTooManyProposedProjects` | Creator already holds `max_proposed_projects_per_creator` budget-backed projects in PROPOSED, across their recent aliases (`MsgProposeProject`) |
 | 2424 | `ErrApprovedBudgetExceedsRequested` | `MsgApproveProjectBudget` approved more DREAM or SPARK than the proposal requested |
+| 2425 | `ErrBondAboveMax` | `MsgBondRole` would take `current_bond` above the role's `max_bond`, or `MsgCancelUnbondRole` would leave the staying bond above it (see "Idle-bond limits") |
+| 2426 | `ErrSparkNeedsTreasury` | `approved_spark > 0` from a signer that is not the policy of the project's council or of its Operations Committee, or with `approved_budget = 0`; `requested_spark > 0` with `requested_budget = 0` |
+| 2427 | `ErrInsufficientProjectSpark` | `spark_reward` exceeds the project's unreserved SPARK, or the project is permissionless |
+| 2428 | `ErrSparkRewardAboveShare` | `spark_reward` exceeds the initiative's DREAM share of the project's SPARK |
+| 2429 | `ErrInvalidSponsorship` | Sponsorship below `min_initiative_sponsorship` (or disabled), over the sponsor count, or from a sponsor that is neither an active member nor a group policy |
+| 2430 | `ErrSparkAboveTierCap` | Treasury SPARK on the initiative (`spark_reward` plus group sponsorships) would exceed its tier's `max_spark` |
+| 2431 | `ErrSessionSparkCapExceeded` | Session-executed `MsgCreateInitiative` exceeded `max_session_spark_reward` or the session's `max_spark_per_exec` / `max_spark_total` budget |
+| 2432 | `ErrSessionStakeCapExceeded` | Session-executed `MsgStake` exceeded `max_session_stake_amount` or the session's `max_dream_per_exec` / `max_dream_total` budget |
+| 2433 | `ErrAnonymousChallengeAlreadyFiled` | Initiative already has an active or prior anonymous whistleblower challenge |
+| 2434 | `ErrAnonymousChallengeZeroStake` | Anonymous whistleblower challenge must specify zero `staked_dream` |
+| 2435 | `ErrRoleIdleReleased` | `MsgBondRole` top-up or `MsgCancelUnbondRole` from a holder whose idle count has reached the role's `inactivity_unbond_epochs` (see "Idle-bond limits") |
+| 2436 | `ErrRoleReleaseInFlight` | `MsgUnbondRole` while an unbond is in flight on a bond that is above `max_bond` or idle-released (see "Idle-bond limits") |
+| 2437 | `ErrStakeTargetTombstoned` | `MsgStake` on a member address its member has migrated away from; stake on the member's current address |
+| 2438 | `ErrSessionDreamBudgetExceeded` | A session-executed message would burn or lock more of the granter's DREAM than the session's `max_dream_per_exec` / `max_dream_total` budget allows: the permissionless initiative creation fee or minimum review bounty (`MsgCreateInitiative`), or the granter's self-assignment bond (`MsgAssignInitiative`) |
+| 2439 | `ErrStakeTargetNotMember` | `MsgStake` with a member target that has no active member record (not a member, inactive or zeroed) |

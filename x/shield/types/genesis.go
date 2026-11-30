@@ -155,20 +155,20 @@ func defaultShieldedOps() []ShieldedOpRegistration {
 		})
 	}
 	ops = append(ops, []ShieldedOpRegistration{
-		// --- x/rep ---
-		// Registered but INACTIVE: x/rep refuses a challenge whose creator is
-		// the shield module until the identity-derived challenger exists
-		// (TestShieldedChallengePathFailsClosed), so an active registration
-		// would only let members pay for batch submissions that are always
-		// dropped. Governance activates it once x/rep supports the flow.
+		// --- x/rep (anonymous whistleblower challenges) ---
+		// Requires ESTABLISHED+ trust level proven in ZK and 1 anonymous
+		// challenge per member per shield epoch (NULLIFIER_SCOPE_EPOCH).
+		// Anonymous challenges carry zero DREAM stake and pay zero DREAM
+		// reward (eliminating self-challenge profit while letting members
+		// contest collusion rings without retaliation fear).
 		{
 			MessageTypeUrl:     "/sparkdream.rep.v1.MsgCreateChallenge",
 			ProofDomain:        ProofDomain_PROOF_DOMAIN_TRUST_TREE,
-			MinTrustLevel:      0,
+			MinTrustLevel:      2,
 			NullifierDomain:    41,
-			NullifierScopeType: NullifierScopeType_NULLIFIER_SCOPE_GLOBAL,
-			Active:             false,
-			BatchMode:          ShieldBatchMode_SHIELD_BATCH_MODE_ENCRYPTED_ONLY,
+			NullifierScopeType: NullifierScopeType_NULLIFIER_SCOPE_EPOCH,
+			Active:             true,
+			BatchMode:          ShieldBatchMode_SHIELD_BATCH_MODE_EITHER,
 		},
 		// --- x/commons (anonymous governance) ---
 		// BatchMode is EITHER so these work in both immediate and encrypted batch modes.

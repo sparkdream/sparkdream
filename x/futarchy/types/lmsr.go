@@ -316,3 +316,31 @@ func CreatorResidualSettled(ctx sdk.Context, b, pYes math.LegacyDec) (math.Legac
 	entropy := pYes.Mul(lnYes).Neg().Sub(pNo.Mul(lnNo))
 	return b.Mul(entropy), nil
 }
+
+// CreatorResidualAtPrice returns what the market maker keeps after every
+// outstanding share is redeemed at a settlement price that need not be the
+// pools' own LMSR price (RESOLVED_INVALID markets settle at the time-weighted
+// price):
+//
+//	residual = C(qYes, qNo) - qYes*p_yes - qNo*(1 - p_yes)
+//
+// The module holds C(q) for the market and C(q) >= max(qYes, qNo), so for any
+// p_yes in [0, 1] the residual is non-negative and residual plus redemptions
+// never exceeds what the market holds. When p_yes is the pools' own price this
+// equals CreatorResidualSettled. It can exceed InitialLiquidity: traders who
+// bought above the settlement price paid for the difference.
+func CreatorResidualAtPrice(ctx sdk.Context, b, qYes, qNo, pYes math.LegacyDec) (math.LegacyDec, error) {
+	if pYes.IsNegative() || pYes.GT(math.LegacyOneDec()) {
+		return math.LegacyZeroDec(), fmt.Errorf("CreatorResidualAtPrice: p_yes %s outside [0, 1]", pYes.String())
+	}
+	cost, err := CalculateLMSRCost(ctx, b, qYes, qNo)
+	if err != nil {
+		return math.LegacyZeroDec(), err
+	}
+	owed := qYes.Mul(pYes).Add(qNo.Mul(math.LegacyOneDec().Sub(pYes)))
+	residual := cost.Sub(owed)
+	if residual.IsNegative() {
+		return math.LegacyZeroDec(), nil
+	}
+	return residual, nil
+}

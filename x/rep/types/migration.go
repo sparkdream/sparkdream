@@ -200,6 +200,15 @@ func IdentityMsgTypeURLs() []string {
 	return urls
 }
 
+// NonDelegableRepMsgTypeURLs returns x/rep messages that must never be
+// admitted to x/session's allowlist (e.g. MsgReserveInitiativeSpark, which
+// intentionally requires the main key to attach large SPARK rewards).
+func NonDelegableRepMsgTypeURLs() []string {
+	return []string{
+		sdk.MsgTypeURL(&MsgReserveInitiativeSpark{}),
+	}
+}
+
 // IsMigrationMsgTypeURL reports whether url names a migration message.
 func IsMigrationMsgTypeURL(url string) bool {
 	for _, u := range MigrationMsgTypeURLs() {

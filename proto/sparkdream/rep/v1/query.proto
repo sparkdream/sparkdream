@@ -13,6 +13,7 @@ import "sparkdream/rep/v1/content_challenge.proto";
 import "sparkdream/rep/v1/gov_action_appeal.proto";
 import "sparkdream/rep/v1/initiative.proto";
 import "sparkdream/rep/v1/initiative_bounty.proto";
+import "sparkdream/rep/v1/initiative_sponsorship.proto";
 import "sparkdream/rep/v1/initiative_review.proto";
 import "sparkdream/rep/v1/interim.proto";
 import "sparkdream/rep/v1/invitation.proto";
@@ -537,6 +538,12 @@ service Query {
   // address submitted.
   rpc RecoveryCommitsBySubmitter(QueryRecoveryCommitsBySubmitterRequest) returns (QueryRecoveryCommitsBySubmitterResponse) {
     option (google.api.http).get = "/sparkdream/rep/v1/recovery_commits_by_submitter/{submitter}";
+  }
+
+  // InitiativeSponsorship returns the SPARK sponsors escrowed against an
+  // initiative, and each contribution's reclaim state.
+  rpc InitiativeSponsorship(QueryInitiativeSponsorshipRequest) returns (QueryInitiativeSponsorshipResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/initiative_sponsorship/{initiative_id}";
   }
 }
 
@@ -1936,4 +1943,32 @@ message QueryRecoveryCommitsBySubmitterRequest {
 message QueryRecoveryCommitsBySubmitterResponse {
   repeated RecoveryCommit commits = 1 [(gogoproto.nullable) = false];
   cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryInitiativeSponsorshipRequest asks what sponsors escrowed against an
+// initiative.
+message QueryInitiativeSponsorshipRequest {
+  uint64 initiative_id = 1;
+}
+
+// QueryInitiativeSponsorshipResponse returns the escrow and its reclaim state.
+message QueryInitiativeSponsorshipResponse {
+  InitiativeSponsorship sponsorship = 1 [(gogoproto.nullable) = false];
+  repeated SponsorshipReclaimStatus reclaim_status = 2 [(gogoproto.nullable) = false];
+}
+
+// SponsorshipReclaimStatus is one sponsor's reclaim eligibility.
+message SponsorshipReclaimStatus {
+  string sponsor = 1;
+  string amount = 2 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+
+  // Height at which the reclaim delay elapses for this contribution.
+  int64 reclaimable_at_height = 3;
+
+  // False whenever the initiative is not OPEN, regardless of height: an
+  // assignee is working on the strength of the sponsorship.
+  bool reclaimable = 4;
 }

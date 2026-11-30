@@ -165,6 +165,16 @@ fi
 
 echo "[ OK ] Carol has $CAROL_NO_BALANCE NO shares (token: $NO_TOKEN)"
 
+# Verify total_volume tracked both trades (10000 + 10000 = 20000) and hardening params queryable
+MARKET_AFTER_TRADES=$($BINARY query futarchy get-market $MARKET_ID --output json)
+TOTAL_VOL=$(echo "$MARKET_AFTER_TRADES" | jq -r '.market.total_volume // "0"')
+echo "Market total_volume after trades: $TOTAL_VOL"
+if [ "$TOTAL_VOL" -lt "20000" ] 2>/dev/null; then
+    echo "[FAIL] FAILURE: Expected market total_volume >= 20000, got $TOTAL_VOL"
+    exit 1
+fi
+echo "[ OK ] Market total_volume tracked ($TOTAL_VOL)"
+
 # --- 6. QUERY UPDATED PRICE ---
 echo "--- STEP 6: VERIFY PRICE CHANGED AFTER TRADES ---"
 

@@ -99,6 +99,47 @@ func (k Keeper) sameMember(ctx context.Context, a, b string) bool {
 	return a != "" && a == b
 }
 
+type canonicalAddrResolver interface {
+	Canonical(ctx context.Context, addr string) string
+}
+
+type recentAddrResolver interface {
+	RecentAddressesOf(ctx context.Context, addr string) []string
+}
+
+// canonicalMember resolves addr to its canonical member address across key
+// migrations so per-member rate/reward counters (like VerifierEpochSourceCount)
+// stay bound to one member identity. Returns addr unchanged when rep is unwired.
+func (k Keeper) canonicalMember(ctx context.Context, addr string) string {
+	if addr == "" || k.late == nil || k.late.repKeeper == nil {
+		return addr
+	}
+	if cr, ok := k.late.repKeeper.(canonicalAddrResolver); ok {
+		if c := cr.Canonical(ctx, addr); c != "" {
+			return c
+		}
+	}
+	return addr
+}
+
+// recentMemberAddresses returns the member's canonical address first, followed
+// by any recent migrated-from addresses inside x/rep's dedup horizon. Checking
+// all returned addresses stops a mid-epoch key migration from resetting
+// per-epoch counters written under the pre-migration address.
+func (k Keeper) recentMemberAddresses(ctx context.Context, addr string) []string {
+	if addr == "" {
+		return nil
+	}
+	if k.late != nil && k.late.repKeeper != nil {
+		if rr, ok := k.late.repKeeper.(recentAddrResolver); ok {
+			if addrs := rr.RecentAddressesOf(ctx, addr); len(addrs) > 0 {
+				return addrs
+			}
+		}
+	}
+	return []string{k.canonicalMember(ctx, addr)}
+}
+
 // isCouncilPolicy reports whether addr is the x/gov authority or the policy
 // address of the Commons Council or its Operations Committee — an executed
 // proposal, never a single member's signature. Value-moving and

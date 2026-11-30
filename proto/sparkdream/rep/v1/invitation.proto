@@ -32,6 +32,37 @@ message Invitation {
   // accountability_end_epoch: last rep epoch of the inviter accountability
   // and referral window (created_epoch + invitation_accountability_epochs).
   int64 accountability_end_epoch = 14;
+  // stake_held: the inviter's staked_dream is still locked, waiting for the
+  // outcome. Set at acceptance and cleared when the stake is settled: released
+  // in full when the invitee reaches PROVISIONAL, burned in full when the
+  // invitee is zeroed, or burned at invitation_stake_burn_rate with the rest
+  // released when the accountability window closes with neither. False on a
+  // PENDING invitation and on one accepted before the rule existed, whose
+  // stake was settled at acceptance.
+  bool stake_held = 15;
+  // stake_settlement: how the held stake was settled. UNSPECIFIED while the
+  // invitation is PENDING, while the stake is still held, and on an
+  // invitation accepted before the stake began to be held (its stake was
+  // settled at acceptance). Any other value means the stake has had its
+  // outcome and the inviter owes nothing more for this invitation.
+  InvitationStakeSettlement stake_settlement = 16;
+}
+
+// InvitationStakeSettlement is the outcome a held invitation stake was
+// settled with.
+enum InvitationStakeSettlement {
+  INVITATION_STAKE_SETTLEMENT_UNSPECIFIED = 0;
+  // The invitee reached PROVISIONAL: the stake was released in full.
+  INVITATION_STAKE_SETTLEMENT_PROVEN = 1;
+  // The invitee was zeroed inside the accountability window: the stake was
+  // burned in full.
+  INVITATION_STAKE_SETTLEMENT_FAILED = 2;
+  // The window closed with neither: invitation_stake_burn_rate was burned
+  // and the rest released.
+  INVITATION_STAKE_SETTLEMENT_LAPSED = 3;
+  // The inviter was zeroed while the stake was held: the lock went with the
+  // inviter's balance.
+  INVITATION_STAKE_SETTLEMENT_INVITER_ZEROED = 4;
 }
 
 enum InvitationStatus {

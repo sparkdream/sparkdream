@@ -546,6 +546,43 @@ else
 fi
 
 # ========================================================================
+# TEST 8d: A worker profile (storage operator, 5 types) past 7 days
+# ========================================================================
+# NarrowSessionProfiles: a key naming only the storage operator worker's
+# messages is narrow as a whole, though it names more than 2 types.
+echo "--- TEST 8d: Storage worker profile past 7 days ---"
+
+if ! $BINARY keys show session_temp4c --keyring-backend test > /dev/null 2>&1; then
+    $BINARY keys add session_temp4c --keyring-backend test > /dev/null 2>&1
+fi
+TEMP4C_ADDR=$($BINARY keys show session_temp4c -a --keyring-backend test)
+
+EXPIRATION=$(get_future_expiration 192)
+TX_RES=$($BINARY tx session create-session \
+    "$TEMP4C_ADDR" \
+    "/sparkdream.storage.v1.MsgClaimRequest,/sparkdream.storage.v1.MsgExtendClaim,/sparkdream.storage.v1.MsgCompleteRequest,/sparkdream.storage.v1.MsgDeclineRequest,/sparkdream.service.v1.MsgSubmitCheckpoint" \
+    "50000000${BOND_DENOM}" \
+    "$EXPIRATION" \
+    "100" \
+    --from session_granter \
+    --chain-id $CHAIN_ID \
+    --keyring-backend test \
+    --fees 50000${BOND_DENOM} \
+    --gas 300000 \
+    -y \
+    --output json 2>&1)
+
+if submit_tx_and_wait "$TX_RES" && check_tx_success "$TX_RESULT"; then
+    echo "  Storage worker 8-day session created"
+    record_result "Storage worker profile past 7 days" "PASS"
+    # The unfunded temp grantee cannot accept: free the pending slot.
+    revoke_pending_session "$TEMP4C_ADDR" || true
+else
+    echo "  TX failed: $(echo "$TX_RESULT" | jq -r '.raw_log // .txhash // "unknown"' 2>/dev/null)"
+    record_result "Storage worker profile past 7 days" "FAIL"
+fi
+
+# ========================================================================
 # TEST 9: Create session with zero spend limit (no fee delegation)
 # ========================================================================
 echo "--- TEST 9: Create session with zero spend limit ---"

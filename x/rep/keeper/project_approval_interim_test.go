@@ -119,9 +119,29 @@ func TestProjectReviewInterim_OpenedOnBudgetBackedProposal(t *testing.T) {
 		require.Equal(t, params.ComplexComplexityBudget.String(), interim.Budget.String())
 	})
 
-	t.Run("SPARK-only request still opens PROJECT_APPROVAL", func(t *testing.T) {
+	// SPARK rides on DREAM-valued work: the conviction threshold, tier
+	// bounds and review requirement are scaled from the DREAM budget, so a
+	// request for SPARK alone is refused before any review is opened.
+	t.Run("SPARK-only request is refused", func(t *testing.T) {
 		rf := newProjectReviewFixture(t, 1)
-		project := rf.propose(t, 0, 1_000_000)
+		_, err := rf.ms.ProposeProject(rf.ctx, &types.MsgProposeProject{
+			Creator:         rf.creator.String(),
+			Name:            "SPARK only",
+			Description:     "A proposal with no DREAM budget",
+			Tags:            []string{"backend"},
+			Category:        types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+			Council:         "commons",
+			RequestedBudget: keeper.PtrInt(math.ZeroInt()),
+			RequestedSpark:  keeper.PtrInt(math.NewInt(1_000_000)),
+		})
+		require.ErrorIs(t, err, types.ErrSparkNeedsTreasury)
+		_, err = rf.keeper.GetProject(rf.ctx, 1)
+		require.Error(t, err, "no project is stored for a refused proposal")
+	})
+
+	t.Run("DREAM with SPARK opens PROJECT_APPROVAL", func(t *testing.T) {
+		rf := newProjectReviewFixture(t, 1)
+		project := rf.propose(t, 1, 1_000_000)
 		require.Equal(t, types.ProjectStatus_PROJECT_STATUS_PROPOSED, project.Status)
 		interim := rf.interim(t, project.ApprovalInterimId)
 		require.Equal(t, types.InterimType_INTERIM_TYPE_PROJECT_APPROVAL, interim.Type)

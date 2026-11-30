@@ -141,8 +141,18 @@ func (k Keeper) SweepDueInitiativeCompletions(ctx context.Context) {
 	})
 }
 
-// SweepDueChallengeResponses auto-upholds ACTIVE challenges whose assignee did
-// not respond by the response deadline (EndBlocker step 5).
+// SweepDueChallengeResponses settles ACTIVE challenges whose assignee did not
+// respond by the response deadline (EndBlocker step 5).
+//
+// A named challenge is upheld by default: the challenger has DREAM at stake
+// and is known, so the self-challenge and affiliation rules applied when it
+// was filed. An anonymous challenge has neither, and a default uphold would
+// let any ESTABLISHED member, once per shield epoch and at no cost, have an
+// absent assignee's reputation slashed, their bond burned, the work rejected
+// and the approving reviewers' bonds slashed. It goes to the jury instead,
+// with an empty response, on the path an answered challenge takes (the
+// committee when too few jurors are eligible); a jury that reaches no verdict
+// ends in the adjudication interim, whose timeout rejects.
 func (k Keeper) SweepDueChallengeResponses(ctx context.Context) {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	height := sdkCtx.BlockHeight()
@@ -157,8 +167,22 @@ func (k Keeper) SweepDueChallengeResponses(ctx context.Context) {
 		// UpholdChallenge marks the challenge resolved before it releases the
 		// initiative's stakes. On deliver state a mid-function error would
 		// persist the resolution and strand the transition half-done, so it
-		// runs in a child cache context and commits only on success.
+		// runs in a child cache context and commits only on success. The jury
+		// route writes several records too and is contained the same way.
 		cacheCtx, writeCache := sdkCtx.CacheContext()
+		if challenge.Anonymous {
+			if err := k.routeChallengeToJury(cacheCtx, id, "", nil); err != nil {
+				sdkCtx.Logger().Error("failed to send unanswered anonymous challenge to the jury", "challenge_id", id, "error", err)
+				return dueAt(height + dueRetryBlocks)
+			}
+			writeCache()
+			sdkCtx.EventManager().EmitEvent(sdk.NewEvent(
+				"challenge_unanswered_sent_to_jury",
+				sdk.NewAttribute("challenge_id", fmt.Sprintf("%d", id)),
+				sdk.NewAttribute("initiative_id", fmt.Sprintf("%d", challenge.InitiativeId)),
+			))
+			return dueDone
+		}
 		if err := k.UpholdConcededChallenge(cacheCtx, id); err != nil {
 			sdkCtx.Logger().Error("failed to uphold challenge", "challenge_id", id, "error", err)
 			return dueAt(height + dueRetryBlocks)

@@ -98,7 +98,9 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		// v4 -> v5: the controller messages for the Technical and Ecosystem
 		// Operations Committees and their councils (x/service reports and
 		// jury verdicts; for the Technical committee, x/storage operators
-		// and prices too).
+		// and prices too), the x/rep sponsorship messages for every
+		// body with a treasury, and the project approval message for the
+		// three councils.
 		if err := cfg.RegisterMigration(types.ModuleName, 4, func(ctx sdk.Context) error {
 			return am.keeper.MigrateV4ToV5(ctx)
 		}); err != nil {

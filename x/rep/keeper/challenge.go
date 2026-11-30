@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"strings"
 
+	"cosmossdk.io/collections"
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 
+	commontypes "sparkdream/x/common/types"
 	"sparkdream/x/rep/types"
 )
 
@@ -60,12 +63,44 @@ func (k Keeper) CreateChallenge(
 		return 0, fmt.Errorf("initiative already has an active challenge")
 	}
 
-	// The assignee cannot challenge their own work: an assignee who has
-	// decided to fail could admit fault, win their own challenge, and pocket
-	// the challenger reward while only losing reputation they can re-earn.
-	// Checked before the stake is locked so a self-challenge costs nothing.
-	if k.SameMember(ctx, initiative.Assignee, challengerAddr.String()) {
-		return 0, types.ErrSelfChallenge
+	// Anonymous whistleblower challenge dispatched through x/shield's verified
+	// execution pipeline. Direct calls passing the shield module address
+	// without ContextKeyShieldExec still fail closed at LockDREAM below.
+	isAnonymous := commontypes.IsShieldExec(ctx) &&
+		challengerAddr.Equals(authtypes.NewModuleAddress("shield"))
+
+	if isAnonymous {
+		// Anonymous challenges carry zero stake and pay zero challenger DREAM
+		// reward (eliminating self-challenge profit) and are capped to one
+		// anonymous challenge per review round to prevent griefing loops while
+		// still letting whistleblowers challenge revised submissions. A
+		// rejected one still uses the round's slot: each one costs the filer
+		// nothing, holds the initiative CHALLENGED for a jury's deliberation
+		// and mints juror pay, so a slot that reopened on rejection would let
+		// one member repeat that every shield epoch. The self-challenge ban
+		// below cannot be applied (the challenger is unknown); what replaces
+		// it is that an anonymous challenge is upheld only by a verdict, never
+		// by default, and that a rejected one restores the challenge window
+		// and credits no reviewer (RejectChallenge).
+		if !stakedDream.IsNil() && !stakedDream.IsZero() {
+			return 0, types.ErrAnonymousChallengeZeroStake
+		}
+		hasAnon, err := k.hasAnonymousChallengeForRound(ctx, initiativeID, initiative.ReviewRound)
+		if err != nil {
+			return 0, err
+		}
+		if hasAnon {
+			return 0, types.ErrAnonymousChallengeAlreadyFiled
+		}
+		stakedDream = math.ZeroInt()
+	} else {
+		// The assignee cannot challenge their own work: an assignee who has
+		// decided to fail could admit fault, win their own challenge, and pocket
+		// the challenger reward while only losing reputation they can re-earn.
+		// Checked before the stake is locked so a self-challenge costs nothing.
+		if k.SameMember(ctx, initiative.Assignee, challengerAddr.String()) {
+			return 0, types.ErrSelfChallenge
+		}
 	}
 
 	// A cited criterion must be one the author pre-committed to. Checked before
@@ -78,13 +113,15 @@ func (k Keeper) CreateChallenge(
 		return 0, err
 	}
 
-	// Validate and lock DREAM stake
-	minStake := params.MinChallengeStake
-	if stakedDream.LT(minStake) {
-		return 0, fmt.Errorf("insufficient stake: %s, required: %s", stakedDream, minStake)
-	}
-	if err := k.LockDREAM(ctx, challengerAddr, stakedDream); err != nil {
-		return 0, err
+	// Validate and lock DREAM stake (skipped for zero-stake anonymous challenges)
+	if !isAnonymous {
+		minStake := params.MinChallengeStake
+		if stakedDream.LT(minStake) {
+			return 0, fmt.Errorf("insufficient stake: %s, required: %s", stakedDream, minStake)
+		}
+		if err := k.LockDREAM(ctx, challengerAddr, stakedDream); err != nil {
+			return 0, err
+		}
 	}
 
 	// Get next challenge ID
@@ -112,6 +149,8 @@ func (k Keeper) CreateChallenge(
 		ResponseDeadline:      responseDeadline,
 		CriteriaId:            citedCriterion,
 		StatusBeforeChallenge: initiative.Status,
+		Anonymous:             isAnonymous,
+		ReviewRound:           initiative.ReviewRound,
 	}
 
 	// Save challenge
@@ -119,9 +158,12 @@ func (k Keeper) CreateChallenge(
 		return 0, err
 	}
 
-	// Add to status index for efficient EndBlocker lookups
+	// Add to status and initiative indexes for O(k) lookups
 	if err := k.AddChallengeToStatusIndex(ctx, challenge); err != nil {
 		return 0, fmt.Errorf("failed to add challenge to status index: %w", err)
+	}
+	if err := k.ChallengesByInitiative.Set(ctx, collections.Join(challenge.InitiativeId, challenge.Id)); err != nil {
+		return 0, fmt.Errorf("failed to add challenge to initiative index: %w", err)
 	}
 
 	// Update initiative status to challenged (UpdateInitiative maintains the
@@ -192,20 +234,20 @@ func (k Keeper) RespondToChallenge(
 	case TriageAutoReject:
 		return k.RejectChallenge(ctx, challengeID)
 	case TriageRouteToJury:
-		// Attempt to create jury review
-		err := k.CreateJuryReview(ctx, challengeID, response, evidence)
-		if err != nil {
-			// Check if error is due to insufficient jurors
-			if strings.Contains(err.Error(), "insufficient eligible jurors") {
-				// Escalate to technical committee instead
-				return k.EscalateChallengeToCommittee(ctx, challengeID, response, evidence, "insufficient_jurors")
-			}
-			return err
-		}
-		return nil
+		return k.routeChallengeToJury(ctx, challengeID, response, evidence)
 	default:
 		return fmt.Errorf("unknown triage result: %v", result)
 	}
+}
+
+// routeChallengeToJury opens the jury review for a challenge, or escalates it
+// to the committee when too few jurors are eligible to seat one.
+func (k Keeper) routeChallengeToJury(ctx context.Context, challengeID uint64, response string, evidence []string) error {
+	err := k.CreateJuryReview(ctx, challengeID, response, evidence)
+	if err != nil && strings.Contains(err.Error(), "insufficient eligible jurors") {
+		return k.EscalateChallengeToCommittee(ctx, challengeID, response, evidence, "insufficient_jurors")
+	}
+	return err
 }
 
 // TriageResult represents the result of challenge triage
@@ -224,7 +266,7 @@ func (k Keeper) TriageChallenge(
 	response string,
 	evidence []string,
 ) (TriageResult, error) {
-	_, err := k.GetChallenge(ctx, challengeID)
+	challenge, err := k.GetChallenge(ctx, challengeID)
 	if err != nil {
 		return 0, err
 	}
@@ -235,8 +277,11 @@ func (k Keeper) TriageChallenge(
 	// - Auto-reject if challenge is obviously frivolous
 	// - Otherwise route to jury
 
-	// Simple triage: if response is empty, auto-uphold
-	if response == "" {
+	// Simple triage: an empty response concedes a named challenge. An
+	// anonymous challenge is never upheld without a verdict (see
+	// SweepDueChallengeResponses), so an empty response to one goes to the
+	// jury like any other.
+	if response == "" && !challenge.Anonymous {
 		return TriageAutoApprove, nil
 	}
 
@@ -353,6 +398,9 @@ func (k Keeper) upholdChallenge(ctx context.Context, challengeID uint64, concede
 	if err := k.RefundInitiativeBounty(ctx, initiative.Id, "challenge upheld"); err != nil {
 		return fmt.Errorf("failed to refund initiative bounty on upheld challenge: %w", err)
 	}
+	if err := k.RefundInitiativeSpark(ctx, initiative, "challenge upheld"); err != nil {
+		return fmt.Errorf("failed to refund initiative SPARK on upheld challenge: %w", err)
+	}
 	// The fee is paid per verdict filed on this path too. Withholding it here
 	// made the fee contingent on nobody later challenging the work, and cost
 	// the reviewers who rejected it — the ones the jury just proved right —
@@ -401,33 +449,38 @@ func (k Keeper) upholdChallenge(ctx context.Context, challengeID uint64, concede
 	// Note: We don't call UpdateTrustLevel here since slashing only reduces reputation.
 	// Trust levels only increase, never decrease, so no update is needed.
 
-	// Reward challenger: unlock DREAM stake and mint DREAM reward
+	// Reward challenger: unlock DREAM stake and mint DREAM reward.
+	// Anonymous whistleblower challenges carry zero stake and pay zero reward
+	// so self-challenging via x/shield can never be profitable.
 	challengerAddr, err := sdk.AccAddressFromBech32(challenge.Challenger)
 	if err != nil {
 		return err
 	}
 
 	stakedAmount := DerefInt(challenge.StakedDream)
-	rewardAmount, err := k.challengerReward(ctx, params, initiative, challenge.Challenger, conceded)
-	if err != nil {
-		return err
-	}
-
-	// Unlock the staked DREAM (locked from challengerAddr)
-	if stakedAmount.IsPositive() {
-		if err := k.UnlockDREAM(ctx, challengerAddr, stakedAmount); err != nil {
+	rewardAmount := math.ZeroInt()
+	if !challenge.Anonymous {
+		rewardAmount, err = k.challengerReward(ctx, params, initiative, challenge.Challenger, conceded)
+		if err != nil {
 			return err
 		}
-	}
 
-	// Mint the reward amount (new DREAM for the challenger), booked against
-	// the season's initiative reward cap.
-	if rewardAmount.IsPositive() {
-		if err := k.MintDREAM(ctx, challengerAddr, rewardAmount); err != nil {
-			return err
+		// Unlock the staked DREAM (locked from challengerAddr)
+		if stakedAmount.IsPositive() {
+			if err := k.UnlockDREAM(ctx, challengerAddr, stakedAmount); err != nil {
+				return err
+			}
 		}
-		if err := k.TrackInitiativeRewardMint(ctx, rewardAmount); err != nil {
-			return err
+
+		// Mint the reward amount (new DREAM for the challenger), booked against
+		// the season's initiative reward cap.
+		if rewardAmount.IsPositive() {
+			if err := k.MintDREAM(ctx, challengerAddr, rewardAmount); err != nil {
+				return err
+			}
+			if err := k.TrackInitiativeRewardMint(ctx, rewardAmount); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -438,9 +491,11 @@ func (k Keeper) upholdChallenge(ctx context.Context, challengeID uint64, concede
 	if err := k.Challenge.Set(ctx, challenge.Id, challenge); err != nil {
 		return err
 	}
-	k.notifySeason(ctx, "OnChallengeResolved", func(sk types.SeasonKeeper) error {
-		return sk.OnChallengeResolved(ctx, challengerAddr, assigneeAddr, true)
-	})
+	if !challenge.Anonymous {
+		k.notifySeason(ctx, "OnChallengeResolved", func(sk types.SeasonKeeper) error {
+			return sk.OnChallengeResolved(ctx, challengerAddr, assigneeAddr, true)
+		})
+	}
 
 	// Update status index
 	if err := k.UpdateChallengeStatusIndex(ctx, oldStatus, challenge.Status, challenge.Id); err != nil {
@@ -527,8 +582,15 @@ func (k Keeper) RejectChallenge(ctx context.Context, challengeID uint64) error {
 	// The jury agreed with the reviewers who passed this work. Credit their
 	// accuracy record; their bond stays committed until the initiative itself
 	// resolves, since a later challenge could still land.
-	if err := k.RecordReviewRoundUpheld(ctx, initiative.Id, initiative.ReviewRound); err != nil {
-		return fmt.Errorf("failed to credit reviewers on rejected challenge: %w", err)
+	//
+	// A rejected anonymous challenge credits nobody. It costs nothing to file
+	// and names no challenger, so the SameMember and affiliation rules cannot
+	// keep a reviewer, or the assignee, from filing a weak one against work
+	// they approved to collect an upheld verdict, which feeds reviewer pay.
+	if !challenge.Anonymous {
+		if err := k.RecordReviewRoundUpheld(ctx, initiative.Id, initiative.ReviewRound); err != nil {
+			return fmt.Errorf("failed to credit reviewers on rejected challenge: %w", err)
+		}
 	}
 
 	// Slash the challenger's stake: burn the lock itself, so the burn cannot
@@ -577,6 +639,25 @@ func (k Keeper) RejectChallenge(ctx context.Context, challengeID uint64) error {
 		restore = types.InitiativeStatus_INITIATIVE_STATUS_SUBMITTED
 	}
 	initiative.Status = restore
+
+	// Give back the part of the challenge window the challenge used up. No
+	// other challenge is accepted while the initiative is CHALLENGED, so
+	// without this a weak challenge (free, when anonymous) filed as the
+	// window opens, by the assignee or anyone acting for them, ran the window
+	// down and left nobody else time to contest the work. Applies to every
+	// rejection: jury verdict, committee decision, adjudication timeout and
+	// the forfeit of a zeroed challenger's challenge.
+	//
+	// Only an opened window is extended. SUBMITTED work restored above has
+	// ChallengePeriodEnd 0 and gets its full window from
+	// TransitionToChallengePeriod; a zero end on IN_REVIEW work (legacy
+	// state) is opened in full by the completion sweep.
+	if spent := sdkCtx.BlockHeight() - challenge.CreatedAt; spent > 0 &&
+		restore == types.InitiativeStatus_INITIATIVE_STATUS_IN_REVIEW &&
+		initiative.ChallengePeriodEnd > 0 {
+		initiative.ChallengePeriodEnd += spent
+	}
+	// UpdateInitiative queues the completion sweep at the new end.
 	if err := k.UpdateInitiative(ctx, initiative); err != nil {
 		return err
 	}
@@ -587,6 +668,7 @@ func (k Keeper) RejectChallenge(ctx context.Context, challengeID uint64) error {
 			"challenge_rejected",
 			sdk.NewAttribute("challenge_id", fmt.Sprintf("%d", challengeID)),
 			sdk.NewAttribute("initiative_id", fmt.Sprintf("%d", challenge.InitiativeId)),
+			sdk.NewAttribute("challenge_period_end", fmt.Sprintf("%d", initiative.ChallengePeriodEnd)),
 		),
 	)
 
@@ -623,12 +705,14 @@ func (k Keeper) voidActiveChallengesForInitiative(ctx context.Context, initiativ
 	for _, challenge := range toVoid {
 		// Refund the challenger's stake in full — the dispute was never
 		// adjudicated, so it is neither won (reward) nor lost (burn).
-		challengerAddr, err := sdk.AccAddressFromBech32(challenge.Challenger)
-		if err != nil {
-			return err
-		}
-		if err := k.UnlockDREAM(ctx, challengerAddr, DerefInt(challenge.StakedDream)); err != nil {
-			return err
+		if staked := DerefInt(challenge.StakedDream); staked.IsPositive() {
+			challengerAddr, err := sdk.AccAddressFromBech32(challenge.Challenger)
+			if err != nil {
+				return err
+			}
+			if err := k.UnlockDREAM(ctx, challengerAddr, staked); err != nil {
+				return err
+			}
 		}
 
 		oldStatus := challenge.Status

@@ -554,6 +554,12 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Short:          "List the unexpired sealed recovery commits an address submitted",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "submitter"}},
 				},
+				{
+					RpcMethod:      "InitiativeSponsorship",
+					Use:            "initiative-sponsorship [initiative-id]",
+					Short:          "Show the SPARK sponsors escrowed against an initiative for its assignee",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "initiative_id"}},
+				},
 			},
 		},
 		Tx: &autocliv1.ServiceCommandDescriptor{
@@ -1015,6 +1021,24 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Use:            "endorse-expert-witness [jury-review-id] [expert]",
 					Short:          "Endorse another juror's expert invitation on a pending initiative jury review (seated juror who accepted or voted; not the inviter)",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "jury_review_id"}, {ProtoField: "expert"}},
+				},
+				{
+					RpcMethod:      "SponsorInitiative",
+					Use:            "sponsor-initiative [initiative-id] [amount]",
+					Short:          "Escrow your SPARK against an initiative, paid to its assignee on completion",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "initiative_id"}, {ProtoField: "amount"}},
+				},
+				{
+					RpcMethod:      "ReclaimSponsorship",
+					Use:            "reclaim-sponsorship [initiative-id]",
+					Short:          "Reclaim your matured sponsorship while the initiative is unassigned",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "initiative_id"}},
+				},
+				{
+					RpcMethod:      "ReserveInitiativeSpark",
+					Use:            "reserve-initiative-spark [initiative-id] [amount]",
+					Short:          "Send a reserve-initiative-spark tx",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "initiative_id"}, {ProtoField: "amount"}},
 				},
 			},
 		},

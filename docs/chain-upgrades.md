@@ -24,6 +24,101 @@ this release. No store is added. The release needs this upgrade because the fix 
 the chain writes: a node on the new binary would otherwise diverge from one
 on the old binary the first time such a move is reversed.
 
+The same entry carries SPARK pay ([x-rep-spec.md](x-rep-spec.md), "SPARK
+Pay"). The x/rep v2 migration sets the per-tier `max_spark` caps and
+`min_initiative_sponsorship`, which decode as unset on a running network
+(unset, no initiative could carry treasury SPARK and nobody could sponsor
+one), and sets `approved_spark` to zero on every stored project: before this
+release the figure was only recorded and no SPARK was escrowed for it. The
+x/commons v5 migration gives the six bodies with a treasury x/rep's
+`MsgSponsorInitiative` and `MsgReclaimSponsorship`, and the three councils
+`MsgApproveProjectBudget`, which their Operations Committees always held.
+The release adds two rep escrow sub-addresses (bank balances, no store) and
+one collection in the existing rep store (`InitiativeSponsorship`). It also
+makes x/forum's genesis import rebuild the locked-threads index for locked
+roots that were later deleted, as the live chain keeps them; that changes
+only what an import writes, not a running chain's state.
+
+On the testnet only, the same two migrations lengthen the season from 7.5
+days to five weeks (`reptypes.SeasonRescale`, built in under the `testnet`
+tag; a no-op on every other build). x/season's and x/rep's
+`season_duration_epochs` go from 75 to 350 epochs, and with them
+`invitation_accountability_epochs` (75 to 350), `trusted_min_seasons` (2 to
+1) and `reputation_decay_rate` (0.5% to 0.2% per epoch). Each value is
+replaced only while the network still holds the old one, so anything
+governance changed first is kept. The season in progress keeps its end
+block; the next season is the first long one. Until that rollover x/rep
+sizes the staking pool's per-epoch slice against 350 epochs, so the current
+season distributes less of its pool than it would have (nothing is minted in
+excess, and the pool is re-initialized at the rollover). The testnet binary
+also compiles a wider alias dedup horizon (450 epochs instead of 240), which
+x/season's params validation needs for a season that can run 409 epochs.
+
+One more change of the entry has no migration: x/session lets a session key
+that names only the storage operator worker's five messages live up to
+`narrow_session_max_expiration`, 30 days, instead of 7
+([x-session-spec.md](x-session-spec.md) §8.3, `NarrowSessionProfiles`). A
+node on the old binary would refuse such a grant, so it ships with the
+upgrade.
+
+The same unapplied `forum-category-index` entry also carries the pre-upgrade
+economic and governance hardening suite across eight modules:
+
+- **x/rep v2** sets the six new gov-only params (`spark_conviction_weight = 10`,
+  `max_session_spark_reward = 200 SPARK`, `max_session_stake_amount = 500 DREAM`,
+  `max_treasury_sponsorship_slots = 10`, `established_min_reviewed_initiatives = 2`,
+  `post_completion_audit_bps = 1000` — with test-only zero defaults under
+  `-tags testparams`), backfills the `ChallengesByInitiative` index for existing
+  challenges, enforces mandatory review on SPARK-bearing initiatives, adds
+  non-delegable `MsgReserveInitiativeSpark`, enforces parent/child group
+  sponsorship exclusion and assignee-on-`SparkFunder` self-assignment checks,
+  caps review-fee spend at 1× initiative budget (and one payout per canonical
+  reviewer), applies staked decay on bounty reclaims, schedules random
+  post-completion `INTERIM_TYPE_AUDIT` checks, supports zero-stake anonymous
+  whistleblower challenges scoped per review round, and settles held invitation
+  stakes past a closed accountability window as `LAPSED`.
+- **x/session** adds Layer 3 per-session spending ceilings
+  (`max_spark_per_exec`, `max_spark_total`, `max_dream_per_exec`,
+  `max_dream_total`) on `SessionKeyPayload` backed by a stored-only
+  `SessionBudgetUsage` collection (`grant_id → SessionBudgetUsageEntry`,
+  deleted with the grant, carried across a granter's key migration; the
+  per-exec ceilings bound one whole `MsgExecSession`), and adds `/sparkdream.rep.v1.MsgReserveInitiativeSpark`
+  to `ForbiddenAllowlistMsgs`. No migration is required because existing grants
+  decode with zero ceilings (protocol ceilings still apply) and empty usage.
+- **x/season v2** removes `epoch_blocks` and `season_duration_epochs` from
+  `SeasonOperationalParams` (gov-only timing with compiled floors
+  `MinEpochBlocks = 300` and `MinSeasonDurationEpochs = 10`), sets
+  `retro_reward_min_stakers_for_full_floor = 10` (`0` under `testparams`; counts
+  stakers who are neither nominator nor author of a qualifying nomination), and
+  applies staked decay on `MsgUnstakeNomination`.
+- **x/forum v2** sets the three curation anti-farming params
+  (`curation_reciprocal_cooldown_epochs = 7`, `max_rewarded_curations_per_epoch = 5`,
+  `max_rewarded_curations_per_season = 100`) and adds `CurationPairCooldown`
+  (symmetric canonical `(min(A,B), max(A,B))` keyed by x/rep epoch) and
+  `CurationSeasonCount`, both read across each member's recent addresses so a
+  key migration resets neither.
+- **x/federation v2** sets `max_verifications_per_source_per_epoch = 1` (`0`
+  under `testparams`), buckets per-source counts by x/rep's verifier reward
+  epoch (pruned in EndBlocker), and refuses a verification by the submitting
+  operator's inviter or invitee (`ErrVerifierNotIndependent`).
+- **x/commons v5** backfills the `GroupsByParent` derived index (making
+  `IsGroupOrRelatedMember` fail-closed and O(children)), enforces project
+  creator vote recusal on `MsgApproveProjectBudget`, and tags Confidence Vote
+  markets with `target_group_policy`, those open at the upgrade included.
+- **x/futarchy v2** (v1→v2) settles `RESOLVED_INVALID` markets at the
+  time-weighted price instead of the final pool price (no state change:
+  already-resolved markets keep their stored price), caps
+  `min_resolution_volume` at 100,000 SPARK, sets `min_resolution_volume = 100 SPARK` and
+  `twap_warmup_bps = 1000` (`0` under `testparams`), snapshots
+  `twap_start_height` and `min_resolution_volume` on every new market at
+  creation (exempting pre-upgrade markets during migration), tracks
+  `Market.total_volume`, and rejects target-council self-trading on Confidence
+  Vote markets (`ErrCouncilMemberCannotTrade`).
+- **x/shield v2** (v1→v2) activates `/sparkdream.rep.v1.MsgCreateChallenge`
+  (`TRUST_TREE`, `min_trust_level = 2`, domain `41`, `EPOCH` scope, `EITHER`
+  batch mode) for anonymous whistleblower challenges and injects
+  `ContextKeyShieldExec` into inner execution contexts.
+
 The first, `storage-pinned-index-rep-sessions`, was applied by the testnet at
 block 169,850 (release v1.1.1) and is closed. It carries the
 x/blog v2 pinned post index, the x/session v2 migration that admits the

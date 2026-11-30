@@ -86,16 +86,16 @@ func TestMsgServerUpdateOperationalParams(t *testing.T) {
 		require.Contains(t, err.Error(), "not authorized")
 	})
 
-	t.Run("invalid params fails (EpochBlocks zero)", func(t *testing.T) {
+	t.Run("invalid params fails (SeasonTransitionEpochs zero)", func(t *testing.T) {
 		f := initFixture(t)
 		ms := keeper.NewMsgServerImpl(f.keeper)
 
 		authorityStr, err := f.addressCodec.BytesToString(f.keeper.GetAuthority())
 		require.NoError(t, err)
 
-		// Use default params but set EpochBlocks to 0 (must be positive)
+		// Use default params but set SeasonTransitionEpochs to 0 (must be positive)
 		opParams := types.DefaultSeasonOperationalParams()
-		opParams.EpochBlocks = 0
+		opParams.SeasonTransitionEpochs = 0
 
 		_, err = ms.UpdateOperationalParams(f.ctx, &types.MsgUpdateOperationalParams{
 			Authority:         authorityStr,
@@ -103,7 +103,7 @@ func TestMsgServerUpdateOperationalParams(t *testing.T) {
 		})
 
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "epoch_blocks must be positive")
+		require.Contains(t, err.Error(), "season_transition_epochs must be positive")
 	})
 
 	t.Run("governance-only fields preserved", func(t *testing.T) {

@@ -287,3 +287,51 @@ func TestChallengeUpheldIncrementsOperatorRejected(t *testing.T) {
 	require.Equal(t, uint64(1), b.ContentRejected, "lifetime rejection counter must move")
 	require.Equal(t, uint64(1), b.EpochRejected, "and the epoch counter the pay gate reads")
 }
+
+func TestOperatorRewardPerOperatorCap(t *testing.T) {
+	f := initFixture(t)
+	params, err := f.keeper.Params.Get(f.ctx)
+	require.NoError(t, err)
+	params.MaxOperatorRewardPerEpoch = math.NewInt(250_000)
+	require.NoError(t, f.keeper.Params.Set(f.ctx, params))
+
+	addr := testAddr(t, f, "op-capped")
+	seedRewardBinding(t, f, addr, "peer-a", 10, 10, 0, 0)
+	fundOperatorPool(f, 1_000_000)
+
+	ctx := operatorEpochCtx(t, f)
+	require.NoError(t, f.keeper.DistributeOperatorRewards(ctx))
+
+	require.Equal(t, "250000", operatorBalance(f, addr).String(),
+		"single operator must be capped at MaxOperatorRewardPerEpoch")
+	require.Equal(t, "750000", f.keeper.GetOperatorRewardPool(ctx).String(),
+		"withheld SPARK must remain in the operator reward pool")
+}
+
+func TestOperatorRewardCapSpansMultipleBindings(t *testing.T) {
+	f := initFixture(t)
+	params, err := f.keeper.Params.Get(f.ctx)
+	require.NoError(t, err)
+	params.MaxOperatorRewardPerEpoch = math.NewInt(300_000)
+	require.NoError(t, f.keeper.Params.Set(f.ctx, params))
+
+	// One operator holding two peer bindings must share ONE per-epoch cap.
+	addr := testAddr(t, f, "op-multi-binding")
+	seedRewardBinding(t, f, addr, "peer-a", 10, 10, 0, 0)
+	seedRewardBinding(t, f, addr, "peer-b", 10, 10, 0, 0)
+	fundOperatorPool(f, 1_000_000)
+
+	ctx := operatorEpochCtx(t, f)
+	require.NoError(t, f.keeper.DistributeOperatorRewards(ctx))
+
+	require.Equal(t, "300000", operatorBalance(f, addr).String(),
+		"multi-binding operator must not exceed MaxOperatorRewardPerEpoch in aggregate")
+	require.Equal(t, "700000", f.keeper.GetOperatorRewardPool(ctx).String(),
+		"withheld SPARK must remain in the operator reward pool")
+}
+
+func TestParamsValidate_RejectsNegativeMaxOperatorRewardPerEpoch(t *testing.T) {
+	p := types.DefaultParams()
+	p.MaxOperatorRewardPerEpoch = math.NewInt(-1)
+	require.ErrorContains(t, p.Validate(), "max_operator_reward_per_epoch")
+}

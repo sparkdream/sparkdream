@@ -150,14 +150,14 @@ genesis:
         name: "Genesis Season"
         theme: "The Beginning"
         start_block: 1
-        end_block: 108001  # epoch_blocks * season_duration_epochs (1440 * 75) + start_block
+        end_block: 504001  # epoch_blocks * season_duration_epochs (1440 * 350) + start_block
         status: SEASON_STATUS_ACTIVE
         extensions_count: 0
         total_extension_epochs: 0
-        original_end_block: 108001
+        original_end_block: 504001
       params:
         epoch_blocks: "1440"              # ~2.4 hours at 6s blocks (production: 14400 ~1 day, must match rep)
-        season_duration_epochs: "75"      # 75 epochs = ~7.5 days (production: 150 ~5 months)
+        season_duration_epochs: "350"     # 350 epochs = 5 weeks (production: 150 ~5 months); 75 until the season rescale, see reptypes.SeasonRescale
         transition_batch_size: "100"      # same as production
         transition_grace_period: "7200"   # ~12 hours in blocks (production: 50400 ~1 week)
         display_name_appeal_period_blocks: "14400"  # ~1 day (production: 100800 ~7 days)
@@ -300,9 +300,10 @@ genesis:
         forum_helpful_count: 0
     rep:
       params:
-        # Time - TESTNET: ~2.4 hour epochs, ~7.5 day seasons
+        # Time - TESTNET: ~2.4 hour epochs, 5 week seasons
         epoch_blocks: "1440"                       # ~2.4 hours (production: 14400 ~1 day)
-        season_duration_epochs: "75"               # ~7.5 days (production: 150 ~5 months)
+        season_duration_epochs: "350"              # 5 weeks (production: 150 ~5 months); must match season
+        reputation_decay_rate: "0.002"             # 0.2% per epoch: about half kept over a 350-epoch season (production: 0.005 over 150 epochs keeps 0.47)
         # Conviction - TESTNET: production-like decay
         conviction_half_life_epochs: "5"           # 5 epochs = ~12 hours (production: 7 ~1 week)
         conviction_per_dream: "0.2"                # same as production (sqrt scaling)
@@ -310,7 +311,7 @@ genesis:
         default_review_period_epochs: "5"          # ~12 hours (production: 7 ~1 week)
         default_challenge_period_epochs: "5"       # ~12 hours (production: 7 ~1 week)
         # Invitations - TESTNET: 1 season
-        invitation_accountability_epochs: "75"     # 1 season (production: 150)
+        invitation_accountability_epochs: "350"    # 1 season (production: 150)
         # Interim compensation - TESTNET: ~1 day deadline
         interim_deadline_epochs: "7"               # same as production (but epochs are shorter)
         # Interim budgets - same as production (in micro-DREAM)

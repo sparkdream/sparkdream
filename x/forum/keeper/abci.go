@@ -81,6 +81,12 @@ func (k Keeper) EndBlocker(ctx context.Context) error {
 		sdkCtx.Logger().Error("error auto-confirming proposals", "error", err)
 	}
 
+	// Phase 3c: Drop curation limit records nothing reads any more (pair
+	// cooldowns that have run out, counts of finished seasons).
+	if err := k.PruneCurationLimits(ctx, now); err != nil {
+		sdkCtx.Logger().Error("error pruning curation limits", "error", err)
+	}
+
 	// Phase 4: Stream forum reputation to post authors from active
 	// PostConvictionStakes. Per-stake errors log but never abort the loop.
 	if err := k.AccruePostConvictions(ctx); err != nil {

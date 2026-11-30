@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"context"
+	"slices"
 	"sort"
 	commontypes "sparkdream/x/common/types"
 
@@ -55,11 +56,13 @@ func resolveSecretBallot(g types.Group, requested bool) (bool, error) {
 // (CMN-107). Store reads are metered as usual.
 const VoterTreeGasPerLeaf uint64 = 2_000
 
-// buildVoterTree snapshots councilName's members for a secret ballot. It
-// refuses a group whose members do not all share one weight (an anonymous
+// buildVoterTree snapshots councilName's eligible members for a secret ballot.
+// It refuses a group whose members do not all share one weight (an anonymous
 // vote carries no weight) and a snapshot smaller than MinSecretBallotVoters
-// (the tally would all but name each vote).
-func (k Keeper) buildVoterTree(ctx context.Context, councilName string) (types.VoterTree, error) {
+// (the tally would all but name each vote). When exclude is non-nil, excluded
+// members (e.g. a recused project creator or golden-share seat) are omitted
+// from both the Merkle tree leaves and MemberCount.
+func (k Keeper) buildVoterTree(ctx context.Context, councilName string, exclude func(string) bool) (types.VoterTree, error) {
 	if k.late.repKeeper == nil {
 		return types.VoterTree{}, errorsmod.Wrap(types.ErrSecretBallotUnavailable, "x/rep is not wired")
 	}
@@ -88,7 +91,12 @@ func (k Keeper) buildVoterTree(ctx context.Context, councilName string) (types.V
 	leaves := make(map[uint64][]byte, len(members))
 	seen := make(map[string]bool, len(members))
 	var list []types.VoterTreeLeaf
+	var eligibleCount uint64
 	for _, m := range members {
+		if exclude != nil && exclude(m.Address) {
+			continue
+		}
+		eligibleCount++
 		pk := k.late.repKeeper.ActiveZkPublicKey(ctx, m.Address)
 		if len(pk) == 0 {
 			continue
@@ -106,7 +114,7 @@ func (k Keeper) buildVoterTree(ctx context.Context, councilName string) (types.V
 	}
 	if uint64(len(list)) < MinSecretBallotVoters {
 		return types.VoterTree{}, errorsmod.Wrapf(types.ErrSecretBallotUnavailable,
-			"group %s has %d members with a registered ZK key; a secret ballot needs %d", councilName, len(list), MinSecretBallotVoters)
+			"group %s has %d eligible members with a registered ZK key; a secret ballot needs %d", councilName, len(list), MinSecretBallotVoters)
 	}
 	proof, err := zkcrypto.SparseMerkleProof(leaves, zkcrypto.TreeDepth, 0)
 	if err != nil {
@@ -116,16 +124,41 @@ func (k Keeper) buildVoterTree(ctx context.Context, councilName string) (types.V
 		Root:         proof.Root,
 		Depth:        uint32(zkcrypto.TreeDepth),
 		Leaves:       list,
-		MemberCount:  uint64(len(members)),
+		MemberCount:  eligibleCount,
 		MemberWeight: members[0].Weight,
 	}, nil
 }
 
-// startSecretBallot snapshots the voters of a new secret-ballot proposal
-// and records the snapshot on it. The caller stores the proposal; the tree
-// is stored under its ID by storeProposalVoterTree.
+// startSecretBallot snapshots the eligible voters of a new secret-ballot
+// proposal (excluding any recused golden-share seat or project creator) and
+// records the snapshot on it. The caller stores the proposal; the tree is
+// stored under its ID by storeProposalVoterTree.
 func (k Keeper) startSecretBallot(ctx context.Context, proposal *types.Proposal) (types.VoterTree, error) {
-	tree, err := k.buildVoterTree(ctx, proposal.CouncilName)
+	boardRecused, err := k.boardSeatRecusal(ctx, *proposal)
+	if err != nil {
+		return types.VoterTree{}, err
+	}
+	var creatorRecusals []string
+	if hasProjectApproval(proposal.Messages) {
+		members, err := k.GetCouncilMembers(ctx, proposal.CouncilName)
+		if err != nil {
+			return types.VoterTree{}, err
+		}
+		creatorRecusals, err = k.projectCreatorRecusals(ctx, *proposal, members)
+		if err != nil {
+			return types.VoterTree{}, err
+		}
+	}
+	var exclude func(string) bool
+	if boardRecused != "" || len(creatorRecusals) > 0 {
+		exclude = func(addr string) bool {
+			if boardRecused != "" && addr == boardRecused {
+				return true
+			}
+			return slices.Contains(creatorRecusals, addr)
+		}
+	}
+	tree, err := k.buildVoterTree(ctx, proposal.CouncilName, exclude)
 	if err != nil {
 		return types.VoterTree{}, err
 	}

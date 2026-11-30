@@ -100,7 +100,23 @@ const maxDecayRecordsPerBlock = 500
 // would compute. Stake decay has no lazy path; it is applied once per pass,
 // by the number of epochs since the previous pass (lazy catch-up, capped at
 // 500), so a pass that outlives its epoch neither skips nor repeats decay.
+//
+// The step runs in a cache context: on an error nothing it wrote is
+// committed, so the next block retries from the same cursor against the same
+// state. Without that, a batch that failed part-way kept the stakes it had
+// already decayed while the cursor stayed put, and decayed them again every
+// block.
 func (k Keeper) MaybeApplyBulkDecay(ctx context.Context) error {
+	cacheCtx, write := sdk.UnwrapSDKContext(ctx).CacheContext()
+	if err := k.applyBulkDecayStep(cacheCtx); err != nil {
+		return err
+	}
+	write()
+	return nil
+}
+
+// applyBulkDecayStep is one block's share of the bulk decay pass.
+func (k Keeper) applyBulkDecayStep(ctx context.Context) error {
 	currentEpoch, err := k.GetCurrentEpoch(ctx)
 	if err != nil {
 		return err

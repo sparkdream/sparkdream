@@ -17,6 +17,7 @@ import (
 	any "github.com/cosmos/gogoproto/types/any"
 
 	zkcrypto "sparkdream/tools/crypto"
+	commontypes "sparkdream/x/common/types"
 	"sparkdream/x/shield/types"
 )
 
@@ -715,8 +716,11 @@ func (k Keeper) executeInnerMessage(ctx sdk.Context, params types.Params, innerM
 
 	// Execute under a per-exec gas cap, then charge whatever the inner
 	// handler used to the outer tx so the fee and the block gas accounting
-	// cover the inner work, not just the dispatch.
-	childCtx := ctx.WithGasMeter(storetypes.NewGasMeter(params.MaxGasPerExec))
+	// cover the inner work, not just the dispatch. Tag the context with
+	// ContextKeyShieldExec so downstream handlers (e.g. x/rep anonymous
+	// challenges) can distinguish verified shielded dispatch from direct calls.
+	childCtx := ctx.WithGasMeter(storetypes.NewGasMeter(params.MaxGasPerExec)).
+		WithValue(commontypes.ContextKeyShieldExec, true)
 	result, err := handler(childCtx, innerMsg)
 	ctx.GasMeter().ConsumeGas(childCtx.GasMeter().GasConsumed(), "shield: inner message")
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"sparkdream/x/session/types"
+	storagetypes "sparkdream/x/storage/types"
 )
 
 func TestParams_NarrowSessionMaxExpiration(t *testing.T) {
@@ -22,6 +23,23 @@ func TestParams_NarrowSessionMaxExpiration(t *testing.T) {
 	// many: a single value-moving or non-daemon type is not narrow.
 	require.Equal(t, p.MaxExpiration, p.SessionMaxExpiration([]string{"/sparkdream.artifact.v1.MsgMint"}, false))
 	require.Equal(t, p.MaxExpiration, p.SessionMaxExpiration([]string{"/sparkdream.blog.v1.MsgCreatePost"}, false))
+	// A worker profile is narrow as a whole: the storage operator worker
+	// names five types (x-storage-spec §10).
+	checkpoint := "/sparkdream.service.v1.MsgSubmitCheckpoint"
+	worker := append(storagetypes.OperatorWorkerMsgTypeURLs(), checkpoint)
+	require.Len(t, worker, 5)
+	require.Equal(t, p.NarrowSessionMaxExpiration, p.SessionMaxExpiration(worker, false))
+	require.Equal(t, p.NarrowSessionMaxExpiration, p.SessionMaxExpiration(worker[:3], false), "part of a profile")
+	require.Equal(t, p.MaxExpiration, p.SessionMaxExpiration(worker, true), "allow_self_revoke")
+	// A profile type beside anything else is not narrow: another daemon
+	// type, the scanner's flag, or a member's own storage message.
+	for _, other := range []string{
+		"/sparkdream.federation.v1.MsgVerifyContent",
+		"/sparkdream.storage.v1.MsgFlagRemoved",
+		"/sparkdream.blog.v1.MsgCreatePost",
+	} {
+		require.Equal(t, p.MaxExpiration, p.SessionMaxExpiration(append(worker[:1:1], other), false), other)
+	}
 	// Every narrow type is in the default ceiling and delegable.
 	allowed := map[string]bool{}
 	for _, m := range types.DefaultAllowedMsgTypes {
@@ -30,6 +48,12 @@ func TestParams_NarrowSessionMaxExpiration(t *testing.T) {
 	for m := range types.NarrowSessionMsgTypes {
 		require.True(t, allowed[m], "%s must be in DefaultAllowedMsgTypes", m)
 		require.False(t, types.ForbiddenAllowlistMsgs[m], m)
+	}
+	for _, profile := range types.NarrowSessionProfiles {
+		for m := range profile {
+			require.True(t, allowed[m], "%s must be in DefaultAllowedMsgTypes", m)
+			require.False(t, types.ForbiddenAllowlistMsgs[m], m)
+		}
 	}
 
 	// The narrow cap may never be shorter than the general one.

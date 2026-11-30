@@ -8,6 +8,7 @@ import (
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
+	commontypes "sparkdream/x/common/types"
 	"sparkdream/x/futarchy/types"
 )
 
@@ -24,9 +25,39 @@ func hasTWAP(market types.Market) bool {
 	return market.TwapAccumulator != nil && !market.TwapAccumulator.IsNil() && market.EndBlock > market.StartHeight
 }
 
+// twapWindowStart returns the block height at which TWAP accumulation begins,
+// excluding the initial warmup fraction (twap_warmup_bps of market duration)
+// so block-1 price moves do not lock in the time-weighted average before other
+// participants can react.
+func twapWindowStart(market types.Market, warmupBps uint64) int64 {
+	if warmupBps == 0 {
+		return market.StartHeight
+	}
+	duration := market.EndBlock - market.StartHeight
+	if duration <= 1 {
+		return market.StartHeight
+	}
+	warmup := duration * commontypes.Saturate[int64](warmupBps) / 10000
+	if warmup >= duration {
+		warmup = duration - 1
+	}
+	return market.StartHeight + warmup
+}
+
+// marketTwapStart returns the snapshotted height at which TWAP accumulation
+// begins for this market. Pre-upgrade markets (TwapStartHeight == 0 or <=
+// StartHeight) start at StartHeight with zero warmup.
+func marketTwapStart(market types.Market) int64 {
+	if market.TwapStartHeight > market.StartHeight && market.TwapStartHeight < market.EndBlock {
+		return market.TwapStartHeight
+	}
+	return market.StartHeight
+}
+
 // accumulateTWAP adds the current LMSR YES price times the blocks elapsed
-// since the last accumulation, up to min(now, end_block), and advances the
-// accumulation height (FUT-01). It must run before the pools change.
+// since the last accumulation, up to min(now, end_block), excluding any
+// snapshotted warmup prefix, and advances the accumulation height (FUT-01).
+// It must run before the pools change.
 func (k Keeper) accumulateTWAP(ctx sdk.Context, market *types.Market) error {
 	if !hasTWAP(*market) {
 		return nil
@@ -35,8 +66,21 @@ func (k Keeper) accumulateTWAP(ctx sdk.Context, market *types.Market) error {
 	if upTo > market.EndBlock {
 		upTo = market.EndBlock
 	}
-	elapsed := upTo - market.TwapLastHeight
+	if upTo <= market.TwapLastHeight {
+		return nil
+	}
+	twapStart := marketTwapStart(*market)
+	if upTo <= twapStart {
+		market.TwapLastHeight = upTo
+		return nil
+	}
+	from := market.TwapLastHeight
+	if from < twapStart {
+		from = twapStart
+	}
+	elapsed := upTo - from
 	if elapsed <= 0 {
+		market.TwapLastHeight = upTo
 		return nil
 	}
 	price, err := types.SettlementPriceYes(ctx, *market.BValue,
@@ -50,42 +94,72 @@ func (k Keeper) accumulateTWAP(ctx sdk.Context, market *types.Market) error {
 	return nil
 }
 
-// resolutionOutcome decides a market's outcome.
+// resolutionOutcome decides a market's outcome and returns the time-weighted
+// YES price it was decided on (nil for a market without TWAP fields or with
+// empty pools).
 //
 // FUT-01: the outcome is the time-weighted average of the LMSR YES price over
-// [start_height, end_block): YES if above 1/2, NO if below, INVALID at
-// exactly 1/2 (which includes a market nobody traded). Resolving on the
+// [twapStart, end_block): YES if above 1/2, NO if below, INVALID at
+// exactly 1/2 (which includes a market nobody traded). A market whose gross
+// volume falls below its snapshotted min_resolution_volume is INVALID
+// whatever its price. Resolving on the
 // final pool state let whoever traded last flip the outcome with a
 // guaranteed profit; moving the average needs the price held away from fair
 // for a large share of the window, against every other trader.
 //
 // Markets without TWAP fields (none are created by this binary) fall back
 // to the final pool comparison.
-func (k Keeper) resolutionOutcome(ctx sdk.Context, market *types.Market) (string, error) {
+func (k Keeper) resolutionOutcome(ctx sdk.Context, market *types.Market) (string, *math.LegacyDec, error) {
 	if market.PoolYes.IsZero() && market.PoolNo.IsZero() {
-		return "RESOLVED_INVALID", nil
+		return "RESOLVED_INVALID", nil, nil
+	}
+	belowFloor := false
+	if !market.MinResolutionVolume.IsNil() && market.MinResolutionVolume.IsPositive() {
+		vol := market.TotalVolume
+		if vol.IsNil() {
+			vol = math.ZeroInt()
+		}
+		belowFloor = vol.LT(market.MinResolutionVolume)
 	}
 	if !hasTWAP(*market) {
 		switch {
+		case belowFloor:
+			return "RESOLVED_INVALID", nil, nil
 		case market.PoolYes.GT(*market.PoolNo):
-			return "RESOLVED_YES", nil
+			return "RESOLVED_YES", nil, nil
 		case market.PoolNo.GT(*market.PoolYes):
-			return "RESOLVED_NO", nil
+			return "RESOLVED_NO", nil, nil
 		default:
-			return "RESOLVED_INVALID", nil
+			return "RESOLVED_INVALID", nil, nil
 		}
 	}
 	if err := k.accumulateTWAP(ctx.WithBlockHeight(market.EndBlock), market); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	twap := market.TwapAccumulator.QuoInt64(market.EndBlock - market.StartHeight)
+	twapStart := marketTwapStart(*market)
+	denom := market.EndBlock - twapStart
+	if denom <= 0 {
+		denom = 1
+	}
+	twap := market.TwapAccumulator.QuoInt64(denom)
+	// The weights sum to the window length, so the average of prices in
+	// [0, 1] is in [0, 1]; clamp against last-digit rounding because it is
+	// also the INVALID settlement price.
+	if twap.IsNegative() {
+		twap = math.LegacyZeroDec()
+	}
+	if twap.GT(math.LegacyOneDec()) {
+		twap = math.LegacyOneDec()
+	}
 	switch {
+	case belowFloor:
+		return "RESOLVED_INVALID", &twap, nil
 	case twap.GT(halfDec):
-		return "RESOLVED_YES", nil
+		return "RESOLVED_YES", &twap, nil
 	case twap.LT(halfDec):
-		return "RESOLVED_NO", nil
+		return "RESOLVED_NO", &twap, nil
 	default:
-		return "RESOLVED_INVALID", nil
+		return "RESOLVED_INVALID", &twap, nil
 	}
 }
 
@@ -129,7 +203,7 @@ func (k Keeper) resolveMarket(ctx sdk.Context, key collections.Pair[int64, uint6
 		return fmt.Errorf("market %d missing LMSR fields", marketID)
 	}
 
-	resolution, err := k.resolutionOutcome(ctx, &market)
+	resolution, twap, err := k.resolutionOutcome(ctx, &market)
 	if err != nil {
 		return err
 	}
@@ -137,15 +211,32 @@ func (k Keeper) resolveMarket(ctx sdk.Context, key collections.Pair[int64, uint6
 	market.ResolutionHeight = ctx.BlockHeight()
 
 	// FUTARCHY-S2-1: INVALID resolutions with outstanding shares need a
-	// settlement price snapshot so holders can redeem at LMSR-implied
-	// price. RESOLVED_YES/NO use winner-pays-1:1 and don't need this.
+	// settlement price snapshot so holders can redeem. RESOLVED_YES/NO use
+	// winner-pays-1:1 and don't need this.
+	//
+	// The snapshot is the time-weighted price the market was decided on,
+	// not the LMSR price of the final pools. An LMSR buyer pays the average
+	// price along the curve and the final pool price is the marginal one, so
+	// redeeming at it paid the last trader more than the trade cost, out of
+	// the creator's residual: a trade in the last block of a market that was
+	// going to be INVALID anyway (under its volume floor, or untraded) was a
+	// guaranteed profit. In the time-weighted price a last-block trade
+	// weighs one block of the window, so at that price the same trade
+	// redeems for less than it cost whenever the window is two blocks or
+	// longer (a trade must hold the price for more than half the window to
+	// come out ahead, exposed to every other trader meanwhile). Only a
+	// market without TWAP fields still settles at the pool price.
 	if resolution == "RESOLVED_INVALID" && (market.PoolYes.IsPositive() || market.PoolNo.IsPositive()) {
-		pYes, err := types.SettlementPriceYes(ctx, *market.BValue,
-			math.LegacyNewDecFromInt(*market.PoolYes), math.LegacyNewDecFromInt(*market.PoolNo))
-		if err != nil {
-			return err
+		if twap != nil {
+			market.SettlementPriceYes = twap
+		} else {
+			pYes, err := types.SettlementPriceYes(ctx, *market.BValue,
+				math.LegacyNewDecFromInt(*market.PoolYes), math.LegacyNewDecFromInt(*market.PoolNo))
+			if err != nil {
+				return err
+			}
+			market.SettlementPriceYes = &pYes
 		}
-		market.SettlementPriceYes = &pYes
 	}
 
 	if err := k.Market.Set(ctx, marketID, market); err != nil {

@@ -43,6 +43,19 @@ func (k msgServer) Trade(goCtx context.Context, msg *types.MsgTrade) (*types.Msg
 		return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidRequest, "Market %d trading closed at block %d", msg.MarketId, market.EndBlock)
 	}
 
+	// Block members of a Confidence Vote market's target council from trading
+	// in their own market (prevents a captured council from extending its own
+	// treasury access by holding TWAP > 0.5). Fails closed on store error.
+	if market.TargetGroupPolicy != "" {
+		isMember, mErr := k.isTargetGroupMember(ctx, market.TargetGroupPolicy, msg.Creator)
+		if mErr != nil {
+			return nil, mErr
+		}
+		if isMember {
+			return nil, types.ErrCouncilMemberCannotTrade
+		}
+	}
+
 	// 2. Setup Math Variables (No parsing needed)
 	// BValue is *math.LegacyDec
 	bValue := *market.BValue
@@ -117,6 +130,10 @@ func (k msgServer) Trade(goCtx context.Context, msg *types.MsgTrade) (*types.Msg
 	} else {
 		market.PoolNo = &val
 	}
+	if market.TotalVolume.IsNil() {
+		market.TotalVolume = math.ZeroInt()
+	}
+	market.TotalVolume = market.TotalVolume.Add(amountIn.Amount)
 
 	// max_lmsr_exponent bounds how far the price may be pushed; a trade that
 	// would cross it is rejected rather than mispriced (FUT-03).
@@ -199,4 +216,55 @@ func (k msgServer) Trade(goCtx context.Context, msg *types.MsgTrade) (*types.Msg
 	return &types.MsgTradeResponse{
 		SharesOut: &sharesInt,
 	}, nil
+}
+
+// isTargetGroupMember reports whether trader belongs to the Confidence Vote
+// market's target council/group policy (or a direct parent/child body when
+// supported by the wired commons keeper). Propagates store errors so callers
+// fail closed.
+func (k Keeper) isTargetGroupMember(ctx sdk.Context, policyAddr, trader string) (bool, error) {
+	if policyAddr == "" || trader == "" || k.late == nil || k.late.commonsKeeper == nil {
+		return false, nil
+	}
+	type relatedChecker interface {
+		IsGroupOrRelatedMember(ctx context.Context, policyAddr string, memberAddr string) (bool, error)
+	}
+	type directChecker interface {
+		IsGroupPolicyMember(ctx context.Context, policyAddr string, memberAddr string) (bool, error)
+	}
+	addrs := []string{trader}
+	type canonicalizer interface {
+		Canonical(ctx context.Context, addr string) string
+	}
+	if k.late.repKeeper != nil {
+		if c, ok := k.late.repKeeper.(canonicalizer); ok {
+			if canon := c.Canonical(ctx, trader); canon != "" && canon != trader {
+				addrs = append(addrs, canon)
+			}
+		}
+	}
+	if rc, ok := k.late.commonsKeeper.(relatedChecker); ok {
+		for _, a := range addrs {
+			is, err := rc.IsGroupOrRelatedMember(ctx, policyAddr, a)
+			if err != nil {
+				return false, err
+			}
+			if is {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	if dc, ok := k.late.commonsKeeper.(directChecker); ok {
+		for _, a := range addrs {
+			is, err := dc.IsGroupPolicyMember(ctx, policyAddr, a)
+			if err != nil {
+				return false, err
+			}
+			if is {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }

@@ -214,14 +214,15 @@ func TestDefaultGenesisOpsContent(t *testing.T) {
 		require.Equal(t, "reply_id|post_id", op.ScopeFieldPath)
 	})
 
-	// Verify rep ops (encrypted only)
+	// Verify rep ops (active anonymous whistleblower challenges)
 	t.Run("rep MsgCreateChallenge", func(t *testing.T) {
 		op, ok := ops["/sparkdream.rep.v1.MsgCreateChallenge"]
 		require.True(t, ok)
 		require.Equal(t, types.ProofDomain_PROOF_DOMAIN_TRUST_TREE, op.ProofDomain)
-		require.Equal(t, types.NullifierScopeType_NULLIFIER_SCOPE_GLOBAL, op.NullifierScopeType)
-		require.Equal(t, types.ShieldBatchMode_SHIELD_BATCH_MODE_ENCRYPTED_ONLY, op.BatchMode)
-		require.False(t, op.Active, "SHD-11: inactive until x/rep can execute a shielded challenge")
+		require.Equal(t, uint32(2), op.MinTrustLevel)
+		require.Equal(t, types.NullifierScopeType_NULLIFIER_SCOPE_EPOCH, op.NullifierScopeType)
+		require.Equal(t, types.ShieldBatchMode_SHIELD_BATCH_MODE_EITHER, op.BatchMode)
+		require.True(t, op.Active)
 	})
 
 	// Verify commons ops (EITHER mode — immediate needed while TLE is not yet active)

@@ -124,7 +124,7 @@ DEC_FIELDS = [
     'member_stake_revenue_share', 'tag_stake_revenue_share',
     'content_challenge_reward_share', 'conviction_propagation_ratio',
     'reputation_decay_rate', 'max_conviction_share_per_member',
-    'invitation_stake_burn_rate', 'max_reputation_gain_per_epoch',
+    'max_reputation_gain_per_epoch',
     'juror_reward_rate',
     'abandoned_jury_seat_penalty',
     'min_juror_selection_weight', 'initiative_completion_bonus_rate',
@@ -248,7 +248,6 @@ if [ "$QUERY_PARAMS_RESULT" == "PASS" ]; then
       conviction_propagation_ratio,
       reputation_decay_rate,
       max_conviction_share_per_member,
-      invitation_stake_burn_rate,
       max_reputation_gain_per_epoch,
       max_tags_per_initiative,
       max_staking_rewards_per_season,
@@ -331,7 +330,8 @@ if [ "$QUERY_PARAMS_RESULT" == "PASS" ]; then
       max_initiative_bounty_per_funder_epoch,
       min_initiative_bounty_contribution,
       max_initiative_bounty_contributions,
-      initiative_bounty_reclaim_delay
+      initiative_bounty_reclaim_delay,
+      min_initiative_sponsorship
     }')
 
     # Modify test fields
@@ -668,7 +668,6 @@ if [ "$UPDATE_PARAMS_RESULT" == "PASS" ]; then
       conviction_propagation_ratio,
       reputation_decay_rate,
       max_conviction_share_per_member,
-      invitation_stake_burn_rate,
       max_reputation_gain_per_epoch,
       max_tags_per_initiative,
       max_staking_rewards_per_season,
@@ -751,7 +750,8 @@ if [ "$UPDATE_PARAMS_RESULT" == "PASS" ]; then
       max_initiative_bounty_per_funder_epoch,
       min_initiative_bounty_contribution,
       max_initiative_bounty_contributions,
-      initiative_bounty_reclaim_delay
+      initiative_bounty_reclaim_delay,
+      min_initiative_sponsorship
     }')
 
     # Convert LegacyDec fields from raw format to decimal format

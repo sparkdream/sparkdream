@@ -275,6 +275,7 @@ func TestAppImportExport(t *testing.T) {
 			reptypes.ConvictionQueueKey,       // conviction refresh queue: re-armed as due at import
 			reptypes.ConvictionScheduledAtKey, // (RearmConvictionQueue)
 			reptypes.SubmittedCheckCursorKey,  // rolling SUBMITTED-initiative check cursor
+			reptypes.RoleBondSweepEpochKey,    // idle-bond sweep marker: an import restarts the count at its own epoch, so nobody is charged for an epoch the sweep did not watch (SweepRoleBonds)
 			[]byte("due/"),                    // lazily drained deadline queues: import enqueues live records only; a stale entry left by an early resolution is dropped
 		},
 		forumtypes.StoreKey: {

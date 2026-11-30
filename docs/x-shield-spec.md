@@ -1595,6 +1595,7 @@ x/shield passes what the proof established to the inner message's handler throug
 | `ProvenTrustLevel(ctx)` | Every exec (immediate and batch) | The proven `min_trust_level` |
 | `GetExecNullifier(ctx)` | Consume-mode execs (immediate and batch) | `ExecNullifier{Domain, Scope, Nullifier}`: the registration's domain, the resolved raw scope, and the consumed nullifier |
 | `GetOwnershipTag(ctx)` | Ownership-mode execs | The owner tag the proof reproduced |
+| `commontypes.IsShieldExec(ctx)` | Every exec (`executeInnerMessage`) | `true`, allowing target modules (such as `x/rep` anonymous whistleblower challenges) to distinguish authentic `x/shield` dispatch from spoofed direct calls |
 
 A module that lets the anonymous creator manage content later stores the `ExecNullifier` of the creating exec as the content's owner claim; before letting the shield address manage that content it compares `GetOwnershipTag(ctx)` with the stored tag. Without a matching tag in context the shield address owns nothing, so one anonymous member cannot manage another's content even though both act as the same shield account.
 
@@ -2055,9 +2056,11 @@ The two votes are secret-ballot votes: the proof shows membership of the proposa
 
 | Message Type | Proof Domain | Min Trust | Null. Domain | Scope | Batch Mode |
 |-------------|-------------|-----------|-------------|-------|------------|
-| `MsgCreateChallenge` | TRUST_TREE | 0 | 41 | GLOBAL | ENCRYPTED_ONLY (registered **inactive**) |
+| `MsgCreateChallenge` | TRUST_TREE | 2 (`ESTABLISHED`) | 41 | EPOCH | EITHER |
 
-The rep challenge op is registered but inactive. x/rep refuses a challenge whose creator is the shield module until it can derive the challenger from the member's identity (`TestShieldedChallengePathFailsClosed`), so an active registration would only let members pay for batch submissions that are always dropped. Governance activates it (`MsgRegisterShieldedOp` with `active = true`) once x/rep supports the flow.
+The rep challenge op is active: an `ESTABLISHED+` member may file one anonymous initiative challenge per shield epoch, with zero stake and zero reward. x/rep's rules for such a challenge (no uphold without a verdict, the challenge window given back on rejection, no reviewer credit, floor juror pay) are in [x-rep-spec.md](x-rep-spec.md), "Anonymous Challenge Flow".
+
+It was first registered inactive (min trust 0, GLOBAL scope, ENCRYPTED_ONLY) while x/rep refused every challenge whose creator is the shield module. The x/shield v1 → v2 migration (`MigrateV1ToV2`) overwrites that registration in place, which changes the scope rule of nullifier domain 41 from GLOBAL to EPOCH. This is the one exception to "changing how an op is scoped needs a new domain" (the rule stated with `MsgRegisterShieldedOp` above), and it is safe only because nothing of value was written under the old rule: the op is alone in domain 41; while it was inactive `MsgShieldedExec` refused it and recorded no nullifier; and had governance activated it on a v1 network, x/rep still refused the inner message, so an immediate submission recorded nothing and an encrypted-batch submission recorded a GLOBAL nullifier for an action that never took effect. Epoch pruning deleting such a nullifier re-admits nothing. The migration writes the registration directly, so the in-place rescope check of a governance registration does not run. An op that has ever executed must move to a new domain instead.
 
 #### x/federation (Anonymous Arbiter Quorum)
 

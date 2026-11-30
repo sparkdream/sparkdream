@@ -688,6 +688,8 @@ func TestSeasonCapGateCountsStakerBonusAndReviewFees(t *testing.T) {
 	// first pair admits this completion; one that counts everything refuses it.
 	params, _ := k.Params.Get(ctx)
 	params.MaxInitiativeRewardsPerSeason = math.NewInt(105)
+	// This test is about the season-wide cap: one member may use all of it.
+	params.MaxMemberInitiativeRewardShare = math.LegacyOneDec()
 	require.NoError(t, k.Params.Set(ctx, params))
 	require.NoError(t, k.InitSeasonalPool(ctx, 1))
 
@@ -715,6 +717,8 @@ func TestSeasonCapGateDoesNotChargeForAnAbsentBonus(t *testing.T) {
 
 	params, _ := k.Params.Get(ctx)
 	params.MaxInitiativeRewardsPerSeason = math.NewInt(105)
+	// This test is about the season-wide cap: one member may use all of it.
+	params.MaxMemberInitiativeRewardShare = math.LegacyOneDec()
 	require.NoError(t, k.Params.Set(ctx, params))
 	require.NoError(t, k.InitSeasonalPool(ctx, 1))
 
@@ -736,6 +740,8 @@ func TestSeasonInitiativeRewardsCap(t *testing.T) {
 	// Set a low per-season initiative reward cap: 150 micro-DREAM
 	params, _ := k.Params.Get(ctx)
 	params.MaxInitiativeRewardsPerSeason = math.NewInt(150)
+	// This test is about the season-wide cap: one member may use all of it.
+	params.MaxMemberInitiativeRewardShare = math.LegacyOneDec()
 	require.NoError(t, k.Params.Set(ctx, params))
 
 	// Initialize the seasonal pool (resets counters)

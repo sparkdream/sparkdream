@@ -704,12 +704,14 @@ func (k Keeper) ProcessDeadlines(ctx context.Context) error {
 
 ### Deadline summary
 
-| Phase | Deadline param | Default | Triggered by | On expiry |
-|-------|---------------|---------|-------------|-----------|
-| Staking | `stake_deadline_epochs` | 60 (~2 mo) | Tranche enters STAKING | Cancel tranche, return stakes, burn holdback |
-| Reveal | `reveal_deadline_epochs` | 14 (~2 wk) | Tranche enters BACKED | Fail tranche, return stakes, slash all remaining bond, burn holdback |
-| Verification | `verification_period_epochs` | 14 (~2 wk) | Tranche enters REVEALED | Auto-tally; pass or dispute |
-| Dispute | `dispute_resolution_epochs` | 30 (~1 mo) | Tranche enters DISPUTED | Auto-REJECT: slash 50% of remaining bond, burn holdback, cancel remaining tranches |
+> **Unit note:** For historical reasons the deadline params retain the `*_epochs` suffix, but all four deadline fields and `proposal_cooldown_epochs` are stored and enforced as **block counts** (at ~5s/block, 1 day ≈ 17,280 blocks). See [Default Parameters](#default-parameters).
+
+| Phase | Deadline param | Default (blocks) | Triggered by | On expiry |
+|-------|---------------|-----------------|-------------|-----------|
+| Staking | `stake_deadline_epochs` | `1_036_800` (~60 days / ~2 mo) | Tranche enters STAKING | Cancel tranche, return stakes, burn holdback |
+| Reveal | `reveal_deadline_epochs` | `241_920` (~14 days / ~2 wk) | Tranche enters BACKED | Fail tranche, return stakes, slash all remaining bond, burn holdback |
+| Verification | `verification_period_epochs` | `241_920` (~14 days / ~2 wk) | Tranche enters REVEALED | Auto-tally; pass or dispute |
+| Dispute | `dispute_resolution_epochs` | `518_400` (~30 days / ~1 mo) | Tranche enters DISPUTED | Auto-REJECT: slash 50% of remaining bond, burn holdback, cancel remaining tranches |
 
 A deadline is exclusive for the action it bounds: from the deadline height on, `MsgStake` (stake deadline), `MsgReveal` (reveal deadline) and `MsgVerify` (verification deadline) are refused with `ErrDeadlinePassed` (1177), even if the EndBlocker has not yet processed the tranche (transactions run before the EndBlocker in the deadline block, and a backlog can delay it further). A late reveal therefore cannot escape the reveal-timeout slash (REV-103).
 
@@ -1099,7 +1101,7 @@ Stakes are returned on every outcome (verified, failed, cancelled), so stakers l
 
 **Attack**: A rejected contributor immediately re-proposes the same content, wasting council review time.
 
-**Mitigation**: `proposal_cooldown_epochs` (default 14, ~2 weeks) enforced per-contributor. After rejection, `proposal_eligible_at` is set on the contribution, and `MsgPropose` checks that the contributor has no active cooldown.
+**Mitigation**: `proposal_cooldown_epochs` (default `241_920` blocks, ~2 weeks at 5s/block) enforced per-contributor. After rejection, `proposal_eligible_at` (block height) is set on the contribution, and `MsgPropose` checks that the contributor has no active cooldown.
 
 ## Invariants
 

@@ -69,7 +69,7 @@ func (k msgServer) OpenPoll(goCtx context.Context, msg *types.MsgOpenPoll) (*typ
 		Tallies:      make([]uint64, len(msg.Options)),
 	}
 	if msg.SecretBallot {
-		tree, err := k.buildVoterTree(ctx, msg.CouncilName)
+		tree, err := k.buildVoterTree(ctx, msg.CouncilName, nil)
 		if err != nil {
 			return nil, err
 		}

@@ -171,7 +171,9 @@ message Params {
 
   // Maximum duration of a narrow session: 1..NarrowSessionMaxMsgTypes
   // (2, compiled) message types, all in the compiled NarrowSessionMsgTypes
-  // daemon set, and allow_self_revoke unset. Must be >= max_expiration.
+  // daemon set, or only the types of one compiled worker profile
+  // (NarrowSessionProfiles), and allow_self_revoke unset. Must be
+  // >= max_expiration.
   // Section 8.3.
   google.protobuf.Duration narrow_session_max_expiration = 8;  // Default: 30 days
 
@@ -243,7 +245,7 @@ message MsgCreateSession {
 5. Every type in `allowed_msg_types` is in `Params.allowed_msg_types`
 6. No type in `allowed_msg_types` is in `NonDelegableSessionMsgs` or in `ForbiddenAllowlistMsgs` (x/service's non-delegable msgs, `MsgTopUpBond`, and every x/rep identity message from `reptypes.IdentityMsgTypeURLs()`: the member key migration messages plus `MsgRegisterZkPublicKey` / `MsgClearZkPublicKey`; a session key must never move an identity nor re-point its anonymous key)
 7. `expiration > current_time`
-8. `expiration - current_time <= max_expiration`, or `<= narrow_session_max_expiration` for a narrow session: 1 or 2 types, every one in the compiled `NarrowSessionMsgTypes` daemon set, and (for a `MsgCreateGrant` session key) `allow_self_revoke` unset (Section 8.3). `allowed_msg_types` may not be empty (`ErrNoMsgTypes`, 1904): such a key executes nothing, yet the ante would charge the granter's `spend_limit` for each failing exec
+8. `expiration - current_time <= max_expiration`, or `<= narrow_session_max_expiration` for a narrow session: 1 or 2 types, every one in the compiled `NarrowSessionMsgTypes` daemon set, or only types of one compiled worker profile (`NarrowSessionProfiles`), and (for a `MsgCreateGrant` session key) `allow_self_revoke` unset (Section 8.3). `allowed_msg_types` may not be empty (`ErrNoMsgTypes`, 1904): such a key executes nothing, yet the ante would charge the granter's `spend_limit` for each failing exec
 9. `spend_limit <= max_spend_limit` (if non-zero)
 10. `spend_limit.denom == "uspark"` (if non-zero)
 
@@ -447,7 +449,14 @@ var NonDelegableSessionMsgs = map[string]bool{
 }
 ```
 
-**Foreign forbidden msgs.** `ForbiddenAllowlistMsgs` ([x/session/types/params.go](../x/session/types/params.go)) is the same kind of guard for other modules' msgs: `Params.Validate` (run at genesis and by `MsgUpdateParams`) rejects any of them in either list. It holds x/service's `NonDelegableMsgTypeURLs` (`MsgRegisterOperator`, `MsgUnbondOperator`) plus `/sparkdream.service.v1.MsgTopUpBond`, which moves SPARK into the bond — a session's `SpendLimit` budgets fees only, so it cannot cap that. It also holds every x/rep identity message (`reptypes.IdentityMsgTypeURLs()`: the member key migration messages plus `MsgRegisterZkPublicKey` and `MsgClearZkPublicKey`), because a hot key that could move an identity or re-point its ZK key would bypass a multisig granter's threshold ([multisig-accounts.md](multisig-accounts.md)), every x/vault message (`vaulttypes.NonDelegableMsgTypeURLs()`), because a hot key must never cast a co-signer's approval ([x-vault-spec.md](x-vault-spec.md) §3), and x/federation's `federationtypes.NonDelegableMsgTypeURLs()` (`MsgAttestIdentityLink`), because a bridge operator's identity attestation takes effect unchecked and is backed by its SPARK bond, so a leaked daemon key must not be able to hand out remote identities ([x-federation-spec.md](x-federation-spec.md) §3.4.1). Earlier genesis defaults admitted `MsgUnbondOperator` and `MsgTopUpBond`; networks dropped them with the reset that shipped this guard.
+**Foreign forbidden msgs.** `ForbiddenAllowlistMsgs` ([x/session/types/params.go](../x/session/types/params.go)) is the same kind of guard for other modules' msgs: `Params.Validate` (run at genesis and by `MsgUpdateParams`) rejects any of them in either list. It holds x/service's `NonDelegableMsgTypeURLs` (`MsgRegisterOperator`, `MsgUnbondOperator`) plus `/sparkdream.service.v1.MsgTopUpBond`, which moves SPARK into the bond — a session's `SpendLimit` budgets fees only, so it cannot cap that. It also holds every x/rep identity message (`reptypes.IdentityMsgTypeURLs()`: the member key migration messages plus `MsgRegisterZkPublicKey` and `MsgClearZkPublicKey`), because a hot key that could move an identity or re-point its ZK key would bypass a multisig granter's threshold ([multisig-accounts.md](multisig-accounts.md)), `reptypes.NonDelegableRepMsgTypeURLs()` (`MsgReserveInitiativeSpark`, keeping large SPARK reservations main-key-only), every x/vault message (`vaulttypes.NonDelegableMsgTypeURLs()`), because a hot key must never cast a co-signer's approval ([x-vault-spec.md](x-vault-spec.md) §3), and x/federation's `federationtypes.NonDelegableMsgTypeURLs()` (`MsgAttestIdentityLink`), because a bridge operator's identity attestation takes effect unchecked and is backed by its SPARK bond, so a leaked daemon key must not be able to hand out remote identities ([x-federation-spec.md](x-federation-spec.md) §3.4.1). Earlier genesis defaults admitted `MsgUnbondOperator` and `MsgTopUpBond`; networks dropped them with the reset that shipped this guard.
+
+**Per-session SPARK/DREAM value budgets (Layer 3).** `SessionKeyPayload` also carries optional user-chosen per-execution and cumulative value caps (`max_spark_per_exec`, `max_spark_total`, `max_dream_per_exec`, `max_dream_total`; `0` = no user cap beyond target-module Layer 1 protocol ceilings). Cumulative usage counters (`spark_spent`, `dream_spent`) live in the stored-only `SessionBudgetUsage` map keyed by `grant_id`, keeping server-side counters out of the signed `MsgCreateGrant` payload. `MsgExecSession` injects a `commontypes.SessionBudgetConsumer` (`ConsumeSpark`/`ConsumeDream`) under `commontypes.ContextKeySessionBudget` so target modules debit value atomically without breaking `x/session`'s leaf-module boundary. Updated usage is persisted only if the entire `MsgExecSession` succeeds (Cosmos SDK `CacheContext` rollback guarantees failed executions never burn budget).
+
+- **Per-exec means per `MsgExecSession`.** One consumer serves every inner message of the exec, so `max_*_per_exec` bounds the sum of what all inner messages (up to 10) debit, and `max_*_total` bounds stored usage plus that sum. An amount that would pass either ceiling fails the inner message with `ErrSessionBudgetExceeded` (1910), and with it the whole exec; x/rep wraps the error in its own (`ErrSessionSparkCapExceeded` 2431, `ErrSessionStakeCapExceeded` 2432, `ErrSessionDreamBudgetExceeded` 2438).
+- **What counts.** SPARK: the `spark_reward` of `MsgCreateInitiative`. DREAM, when it leaves the granter's own liquid balance: the `MsgStake` amount, the creation fee `MsgCreateInitiative` burns in a permissionless project, the minimum review bounty it escrows there, and the self-assignment bond `MsgAssignInitiative` locks when the granter is the assignee.
+- **What does not count.** An initiative's DREAM `budget`: it is a share of the budget a council approved for the project, or in a permissionless project an amount minted only if the work completes, and in neither case DREAM of the granter (x/rep bounds it by the project's approved budget and the tier's `max_budget`, and `MsgCloseInitiative` returns it). A self-assignment bond another member puts up when the granter's key assigns them. Transaction fees, which `spend_limit` budgets. The Layer 1 ceilings (`max_session_spark_reward`, `max_session_stake_amount`) apply to `spark_reward` and `MsgStake` only.
+- **Lifetime of the usage record.** Deleted with the grant. A granter's key migration on the KEY path re-keys the grant under the same id and carries the usage record with it, as it carries the per-day `RecurringPull` buckets, so a migration does not reset the cumulative ceilings; on the RECOVERY and COUNCIL paths the grant is revoked and the record goes with it. Exported in `GenesisState.session_budget_usages`; `GenesisState.Validate` refuses an entry that names no `SESSION_KEY` grant of the same genesis, a second entry for one grant, and an unset or negative amount.
 
 **Emergency response flow:**
 
@@ -470,7 +479,7 @@ var NonDelegableSessionMsgs = map[string]bool{
 | **Malicious frontend** | User reviews the `MsgCreateSession` grant before signing. Only allowlisted content messages can be delegated — financial, governance, and DREAM operations are not on the allowlist. |
 | **Gas drain / spam** | `spend_limit` caps total gas. `max_exec_count` caps total executions. Both are enforced per-session. |
 | **Recursion / privilege escalation** | `MsgExecSession` cannot contain `MsgExecSession` or `MsgCreateSession`. Hardcoded in `NonDelegableSessionMsgs`, not parameterized. |
-| **Permanent delegation** | `max_expiration` parameter (default: 7 days) prevents indefinite sessions; a narrow session (1 or 2 daemon message types from `NarrowSessionMsgTypes`, no `allow_self_revoke`) may run to `narrow_session_max_expiration` (default: 30 days, Section 8.3). For longer-term delegation, use `x/commons` governance. |
+| **Permanent delegation** | `max_expiration` parameter (default: 7 days) prevents indefinite sessions; a narrow session (1 or 2 daemon message types from `NarrowSessionMsgTypes`, or the types of one worker profile from `NarrowSessionProfiles`, no `allow_self_revoke`) may run to `narrow_session_max_expiration` (default: 30 days, Section 8.3). For longer-term delegation, use `x/commons` governance. |
 | **State bloat** | `max_sessions_per_granter` limits active sessions. EndBlocker prunes expired sessions (100/block cap). |
 | **Fee payer confusion** | `SessionFeeDecorator` only activates for transactions containing exclusively `MsgExecSession` messages. Mixed transactions rejected. Multiple `MsgExecSession` with different granters rejected. |
 | **DREAM token exposure** | DREAM financial messages (transfer, stake, bond, challenge, bounty, etc.) are not in the ceiling (`max_allowed_msg_types`) — no governance proposal or committee action can add them. Optional DREAM fields on allowlisted messages (e.g., `author_bond`) are zeroed at dispatch. |
@@ -505,6 +514,8 @@ The argument above is about broad keys held by browsers and phones. Unattended d
 3. **A daemon key is the narrow case §8.3 worries least about.** It names one message (`MsgSubmitFederatedContent`, `MsgVerifyContent`) or two, carries a fee budget, and moves no SPARK. Point 1 above scales damage by duration *and* breadth; a one-message key is the minimum breadth.
 
 Breadth is judged by what the types do, not only by how many there are. A key naming one artifact mint type takes a deposit from the granter per token, and one naming a sentinel action exercises a bonded role over other people's content; neither is the daemon case. So narrowness is a compiled set, `NarrowSessionMsgTypes` (`MsgSubmitCheckpoint`, `MsgSubmitFederatedContent`, `MsgAttestOutbound`, `MsgVerifyContent`; adding one is a chain upgrade), not a count. A session key naming one or two of those types (`NarrowSessionMaxMsgTypes`, 2, compiled), and nothing else, and leaving `allow_self_revoke` unset may live up to `narrow_session_max_expiration` (default 30 days, the rotation interval the federation spec recommends). Every other session key keeps `max_expiration`. `allow_self_revoke` disqualifies a key because it lets the key revoke the granter's other grants, a power that should not outlive a week. `Params.Validate` requires `narrow_session_max_expiration >= max_expiration` and holds it under the same 365-day compiled ceiling. A UI that wants long sessions cannot get them by splitting a broad key into many narrow ones without many wallet popups and `max_sessions_per_granter` slots, which is the purpose-scoping §8.3 asks for anyway.
+
+A worker that needs more than two messages gets a **profile**: a compiled set in `NarrowSessionProfiles` that is narrow as a whole. A key naming only types of one profile, however many, may also live up to `narrow_session_max_expiration`; types of two profiles, or a profile type beside any other type, keep `max_expiration`. Raising `NarrowSessionMaxMsgTypes` instead would let one key mix any daemon messages, a bridge's with a verifier's, which is breadth no single worker needs. The one profile is the storage operator worker ([x-storage-spec.md](x-storage-spec.md) §10): `MsgClaimRequest`, `MsgExtendClaim`, `MsgCompleteRequest`, `MsgDeclineRequest` and `MsgSubmitCheckpoint`. Its case is the daemon case above: the operator renews by hand with a key kept off the worker's host, and an expired key stops every copy. None of the five moves the operator's SPARK, and x/storage caps claims, declines and completions per operator per window. What a leaked key can do for 30 days is what the bridge's can: act badly in the operator's name, here a false completion or a wrong decline, which is answered by a report against the operator's bond. Adding a profile is a chain upgrade.
 
 #### Why `max_msg_types_per_session` is 20
 
@@ -848,10 +859,12 @@ These let a member hand routine coordination to a hot key or an assistant: commi
 
 They are the one exception to the rule that nothing which locks or burns DREAM is delegable, and `spend_limit` budgets fees only, so the exposure of a leaked key is bounded by the granter's balance and x/rep's own caps, not by the grant:
 
-- `MsgCreateInitiative` draws on the approved budget of the granter's own project and burns the creation fee in a permissionless project.
+- `MsgCreateInitiative` draws on the approved budget of the granter's own project and, in a permissionless project, burns the creation fee and escrows the minimum review bounty.
 - `MsgAssignInitiative` locks the self-assignment bond when the granter is the assignee, and can hand the granter's initiatives to any member.
 - `MsgStake` locks liquid DREAM (this path never burns it, and `MsgUnstake` returns it) within `max_initiative_stake_per_member`, the content-stake caps and `MaxStakeRecordsPerMember`. A stake carries conviction, so a leaked key can back somebody else's initiative or content with the granter's weight until the stakes are withdrawn.
 - The other seven release or pay to the granter. None moves DREAM to anybody else.
+
+The granter can bound the DREAM side with the key's own `max_dream_per_exec` / `max_dream_total` (Layer 3, §12 "Per-session SPARK/DREAM value budgets"): the stake amount, the creation fee, the minimum review bounty and the granter's self-assignment bond all count against them. The initiative's DREAM `budget` does not: it is not the granter's DREAM.
 
 A grant should list only the messages its holder needs: an assistant that plans work needs the first two and `MsgCloseInitiative`, not the staking entries.
 
@@ -861,6 +874,7 @@ A grant should list only the messages its holder needs: an assistant that plans 
 - `MsgProposeProject` (burns the creation fee), `MsgCancelProject`, `MsgCompleteProject`, `MsgApproveProjectBudget` (council or governance)
 - `MsgApproveInitiative`, `MsgSubmitInitiativeReview` and the other review messages (a verdict on somebody's work)
 - `MsgFundInitiativeBounty` / `MsgReclaimInitiativeBounty`, `MsgFundReviewBounty` / `MsgReclaimReviewBounty`, `MsgTransferDream` (DREAM leaves the granter)
+- `MsgSponsorInitiative` / `MsgReclaimSponsorship` (SPARK leaves the granter). `MsgCreateInitiative` stays delegable with its `spark_reward` field: that reserves SPARK a council already escrowed for the project, on the granter's standing as project creator, as it reserves the DREAM budget
 - invitations, challenges, jury duty, expert witnesses, interims, role bonds, tags and tag budgets, member reports, appeals, params
 - the identity messages, which `ForbiddenAllowlistMsgs` refuses outright
 
@@ -1080,6 +1094,7 @@ async function execSession(
 | 1907 | `ErrAcceptUnauthorized` | `MsgAcceptGrant` signer is not the grant's grantee |
 | 1908 | `ErrGranterNotAllowed` | `MsgDisallowGranter` names a granter the grantee has not allowed |
 | 1909 | `ErrModuleAccountGrantee` | A session key or sign-in names a module account as grantee: it could never accept or use it (§31.1) |
+| 1910 | `ErrSessionBudgetExceeded` | An inner message of `MsgExecSession` debits more SPARK or DREAM than the session key's `max_*_per_exec` (summed over the exec) or `max_*_total` allows (§12, Layer 3) |
 
 ---
 

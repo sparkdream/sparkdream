@@ -340,6 +340,34 @@ message Params {
     (gogoproto.customtype) = "cosmossdk.io/math.Int",
     (gogoproto.nullable) = false
   ];
+
+  // max_sentinel_bond is the most DREAM one sentinel may keep bonded
+  // (math.Int string, udream). Projected to x/rep's BondedRoleConfig.max_bond.
+  // Empty or "0" = no cap; otherwise it must be at least min_sentinel_bond.
+  // Governance only: it bounds how much DREAM a role-holder keeps out of
+  // decay, so the committee whose members hold the role must not set it.
+  string max_sentinel_bond = 60;
+
+  // sentinel_inactivity_unbond_epochs is how many consecutive x/rep epochs a
+  // sentinel may go without a moderation action, while other sentinels act,
+  // before the uncommitted bond is queued for unbonding. Projected to
+  // BondedRoleConfig.inactivity_unbond_epochs. Zero = never. Governance only.
+  uint64 sentinel_inactivity_unbond_epochs = 61;
+
+  // curation_reciprocal_cooldown_epochs is the minimum number of epochs
+  // between rewarded curations by the same sentinel on threads authored by the
+  // same member (prevents pairwise curation DREAM farming). Zero disables.
+  // Governance only.
+  uint64 curation_reciprocal_cooldown_epochs = 62;
+
+  // max_rewarded_curations_per_epoch caps how many confirmed accepted-reply
+  // curations earn DREAM per sentinel per epoch (default 5). Governance only.
+  uint32 max_rewarded_curations_per_epoch = 63;
+
+  // max_rewarded_curations_per_season caps how many confirmed accepted-reply
+  // curations earn DREAM per sentinel per season (default 100). Zero = no
+  // season cap. Governance only.
+  uint32 max_rewarded_curations_per_season = 64;
 }
 
 // ForumOperationalParams defines the operational parameters that can be updated

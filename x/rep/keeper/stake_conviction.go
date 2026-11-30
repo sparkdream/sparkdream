@@ -3,6 +3,7 @@ package keeper
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"sparkdream/x/rep/types"
 
@@ -66,8 +67,9 @@ func (k Keeper) CalculateRawStakeConviction(ctx context.Context, stake types.Sta
 		timeFactor = math.LegacyOneDec()
 	}
 
-	// Get staker's reputation for weighting
-	stakerAddr, err := sdk.AccAddressFromBech32(stake.Staker)
+	// Get staker's reputation for weighting (resolved to canonical address so
+	// stakes placed before a member key migration read the live member record).
+	stakerAddr, err := sdk.AccAddressFromBech32(k.Canonical(ctx, stake.Staker))
 	if err != nil {
 		return math.LegacyZeroDec(), err
 	}
@@ -156,13 +158,13 @@ func (k Keeper) updateInitiativeConvictionWithStakes(ctx context.Context, initia
 	// this runs once per initiative per conviction refresh.
 	affiliates := k.InvitationNeighborhoodOf(ctx, InitiativeAffiliates(initiative, project)...)
 
-	// Track per-staker RAW conviction (pre-sqrt) for correct aggregation.
-	// Using raw values prevents the stake splitting exploit: N small stakes
-	// would otherwise yield sqrt(N)x more conviction than one large stake.
-	// By aggregating raw values first and applying sqrt to the aggregate,
-	// splitting provides zero advantage.
-	stakerRawConviction := make(map[string]math.LegacyDec) // staker -> total raw conviction
-	stakerIsExternal := make(map[string]bool)              // staker -> external flag
+	// Track per-staker RAW conviction (pre-sqrt) keyed by canonical member
+	// address. Using raw values prevents stake splitting across tranches;
+	// canonicalizing prevents splitting across pre- and post-migration keys.
+	stakerDirectRaw := make(map[string]math.LegacyDec)
+	// staker -> share of the capped conviction counted as external: zero for
+	// an insider, otherwise the weight of the staker's trust level.
+	stakerExternalWeight := make(map[string]math.LegacyDec)
 
 	for _, stake := range stakes {
 		// Calculate RAW (pre-sqrt) conviction for correct per-staker aggregation
@@ -171,55 +173,95 @@ func (k Keeper) updateInitiativeConvictionWithStakes(ctx context.Context, initia
 			continue
 		}
 
-		prev, exists := stakerRawConviction[stake.Staker]
-		if !exists {
-			prev = math.LegacyZeroDec()
+		canonical := k.Canonical(ctx, stake.Staker)
+		if prev, exists := stakerDirectRaw[canonical]; exists {
+			stakerDirectRaw[canonical] = prev.Add(rawConviction)
+		} else {
+			stakerDirectRaw[canonical] = rawConviction
 		}
-		stakerRawConviction[stake.Staker] = prev.Add(rawConviction)
 
 		// Check if stake is external (non-affiliated). One staker can hold
-		// several stakes and the test is per address, so resolve it once.
-		if _, seen := stakerIsExternal[stake.Staker]; !seen {
-			stakerIsExternal[stake.Staker] = k.IsStakerExternalTo(ctx, stake.Staker, affiliates)
+		// several stakes and the test is per member, so resolve it once.
+		if _, seen := stakerExternalWeight[canonical]; !seen {
+			stakerExternalWeight[canonical] = k.ExternalConvictionWeightTo(ctx, params, canonical, affiliates)
 		}
 	}
 
-	// Apply sqrt dampening to each staker's AGGREGATE raw conviction, then cap.
-	// This ensures splitting stakes gives zero advantage (sqrt is applied once
-	// to the total, not per-stake).
+	// Collect raw (pre-sqrt) conviction propagated from linked content per
+	// canonical external staker, and fold it into the same per-staker
+	// sqrt + maxPerMember aggregation so linked content cannot bypass quadratic
+	// dampening or the 35% per-member cap.
+	propRawByStaker, err := k.GetPropagatedRawConvictionByStakerIn(ctx, initiativeID, affiliates)
+	if err != nil {
+		// Log but don't fail — propagation is a bonus, not critical
+		propRawByStaker = nil
+	}
+
+	stakerSet := make(map[string]struct{}, len(stakerDirectRaw)+len(propRawByStaker))
+	for s := range stakerDirectRaw {
+		stakerSet[s] = struct{}{}
+	}
+	for s := range propRawByStaker {
+		stakerSet[s] = struct{}{}
+		if _, seen := stakerExternalWeight[s]; !seen {
+			stakerExternalWeight[s] = k.ExternalConvictionWeightTo(ctx, params, s, affiliates)
+		}
+	}
+	stakers := make([]string, 0, len(stakerSet))
+	for s := range stakerSet {
+		stakers = append(stakers, s)
+	}
+	sort.Strings(stakers)
+
+	// Apply sqrt dampening to each staker's AGGREGATE raw conviction (direct +
+	// propagated), then cap at maxPerMember.
 	maxPerMember := DerefDec(initiative.RequiredConviction).Mul(params.MaxConvictionSharePerMember)
+	capMember := func(v math.LegacyDec) math.LegacyDec {
+		if maxPerMember.IsPositive() && v.GT(maxPerMember) {
+			return maxPerMember
+		}
+		return v
+	}
 
 	totalConviction := math.LegacyZeroDec()
 	externalConviction := math.LegacyZeroDec()
+	propagatedConviction := math.LegacyZeroDec()
 
-	for staker, rawConviction := range stakerRawConviction {
-		// Apply sqrt dampening to staker's aggregate
-		dampened, err := rawConviction.ApproxSqrt()
-		if err != nil {
+	for _, staker := range stakers {
+		directRaw := math.LegacyZeroDec()
+		if v, ok := stakerDirectRaw[staker]; ok {
+			directRaw = v
+		}
+		propRaw := math.LegacyZeroDec()
+		if v, ok := propRawByStaker[staker]; ok {
+			propRaw = v
+		}
+
+		combinedRaw := directRaw.Add(propRaw)
+		combinedDampened, sErr := combinedRaw.ApproxSqrt()
+		if sErr != nil {
 			continue
 		}
+		combinedCapped := capMember(combinedDampened)
 
-		// Apply per-member cap
-		capped := dampened
-		if capped.GT(maxPerMember) {
-			capped = maxPerMember
-		}
-		totalConviction = totalConviction.Add(capped)
-		if stakerIsExternal[staker] {
-			externalConviction = externalConviction.Add(capped)
+		totalConviction = totalConviction.Add(combinedCapped)
+		// The weight applies after the per-member cap, so a larger stake
+		// does not make up for a low trust level.
+		if weight, ok := stakerExternalWeight[staker]; ok && weight.IsPositive() {
+			externalConviction = externalConviction.Add(combinedCapped.Mul(weight))
+			if propRaw.IsPositive() {
+				directCapped := math.LegacyZeroDec()
+				if directRaw.IsPositive() {
+					if d, dErr := directRaw.ApproxSqrt(); dErr == nil {
+						directCapped = capMember(d)
+					}
+				}
+				if delta := combinedCapped.Sub(directCapped); delta.IsPositive() {
+					propagatedConviction = propagatedConviction.Add(delta.Mul(weight))
+				}
+			}
 		}
 	}
-
-	// Calculate conviction propagated from linked content (external stakers only)
-	propagatedConviction, err := k.GetPropagatedConvictionIn(ctx, initiativeID, affiliates)
-	if err != nil {
-		// Log but don't fail — propagation is a bonus, not critical
-		propagatedConviction = math.LegacyZeroDec()
-	}
-
-	// Propagated conviction counts as external (content stakers are independent community members)
-	totalConviction = totalConviction.Add(propagatedConviction)
-	externalConviction = externalConviction.Add(propagatedConviction)
 
 	// Update initiative
 	initiative.PropagatedConviction = PtrDec(propagatedConviction)
@@ -308,17 +350,25 @@ func (k Keeper) GetExternalContentConvictionIn(ctx context.Context, targetType t
 		return math.LegacyZeroDec(), err
 	}
 
+	params, err := k.Params.Get(ctx)
+	if err != nil {
+		return math.LegacyZeroDec(), err
+	}
+
 	totalConviction := math.LegacyZeroDec()
 	for _, stake := range stakes {
-		// Only count stakes from external (non-affiliated) members
-		if !k.IsStakerExternalTo(ctx, stake.Staker, neighborhood) {
+		// Only count stakes from external (non-affiliated) members, weighed
+		// by trust level as on the initiative path, or routing conviction
+		// through linked content would go around the weights.
+		weight := k.ExternalConvictionWeightTo(ctx, params, stake.Staker, neighborhood)
+		if !weight.IsPositive() {
 			continue
 		}
 		conviction, err := k.CalculateContentConviction(ctx, stake)
 		if err != nil {
 			continue
 		}
-		totalConviction = totalConviction.Add(conviction)
+		totalConviction = totalConviction.Add(conviction.Mul(weight))
 	}
 
 	return totalConviction, nil
@@ -400,33 +450,60 @@ func (k Keeper) InvitationNeighborhoodOf(ctx context.Context, affiliated ...stri
 // one in either direction.
 //
 // Note what this still is not. It excludes known insiders and their immediate
-// invitation edges, but nothing here resists a sybil ring assembled through an
-// unrelated inviter, and nothing here weighs trust level — any member may stake,
-// and membership comes from an invitation.
+// invitation edges, but it does not by itself resist a sybil ring assembled
+// through an unrelated inviter: any member may stake, and membership comes
+// from an invitation. The conviction paths therefore also weigh an external
+// staker by trust level (ExternalConvictionWeightTo).
 func (k Keeper) IsStakerExternalTo(ctx context.Context, stakerAddr string, n InvitationNeighborhood) bool {
+	external, _ := k.stakerExternalTo(ctx, stakerAddr, n)
+	return external
+}
+
+// stakerExternalTo is IsStakerExternalTo that also returns the staker's trust
+// level, read from the same member record, so weighing external conviction
+// by trust level costs no second lookup. A staker with no member record
+// reads as TRUST_LEVEL_NEW.
+func (k Keeper) stakerExternalTo(ctx context.Context, stakerAddr string, n InvitationNeighborhood) (bool, types.TrustLevel) {
 	if stakerAddr == "" {
-		return false
+		return false, types.TrustLevel_TRUST_LEVEL_NEW
 	}
 	stakerAddr = k.Canonical(ctx, stakerAddr)
 	if _, ok := n.affiliates[stakerAddr]; ok {
-		return false
+		return false, types.TrustLevel_TRUST_LEVEL_NEW
 	}
 	// The staker invited an affiliate.
 	if _, ok := n.inviters[stakerAddr]; ok {
-		return false
+		return false, types.TrustLevel_TRUST_LEVEL_NEW
 	}
 	// An affiliate invited the staker. Checked against the affiliates only, not
 	// against n.inviters, or two accounts sharing an inviter would be excluded
 	// as well — that is the two-hop sibling case this deliberately allows.
 	member, err := k.Member.Get(ctx, stakerAddr)
 	if err != nil {
-		return true
+		return true, types.TrustLevel_TRUST_LEVEL_NEW
 	}
 	if member.InvitedBy == "" {
-		return true
+		return true, member.TrustLevel
 	}
 	_, invitedByAffiliate := n.affiliates[k.Canonical(ctx, member.InvitedBy)]
-	return !invitedByAffiliate
+	return !invitedByAffiliate, member.TrustLevel
+}
+
+// ExternalConvictionWeightTo is the share of a staker's conviction that
+// counts toward the external floor against a precomputed neighborhood: zero
+// for an insider or one invitation hop from one, otherwise the weight of the
+// staker's trust level (new_member_external_conviction_weight,
+// provisional_member_external_conviction_weight, 1 from ESTABLISHED up).
+//
+// The hop rule removes voices that depend on an insider; the weight
+// discounts voices that are only new, which is what a ring recruited through
+// an unrelated inviter is made of.
+func (k Keeper) ExternalConvictionWeightTo(ctx context.Context, params types.Params, stakerAddr string, n InvitationNeighborhood) math.LegacyDec {
+	external, level := k.stakerExternalTo(ctx, stakerAddr, n)
+	if !external {
+		return math.LegacyZeroDec()
+	}
+	return params.ExternalConvictionWeight(level)
 }
 
 // IsStakerExternal reports whether a staker is external (non-affiliated) to the

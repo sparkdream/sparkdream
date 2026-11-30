@@ -333,9 +333,28 @@ func (k Keeper) DistributeOperatorRewards(ctx context.Context) error {
 		))
 	default:
 		totalDec := math.LegacyNewDec(commontypes.Saturate[int64](totalVerified))
+		capPerOp := params.MaxOperatorRewardPerEpoch
+		capped := !capPerOp.IsNil() && capPerOp.IsPositive()
+		paidByOp := make(map[string]math.Int)
 		for _, c := range eligible {
 			share := math.LegacyNewDec(commontypes.Saturate[int64](c.verified)).Quo(totalDec)
 			allocation := share.MulInt(pool).TruncateInt()
+			if capped {
+				// Bound one operator's total payout across all of its peer
+				// bindings in this epoch; withheld SPARK stays in the pool so
+				// a small roster cannot sweep a pool sized for a larger one.
+				paid := math.ZeroInt()
+				if prev, ok := paidByOp[c.binding.Address]; ok {
+					paid = prev
+				}
+				headroom := capPerOp.Sub(paid)
+				if !headroom.IsPositive() {
+					continue
+				}
+				if allocation.GT(headroom) {
+					allocation = headroom
+				}
+			}
 			if !allocation.IsPositive() {
 				continue
 			}
@@ -344,6 +363,14 @@ func (k Keeper) DistributeOperatorRewards(ctx context.Context) error {
 				sdkCtx.Logger().Error("federation: operator reward payout failed",
 					"operator", c.binding.Address, "peer", c.binding.PeerId,
 					"amount", allocation.String(), "error", err)
+				continue
+			}
+			if capped {
+				if prev, ok := paidByOp[c.binding.Address]; ok {
+					paidByOp[c.binding.Address] = prev.Add(allocation)
+				} else {
+					paidByOp[c.binding.Address] = allocation
+				}
 			}
 		}
 	}

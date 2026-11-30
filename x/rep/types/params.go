@@ -100,29 +100,42 @@ func DefaultParams() Params {
 		TreasuryShare:  math.LegacyNewDecWithPrec(10, 2), // 10%
 
 		// Initiative tiers (MaxBudget in micro-DREAM: 1 DREAM = 1,000,000 micro-DREAM)
+		//
+		// MaxSpark caps the treasury SPARK one initiative may carry (project
+		// spark_reward plus group sponsorships), in base units of the bond
+		// denom. It is set in SPARK terms and deliberately does not track
+		// MaxBudget: small where the tier's gates are weak, growing faster
+		// than the DREAM cap as reputation and review requirements come in,
+		// so no single DREAM price in SPARK can be read off it. The top cap
+		// fits inside the 10,000 SPARK an Operations Committee may spend per
+		// epoch (docs/x-rep-spec.md, "Per-tier cap on treasury SPARK").
 		ApprenticeTier: TierConfig{
 			MaxBudget:        math.NewInt(100000000), // 100 DREAM
 			MinReputation:    math.LegacyZeroDec(),
 			ReputationCap:    math.LegacyNewDec(25),
 			RewardMultiplier: math.LegacyNewDecWithPrec(50, 2), // 0.5x
+			MaxSpark:         math.NewInt(20000000),            // 20 SPARK
 		},
 		StandardTier: TierConfig{
 			MaxBudget:        math.NewInt(500000000), // 500 DREAM
 			MinReputation:    math.LegacyNewDec(25),
 			ReputationCap:    math.LegacyNewDec(100),
-			RewardMultiplier: math.LegacyOneDec(), // 1.0x
+			RewardMultiplier: math.LegacyOneDec(),    // 1.0x
+			MaxSpark:         math.NewInt(200000000), // 200 SPARK
 		},
 		ExpertTier: TierConfig{
 			MaxBudget:        math.NewInt(2000000000), // 2000 DREAM
 			MinReputation:    math.LegacyNewDec(100),
 			ReputationCap:    math.LegacyNewDec(500),
 			RewardMultiplier: math.LegacyNewDecWithPrec(150, 2), // 1.5x
+			MaxSpark:         math.NewInt(1200000000),           // 1,200 SPARK
 		},
 		EpicTier: TierConfig{
 			MaxBudget:        math.NewInt(10000000000), // 10000 DREAM
 			MinReputation:    math.LegacyNewDec(250),
 			ReputationCap:    math.LegacyNewDec(1000),
-			RewardMultiplier: math.LegacyNewDec(2), // 2.0x
+			RewardMultiplier: math.LegacyNewDec(2),    // 2.0x
+			MaxSpark:         math.NewInt(8000000000), // 8,000 SPARK
 		},
 
 		// Conviction - PRODUCTION values
@@ -261,7 +274,10 @@ func DefaultParams() Params {
 		// not, so the pairing has to hold at the msg boundary rather than only
 		// in TestSelfAssignedGatesImplyThreeIndependentStakers.
 		MaxConvictionSharePerMember: math.LegacyNewDecWithPrec(35, 2),
-		InvitationStakeBurnRate:     math.LegacyNewDecWithPrec(10, 2), // 10% of invitation stake burned on acceptance
+		// 15% of an invitation's stake burns when its accountability window
+		// closes with the invitee neither proven nor zeroed (invitation_stake.go).
+		// Governance only.
+		InvitationStakeBurnRate: math.LegacyNewDecWithPrec(15, 2),
 		// Majority of the stake behind an initiative must vote against it
 		// before submitted work is abandoned.
 		MaxReputationGainPerEpoch: math.LegacyNewDec(50), // Max 50 reputation per tag per epoch (prevents interim grinding)
@@ -342,12 +358,24 @@ func DefaultParams() Params {
 		MinReviewerAgeBlocks:      0,
 		ReviewerDemotionCooldown:  604800,  // 7 days
 		ReviewerUnbondCooldown:    1209600, // 14 days: bond stays slashable while open verdicts age out
+		// Idle-bond limits (role_bond_limits.go): off in the test build.
+		MaxReviewerBond:                DefaultMaxRoleBond(DefaultMaxReviewerBondDream),
+		ReviewerInactivityUnbondEpochs: DefaultRoleInactivityUnbondEpochs(),
 		// One capped claim on the community pool per UTC day, divided across
 		// every bonded-role pool by headroom. Expressed as a share of the
 		// pool's inflation income so it scales with supply and takes less when
 		// the pool is thin, instead of taking most of a poor pool and half of a
 		// rich one.
 		RoleRewardInflationShare: math.LegacyNewDecWithPrec(5, 1), // 0.5
+		// What one holder may take from a role pool per rep epoch
+		// (economic_limits.go); off in the test build.
+		MaxRoleRewardPerHolderPerEpoch: getMaxRoleRewardPerHolderPerEpoch(),
+		// One member's share of the season's initiative mint cap.
+		MaxMemberInitiativeRewardShare: DefaultMaxMemberInitiativeRewardShare,
+		// What a NEW or PROVISIONAL staker adds to external conviction; 1
+		// (no discount) in the test build.
+		NewMemberExternalConvictionWeight:         getNewMemberExternalConvictionWeight(),
+		ProvisionalMemberExternalConvictionWeight: getProvisionalMemberExternalConvictionWeight(),
 		// Curator SPARK pool: sized equal to the sentinel pool, same cadence
 		// and accuracy bar. Separate params so the two can diverge later
 		// without one role's tuning silently moving the other's.
@@ -387,6 +415,18 @@ func DefaultParams() Params {
 		MinInitiativeBountyContribution:   math.NewInt(1000000),   // 1 DREAM
 		MaxInitiativeBountyContributions:  20,
 		InitiativeBountyReclaimDelay:      14400, // ~1 day
+		MinInitiativeSponsorship:          DefaultMinInitiativeSponsorship,
+		SparkConvictionWeight:             math.LegacyNewDec(10),    // 10 DREAM equivalent per 1 SPARK
+		MaxSessionSparkReward:             math.NewInt(200_000_000), // 200 SPARK (Standard tier cap)
+		MaxSessionStakeAmount:             math.NewInt(500_000_000), // 500 DREAM per tx
+		EstablishedMinReviewedInitiatives: getEstablishedMinReviewedInitiatives(),
+		PostCompletionAuditBps:            getPostCompletionAuditBps(),
+		MaxTreasurySponsorshipSlots:       10,
+		// Reviewer indirect-stake conflict gates: off at launch so early
+		// networks are not starved of reviewers; governance enables them
+		// progressively as the reviewer roster matures.
+		BlockReviewerAssigneeMemberStake: false,
+		BlockReviewerProjectStake:        false,
 
 		// Per-member active work caps (anti-monopolization)
 		MaxActiveInitiativesPerMember: 10,
@@ -572,6 +612,13 @@ func (p Params) Validate() error {
 		p.ExpertTier.MaxBudget.IsNegative() || p.EpicTier.MaxBudget.IsNegative() {
 		return fmt.Errorf("tier max budgets must be non-negative")
 	}
+	for _, tier := range []TierConfig{p.ApprenticeTier, p.StandardTier, p.ExpertTier, p.EpicTier} {
+		// Unset (a record from before the field existed) reads as zero: the
+		// tier carries no treasury SPARK.
+		if !tier.MaxSpark.IsNil() && tier.MaxSpark.IsNegative() {
+			return fmt.Errorf("tier max spark must be non-negative: %s", tier.MaxSpark)
+		}
+	}
 
 	// Jury size must be odd for tiebreaking
 	if p.JurySize%2 == 0 {
@@ -595,6 +642,10 @@ func (p Params) Validate() error {
 		return fmt.Errorf("reviewer bond reserve rate must be in (0,1]: %s", p.ReviewerBondReserveRate)
 	}
 	if err := p.ReviewerBondPolicy().Validate(); err != nil {
+		return err
+	}
+	if err := ValidateRoleBondLimits("reviewer", p.MaxReviewerBond, p.MinReviewerBond,
+		p.ReviewerInactivityUnbondEpochs); err != nil {
 		return err
 	}
 	if p.ReviewFeeRate.IsNil() || p.ReviewFeeRate.IsNegative() ||
@@ -622,6 +673,10 @@ func (p Params) Validate() error {
 	if p.RoleRewardInflationShare.IsNil() || p.RoleRewardInflationShare.IsNegative() ||
 		p.RoleRewardInflationShare.GT(math.LegacyOneDec()) {
 		return fmt.Errorf("role reward inflation share must be in [0,1]: %s", p.RoleRewardInflationShare)
+	}
+	if err := ValidateEconomicLimits(p.MaxRoleRewardPerHolderPerEpoch, p.MaxMemberInitiativeRewardShare,
+		p.NewMemberExternalConvictionWeight, p.ProvisionalMemberExternalConvictionWeight); err != nil {
+		return err
 	}
 	if p.MaxCuratorRewardPool.IsNil() || p.MaxCuratorRewardPool.IsNegative() {
 		return fmt.Errorf("max curator reward pool must be non-negative: %s", p.MaxCuratorRewardPool)
@@ -794,6 +849,9 @@ func (p Params) Validate() error {
 		p.MinInitiativeBountyContribution, p.MaxInitiativeBountyContributions); err != nil {
 		return err
 	}
+	if err := validateMinInitiativeSponsorship(p.MinInitiativeSponsorship); err != nil {
+		return err
+	}
 
 	// Content conviction staking validation
 	if p.ContentConvictionHalfLifeEpochs <= 0 {
@@ -961,6 +1019,9 @@ func (p Params) Validate() error {
 	if p.MinAppealRate.IsNegative() || p.MinAppealRate.GT(math.LegacyOneDec()) {
 		return fmt.Errorf("min appeal rate must be in [0,1]: %s", p.MinAppealRate)
 	}
+	if err := validateMinAppealsForAccuracy(p.MinAppealsForAccuracy); err != nil {
+		return err
+	}
 	if p.SentinelAccuracyWindowEpochs == 0 || p.SentinelAccuracyWindowEpochs > MaxSentinelAccuracyWindowEpochs {
 		return fmt.Errorf("sentinel accuracy window epochs must be in [1,%d]: %d", MaxSentinelAccuracyWindowEpochs, p.SentinelAccuracyWindowEpochs)
 	}
@@ -1060,7 +1121,6 @@ func DefaultRepOperationalParams() RepOperationalParams {
 		// Anti-gaming
 		ReputationDecayRate:         math.LegacyNewDecWithPrec(5, 3),  // 0.5% per epoch
 		MaxConvictionSharePerMember: math.LegacyNewDecWithPrec(35, 2), // 35%
-		InvitationStakeBurnRate:     math.LegacyNewDecWithPrec(10, 2), // 10%
 		// Majority of staked DREAM required to abandon submitted work.
 		AbandonedJurySeatPenalty:        math.LegacyNewDec(10),            // reputation, per tag
 		JurorRewardRate:                 math.LegacyNewDecWithPrec(25, 2), // 25% of the disputed budget
@@ -1174,6 +1234,7 @@ func DefaultRepOperationalParams() RepOperationalParams {
 		MinInitiativeBountyContribution:   math.NewInt(1000000),   // 1 DREAM
 		MaxInitiativeBountyContributions:  20,
 		InitiativeBountyReclaimDelay:      14400, // ~1 day
+		MinInitiativeSponsorship:          DefaultMinInitiativeSponsorship,
 
 		// Per-member active work caps
 		MaxActiveInitiativesPerMember: 10,
@@ -1272,6 +1333,17 @@ func (op RepOperationalParams) Validate() error {
 		op.MinInitiativeBountyContribution, op.MaxInitiativeBountyContributions); err != nil {
 		return err
 	}
+	// An operational update replaces every operational field. Unset here
+	// means the message was built without the field (an older script, or a
+	// proposal drafted before the field existed), and storing it would turn
+	// sponsorship off without anyone having asked for that. Disabling it
+	// takes an explicit 0.
+	if op.MinInitiativeSponsorship.IsNil() {
+		return fmt.Errorf("min_initiative_sponsorship must be set (0 disables sponsorship)")
+	}
+	if err := validateMinInitiativeSponsorship(op.MinInitiativeSponsorship); err != nil {
+		return err
+	}
 	// Content conviction staking validation
 	if op.ContentConvictionHalfLifeEpochs <= 0 {
 		return fmt.Errorf("content conviction half life epochs must be positive: %d", op.ContentConvictionHalfLifeEpochs)
@@ -1327,9 +1399,6 @@ func (op RepOperationalParams) Validate() error {
 			"max conviction share per member must be at least 1/3 so three independent stakers can meet the full conviction threshold: %s",
 			op.MaxConvictionSharePerMember,
 		)
-	}
-	if op.InvitationStakeBurnRate.IsNegative() {
-		return fmt.Errorf("invitation stake burn rate cannot be negative: %s", op.InvitationStakeBurnRate)
 	}
 	if op.JurorRewardRate.IsNil() || op.JurorRewardRate.IsNegative() ||
 		op.JurorRewardRate.GT(math.LegacyOneDec()) {
@@ -1467,9 +1536,6 @@ func (op RepOperationalParams) Validate() error {
 	if op.AbandonedJurySeatPenalty.IsNil() || op.AbandonedJurySeatPenalty.IsNegative() {
 		return fmt.Errorf("abandoned jury seat penalty cannot be negative: %s", op.AbandonedJurySeatPenalty)
 	}
-	if op.InvitationStakeBurnRate.GTE(math.LegacyOneDec()) {
-		return fmt.Errorf("invitation stake burn rate must be less than 1: %s", op.InvitationStakeBurnRate)
-	}
 	if op.MaxReputationGainPerEpoch.IsNegative() {
 		return fmt.Errorf("max reputation gain per epoch cannot be negative: %s", op.MaxReputationGainPerEpoch)
 	}
@@ -1536,6 +1602,9 @@ func (op RepOperationalParams) Validate() error {
 	}
 	if op.MinAppealRate.IsNegative() || op.MinAppealRate.GT(math.LegacyOneDec()) {
 		return fmt.Errorf("min appeal rate must be in [0,1]: %s", op.MinAppealRate)
+	}
+	if err := validateMinAppealsForAccuracy(op.MinAppealsForAccuracy); err != nil {
+		return err
 	}
 	if op.SentinelAccuracyWindowEpochs == 0 || op.SentinelAccuracyWindowEpochs > MaxSentinelAccuracyWindowEpochs {
 		return fmt.Errorf("sentinel accuracy window epochs must be in [1,%d]: %d", MaxSentinelAccuracyWindowEpochs, op.SentinelAccuracyWindowEpochs)
@@ -1630,7 +1699,6 @@ func (p Params) ApplyOperationalParams(op RepOperationalParams) Params {
 	// Anti-gaming
 	p.ReputationDecayRate = op.ReputationDecayRate
 	p.MaxConvictionSharePerMember = op.MaxConvictionSharePerMember
-	p.InvitationStakeBurnRate = op.InvitationStakeBurnRate
 	p.MaxReputationGainPerEpoch = op.MaxReputationGainPerEpoch
 	p.AbandonedJurySeatPenalty = op.AbandonedJurySeatPenalty
 	p.JurorRewardRate = op.JurorRewardRate
@@ -1695,6 +1763,7 @@ func (p Params) ApplyOperationalParams(op RepOperationalParams) Params {
 	p.MinInitiativeBountyContribution = op.MinInitiativeBountyContribution
 	p.MaxInitiativeBountyContributions = op.MaxInitiativeBountyContributions
 	p.InitiativeBountyReclaimDelay = op.InitiativeBountyReclaimDelay
+	p.MinInitiativeSponsorship = op.MinInitiativeSponsorship
 	p.SentinelRewardPoolOverflowBurnRatio = op.SentinelRewardPoolOverflowBurnRatio
 	p.SentinelRewardEpochBlocks = op.SentinelRewardEpochBlocks
 	p.MinSentinelAccuracy = op.MinSentinelAccuracy
@@ -1788,7 +1857,6 @@ func (p Params) ExtractOperationalParams() RepOperationalParams {
 		// Anti-gaming
 		ReputationDecayRate:             p.ReputationDecayRate,
 		MaxConvictionSharePerMember:     p.MaxConvictionSharePerMember,
-		InvitationStakeBurnRate:         p.InvitationStakeBurnRate,
 		MaxReputationGainPerEpoch:       p.MaxReputationGainPerEpoch,
 		AbandonedJurySeatPenalty:        p.AbandonedJurySeatPenalty,
 		JurorRewardRate:                 p.JurorRewardRate,
@@ -1851,6 +1919,7 @@ func (p Params) ExtractOperationalParams() RepOperationalParams {
 		MinInitiativeBountyContribution:     p.MinInitiativeBountyContribution,
 		MaxInitiativeBountyContributions:    p.MaxInitiativeBountyContributions,
 		InitiativeBountyReclaimDelay:        p.InitiativeBountyReclaimDelay,
+		MinInitiativeSponsorship:            p.MinInitiativeSponsorship,
 		SentinelRewardEpochBlocks:           p.SentinelRewardEpochBlocks,
 		MinSentinelAccuracy:                 p.MinSentinelAccuracy,
 		MinAppealsForAccuracy:               p.MinAppealsForAccuracy,
@@ -2002,6 +2071,50 @@ func validateInitiativeBountyParams(ratio math.LegacyDec, perFunderEpoch, minCon
 	return nil
 }
 
+// validateMinAppealsForAccuracy requires at least one decided verdict before
+// an accuracy rate counts. The sentinel, reviewer and curator reward
+// distributions divide upheld verdicts by decided ones; at zero a holder with
+// nothing decided would pass the sample gate and divide by zero.
+func validateMinAppealsForAccuracy(minAppeals uint64) error {
+	if minAppeals == 0 {
+		return fmt.Errorf("min appeals for accuracy must be at least 1")
+	}
+	return nil
+}
+
+// DefaultMinInitiativeSponsorship is the smallest SPARK amount one
+// MsgSponsorInitiative may escrow: 1 SPARK, in base units of the bond denom.
+var DefaultMinInitiativeSponsorship = math.NewInt(1000000)
+
+// validateMinInitiativeSponsorship checks the sponsorship floor. Zero, or
+// unset on a record from before the param existed, disables sponsorship.
+func validateMinInitiativeSponsorship(minSponsorship math.Int) error {
+	if !minSponsorship.IsNil() && minSponsorship.IsNegative() {
+		return fmt.Errorf("min initiative sponsorship must be non-negative: %s", minSponsorship)
+	}
+	return nil
+}
+
+// TierMaxSpark returns the treasury SPARK cap of an initiative tier, zero
+// for an unknown tier or an unset cap.
+func (p Params) TierMaxSpark(tier InitiativeTier) math.Int {
+	var cfg TierConfig
+	switch tier {
+	case InitiativeTier_INITIATIVE_TIER_APPRENTICE:
+		cfg = p.ApprenticeTier
+	case InitiativeTier_INITIATIVE_TIER_STANDARD:
+		cfg = p.StandardTier
+	case InitiativeTier_INITIATIVE_TIER_EXPERT:
+		cfg = p.ExpertTier
+	case InitiativeTier_INITIATIVE_TIER_EPIC:
+		cfg = p.EpicTier
+	}
+	if cfg.MaxSpark.IsNil() || cfg.MaxSpark.IsNegative() {
+		return math.ZeroInt()
+	}
+	return cfg.MaxSpark
+}
+
 // migrationTimings groups the build-tag dependent windows of the member key
 // migration. Seconds except zkKeyActivationEpochs (rep epochs) and
 // revealMinBlocks (blocks).
@@ -2121,6 +2234,18 @@ func (p Params) validateMigrationParams() error {
 	}
 	if err := validateInterimDeadlineEpochs(p.InterimDeadlineEpochs, p.EpochBlocks); err != nil {
 		return err
+	}
+	if !p.SparkConvictionWeight.IsNil() && p.SparkConvictionWeight.IsNegative() {
+		return fmt.Errorf("spark_conviction_weight cannot be negative: %s", p.SparkConvictionWeight)
+	}
+	if !p.MaxSessionSparkReward.IsNil() && p.MaxSessionSparkReward.IsNegative() {
+		return fmt.Errorf("max_session_spark_reward cannot be negative: %s", p.MaxSessionSparkReward)
+	}
+	if !p.MaxSessionStakeAmount.IsNil() && p.MaxSessionStakeAmount.IsNegative() {
+		return fmt.Errorf("max_session_stake_amount cannot be negative: %s", p.MaxSessionStakeAmount)
+	}
+	if p.PostCompletionAuditBps > 10000 {
+		return fmt.Errorf("post_completion_audit_bps must be at most 10000: %d", p.PostCompletionAuditBps)
 	}
 	return nil
 }

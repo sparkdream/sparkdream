@@ -111,3 +111,47 @@ func TestGenesisSkipsDeletedEphemeralInAuthorIndex(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, has, "deleted post still queued for the TTL prune")
 }
+
+// A locked thread that was later soft-deleted keeps its entry in LockedRoots
+// on the live chain: neither delete path unindexes it and the LockedThreads
+// query filters on Locked alone. An import must rebuild that entry, or the
+// imported store differs from the exported one (TestAppImportExport). The
+// deleted root still leaves RootsByCategory, where DELETED is terminal.
+func TestGenesisKeepsDeletedLockedRootInLockedIndex(t *testing.T) {
+	f := initFixture(t)
+	const categoryID = uint64(1)
+	posts := []types.Post{
+		{PostId: 1, CategoryId: categoryID, Locked: true, Status: types.PostStatus_POST_STATUS_DELETED, MediaRulesVersion: commontypes.MediaRulesVersion},
+		{PostId: 2, CategoryId: categoryID, Locked: true, Status: types.PostStatus_POST_STATUS_ACTIVE, MediaRulesVersion: commontypes.MediaRulesVersion},
+		{PostId: 3, CategoryId: categoryID, Status: types.PostStatus_POST_STATUS_ACTIVE, MediaRulesVersion: commontypes.MediaRulesVersion},
+		// A locked flag on a reply is never indexed: only roots are threads.
+		{PostId: 4, CategoryId: categoryID, ParentId: 2, RootId: 2, Locked: true, Status: types.PostStatus_POST_STATUS_ACTIVE, MediaRulesVersion: commontypes.MediaRulesVersion},
+	}
+	// The state a live chain reaches: posts 1 and 2 were locked, then post 1
+	// was deleted, which took it out of the category index only.
+	for _, p := range posts {
+		require.NoError(t, f.keeper.Post.Set(f.ctx, p.PostId, p))
+	}
+	for _, id := range []uint64{1, 2} {
+		require.NoError(t, f.keeper.LockedRoots.Set(f.ctx, id))
+	}
+	for _, id := range []uint64{2, 3} {
+		require.NoError(t, f.keeper.RootsByCategory.Set(f.ctx, collections.Join(categoryID, id)))
+	}
+
+	exported, err := f.keeper.ExportGenesis(f.ctx)
+	require.NoError(t, err)
+	g := initFixture(t)
+	require.NoError(t, g.keeper.InitGenesis(g.ctx, *exported))
+
+	for id, want := range map[uint64]bool{1: true, 2: true, 3: false, 4: false} {
+		has, err := g.keeper.LockedRoots.Has(g.ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, want, has, "LockedRoots post %d", id)
+	}
+	for id, want := range map[uint64]bool{1: false, 2: true, 3: true, 4: false} {
+		has, err := g.keeper.RootsByCategory.Has(g.ctx, collections.Join(categoryID, id))
+		require.NoError(t, err)
+		require.Equal(t, want, has, "RootsByCategory post %d", id)
+	}
+}

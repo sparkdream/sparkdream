@@ -101,14 +101,25 @@ func (k Keeper) DistributeReviewerRewards(ctx context.Context) error {
 		addr := key.K2()
 		allReviewers = append(allReviewers, addr)
 
-		// Only a role actively backing liability earns from the pool. RECOVERY,
-		// UNBONDING and DEMOTED all mean the bond is not standing behind new
-		// verdicts.
-		if br.BondStatus != types.BondedRoleStatus_BONDED_ROLE_STATUS_NORMAL {
+		// Only a role actively backing liability earns from the pool: NORMAL,
+		// or UNBONDING while the staying bond still covers the minimum (a
+		// partial unbond, or the idle-bond sweep releasing excess above
+		// max_bond). RECOVERY and DEMOTED mean the bond is not standing
+		// behind new verdicts.
+		if !k.roleBacksNewWork(ctx, types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, br) {
 			return false, nil
 		}
 
-		if _, raErr := k.GetRoleActivity(ctx, types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, addr); raErr != nil {
+		ra, raErr := k.GetRoleActivity(ctx, types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, addr)
+		if raErr != nil {
+			return false, nil
+		}
+
+		// Gate: active review work in the epoch being paid for. Without an
+		// epoch-activity floor, a single upheld challenge in the rolling window
+		// would pay passively every epoch until the window expires.
+		if params.MinEpochActivityForReward > 0 &&
+			ra.EpochActions[types.ActionKindInitiativeReview] < params.MinEpochActivityForReward {
 			return false, nil
 		}
 
@@ -118,10 +129,15 @@ func (k Keeper) DistributeReviewerRewards(ctx context.Context) error {
 		upheld, overturned := k.GetRoleWindowedAccuracy(
 			ctx, types.RoleType_ROLE_TYPE_INITIATIVE_REVIEWER, addr, epochNum, params.ReviewerAccuracyWindowEpochs)
 		decided := upheld + overturned
-		if decided == 0 {
-			// No contested verdict in the window. Unchallenged work is not
-			// evidence of accuracy — treating it as such would pay most for
-			// reviewing whatever nobody bothers to challenge.
+		minDecided := params.MinAppealsForAccuracy
+		if minDecided == 0 {
+			minDecided = 1
+		}
+		if decided < minDecided {
+			// Below the contested-verdict sample floor. Requiring a real
+			// sample (matching sentinels' MinAppealsForAccuracy) prevents a
+			// single staged losing challenge from converting a 50 DREAM stake
+			// into repeated SPARK payouts across the whole window.
 			return false, nil
 		}
 
@@ -168,7 +184,9 @@ func (k Keeper) DistributeReviewerRewards(ctx context.Context) error {
 		))
 	default:
 		for _, c := range eligible {
-			allocation := c.score.Quo(totalScore).MulInt(pool).TruncateInt()
+			// A holder's pro-rata share is capped (max_role_reward_per_holder_per_epoch);
+			// what the cap withholds stays in the pool.
+			allocation := params.CapRoleReward(c.score.Quo(totalScore).MulInt(pool).TruncateInt(), k.reviewerRewardEpochBlocks(params))
 			if !allocation.IsPositive() {
 				continue
 			}

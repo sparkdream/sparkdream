@@ -8,6 +8,7 @@ import (
 
 	"sparkdream/x/commons/types"
 
+	"cosmossdk.io/collections"
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
@@ -272,6 +273,11 @@ func (k msgServer) RegisterGroup(goCtx context.Context, msg *types.MsgRegisterGr
 	}
 	if err := k.PolicyToName.Set(ctx, policyAddrStr, msg.Name); err != nil {
 		return nil, errorsmod.Wrap(err, "failed to set policy index")
+	}
+	if group.ParentPolicyAddress != "" {
+		if err := k.GroupsByParent.Set(ctx, collections.Join(group.ParentPolicyAddress, msg.Name)); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to set parent-child group index")
+		}
 	}
 	if err := k.syncGoldenShareWeight(ctx, msg.Name); err != nil {
 		return nil, err

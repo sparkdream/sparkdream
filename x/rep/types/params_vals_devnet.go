@@ -23,8 +23,8 @@ func getTrustLevelConfig() TrustLevelConfig {
 		CoreMinRep:                   math.LegacyNewDec(500), // production: 1000
 		CoreMinSeasons:               1,                      // production: 2
 		NewInvitationCredits:         0,
-		ProvisionalInvitationCredits: 5,  // mainnet: 3, testnet: 4
-		EstablishedInvitationCredits: 10, // mainnet: 6, testnet: 8
+		ProvisionalInvitationCredits: 5,  // mainnet: 5 (bootstrap), testnet: 4
+		EstablishedInvitationCredits: 10, // mainnet: 10 (bootstrap), testnet: 8
 		TrustedInvitationCredits:     18, // mainnet: 10, testnet: 14
 		CoreInvitationCredits:        40, // mainnet: 20, testnet: 30
 	}
@@ -118,3 +118,39 @@ func getMaxAnonymousActionWindow() time.Duration { return 6 * time.Hour }
 // max_pending_epochs (6) have passed, so seven intervals keep an honest
 // beacon from ever forcing a fallback.
 func getJuryBeaconWaitEpochs() uint64 { return 7 }
+
+// getDefaultRoleInactivityUnbondEpochs is how many consecutive epochs a
+// bonded-role holder may stay idle, while other holders of the role act,
+// before the uncommitted bond is queued for unbonding (about a month).
+func getDefaultRoleInactivityUnbondEpochs() uint64 {
+	return 30
+}
+
+// getDefaultMaxRoleBond returns the default bond cap for a role, given in
+// whole DREAM, as a micro-DREAM string.
+func getDefaultMaxRoleBond(dream int64) string {
+	return math.NewInt(dream).MulRaw(1_000_000).String()
+}
+
+// getMaxRoleRewardPerHolderPerEpoch is the per-holder role pay cap.
+func getMaxRoleRewardPerHolderPerEpoch() math.Int {
+	return ProductionMaxRoleRewardPerHolderPerEpoch
+}
+
+// getNewMemberExternalConvictionWeight and its PROVISIONAL counterpart are
+// the trust-level weights of external conviction.
+func getNewMemberExternalConvictionWeight() math.LegacyDec {
+	return ProductionNewMemberExternalConvictionWeight
+}
+
+func getProvisionalMemberExternalConvictionWeight() math.LegacyDec {
+	return ProductionProvisionalMemberExternalConvictionWeight
+}
+
+// getSeasonRescale: this network's season length does not change in the
+// forum-category-index upgrade (see SeasonRescale).
+func getSeasonRescale() (SeasonRescale, bool) { return SeasonRescale{}, false }
+
+func getEstablishedMinReviewedInitiatives() uint32 { return 2 }
+
+func getPostCompletionAuditBps() uint32 { return 1000 }

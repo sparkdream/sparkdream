@@ -271,7 +271,9 @@ accuracy freshness as handled by the window rather than by decay.
   `SameMember`, not its inviter or invitee), never for the sentinel's own
   reply, never for a reply the thread author wrote (the proposal itself is
   refused, `ErrCannotCurateSelfAnswer`), and at most
-  `MaxRewardedCurationsPerEpoch` (10) per sentinel reward epoch. This keeps self-curation from diluting overturned hides in the
-  window. An upheld curation never resets `consecutive_overturns` (x/rep
-  `UpheldKeepsStreak`), so curations cannot hold off streak demotion.
+  `MaxRewardedCurationsPerEpoch` (10) per sentinel reward epoch. An upheld
+  curation never resets `consecutive_overturns` and does not credit the
+  contested-verdict accuracy ring or `epoch_appeals_resolved` (x/rep
+  `UpheldKeepsStreak`), so mutual curations cannot hold off streak demotion or
+  manufacture sentinel SPARK-pool eligibility without real moderation appeals.
 

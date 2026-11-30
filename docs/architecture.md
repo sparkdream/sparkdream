@@ -13,7 +13,7 @@ All content on the chain is public domain: submitting it dedicates it under CC0 
 │                           SPARK DREAM                                   │
 │                        Cosmos SDK Appchain                              │
 │                                                                         │
-│  18 custom modules · Dual tokens (SPARK/DREAM) · Shielded execution     │
+│  20 custom modules · Dual tokens (SPARK/DREAM) · Shielded execution     │
 └─────────────────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -76,9 +76,14 @@ All content on the chain is public domain: submitting it dedicates it under CC0 
 │    │                       │                        │                   │
 │  Posts, Replies          Threads, Categories      Curated Collections   │
 │  Reactions               Sentinel Moderation      Collaborators         │
-│  Ephemeral TTL           Bounties, Tag Budgets    Curator Bonding       │
+│  Ephemeral TTL           Bounties, Post Stakes    Curator Bonding       │
 │  Pin/Hide System         Appeals, Archival        Endorsements          │
 │  Shield-Aware            Shield-Aware             Shield-Aware          │
+│                                                                         │
+│  x/artifact                                                             │
+│    │                                                                    │
+│  NFT Classes and Editions, Inbox Receive Policies, Listings, Offers,    │
+│  Auctions, Rentals, Crafting, Renderers (x/gnovm)                       │
 └─────────────────────────────────────────────────────────────────────────┘
                               │
                               ▼
@@ -94,6 +99,12 @@ All content on the chain is public domain: submitting it dedicates it under CC0 
 │                      Replaces authz/        TLE Threshold Encryption    │
 │                        feegrant             Module-Paid Gas             │
 │                                             Centralized Nullifiers      │
+│                                                                         │
+│  x/vault                         x/storage                              │
+│    │                               │                                    │
+│  Shared Keyless Accounts         Paid Permanent Copies on Arweave       │
+│  Weighted, Rotatable Signers     Operator and Scanner Approvals         │
+│  On-Chain Approvals              Escrowed Copy Fee                      │
 └─────────────────────────────────────────────────────────────────────────┘
                               │
                               ▼
@@ -102,8 +113,8 @@ All content on the chain is public domain: submitting it dedicates it under CC0 
 ├─────────────────────────────────────────────────────────────────────────┤
 │  x/service                                                              │
 │    │                                                                    │
-│  SPARK-Bonded Off-Chain Operators (federation bridges, future:          │
-│    Akash funders, storage pinning, external RPC, ...)                   │
+│  SPARK-Bonded Off-Chain Operators (federation bridges, content          │
+│    scanners, storage operators, chain archivers)                        │
 │  Per-Service-Type Configs        Two-Tier Slashing (controller / jury)  │
 │  Underfunded → UNBONDING grace   Per-Peer Controllers (Decision 2)      │
 │  Tier-1 Escrow + Contest         OpenSystemReport (privileged callers)  │
@@ -122,7 +133,7 @@ All content on the chain is public domain: submitting it dedicates it under CC0 
 │  Content Verification (verifiers)Reputation Bridging (IBC)               │
 │  ActivityPub / AT Protocol       BridgeBindings (endpoint + stats);      │
 │    Bridges (off-chain relayers)    bond/status/slash owned by x/service  │
-│  x/split Compensation (SPARK)    Sovereignty-First (bilateral only)      │
+│  Community-Pool Pay (SPARK)      Sovereignty-First (bilateral only)      │
 │  Anonymous arbiter quorum        No cross-chain tokens (SPARK/DREAM)     │
 │    (x/shield)                    Verifiers: DREAM-bond via x/rep         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -132,24 +143,30 @@ All content on the chain is public domain: submitting it dedicates it under CC0 
 
 | Module | Messages | Queries | EndBlocker | BeginBlocker | Purpose |
 |--------|----------|---------|------------|--------------|---------|
-| x/commons | 24 | 11 | 2 phases | — | Three Pillars governance, anonymous proposals, RecurringSpend wrappers (host in x/session) |
+| x/commons | 32 | 21 | 4 phases | — | Three Pillars governance, anonymous proposals, RecurringSpend wrappers (host in x/session) |
 | x/split | 1 | 3 | — | BeginBlock | Automated revenue distribution |
 | x/futarchy | 7 | 4 | Yes | — | LMSR prediction markets, elastic tenure |
 | x/ecosystem | 2 | 1 | — | — | Governance-gated ecosystem treasury |
-| x/rep | 31 | 38 | 12 phases | — | Reputation, DREAM, trust tree, ZK keys |
-| x/season | 43 | 72 | — | 3 phases | Seasons, XP, guilds, quests, retro funding |
+| x/rep | 75 | 97 | Yes (capped phases) | Yes | Reputation, DREAM, projects and initiatives (DREAM minted, SPARK escrowed by treasuries and sponsors), tags, bonded roles, juries, trust tree, ZK keys, member key migration |
+| x/season | 43 | 68 | Yes | Yes (phases) | Seasons, XP, guilds, quests, retro funding |
 | x/reveal | 10 | 11 | Yes | — | Progressive open-source, tranched funding |
-| x/blog | 18 | 11 | 2 phases | — | Blog posts, replies, reactions; strict-separation Pin / MakePermanent; membership-driven promotion queue |
-| x/forum | 49 | 73 | 4 phases | — | Discussion threads, moderation, bounties |
-| x/collect | 29 | 25 | 6 phases | — | Curated collections, curation, endorsements |
-| x/name | 8 | 6 | — | Yes | Human-readable identity registry |
-| x/shield | 5 | 17 | Yes | Yes | Shielded execution, ZK proofs, TLE, DKG |
-| x/session | 11 | 8 | 3 passes | — | Unified grant registry (SessionKey / RecurringPull / SpendingAllowance / ScheduledOneshot), claim hooks |
-| x/service | 13 | 10 | 4 sweeps | — | SPARK-bonded off-chain operators (federation bridges, future external services); two-tier slashing, per-peer controllers, system reports |
-| x/federation | 24 | 17 | 12 phases | — | Cross-chain content, reputation bridging, identity linking, verification (bridge bond/slash delegated to x/service) |
+| x/blog | 20 | 15 | 2 phases | — | Blog posts, replies, reactions; strict-separation Pin / MakePermanent; membership-driven promotion queue |
+| x/forum | 40 | 50 | Yes (capped phases) | — | Discussion threads, moderation, bounties |
+| x/collect | 31 | 26 | 8 phases | — | Curated collections, curation, endorsements |
+| x/name | 12 | 8 | — | Yes | Human-readable identity registry |
+| x/shield | 5 | 18 | Yes | Yes | Shielded execution, ZK proofs, TLE, DKG |
+| x/session | 13 | 10 | 3 passes | — | Unified grant registry (SessionKey / RecurringPull / SpendingAllowance / ScheduledOneshot / SignIn), grantee consent, claim hooks |
+| x/service | 15 | 12 | Yes (gas-bounded sweeps) | — | SPARK-bonded off-chain operators (federation bridges, content scanners, storage operators, chain archivers); two-tier slashing, per-operator controllers, system reports, liveness checkpoints |
+| x/federation | 28 | 20 | 12 phases | Yes | Cross-chain content, reputation bridging, identity linking, verification (bridge bond/slash delegated to x/service) |
 | x/identity | 0 | 3 | — | — | Per-chain identity (bond_denom, dream_denom, symbols, decimals); genesis-only immutable, no Msg surface |
 | x/guardian | 1 | 1 | — | — | Authority proxy for SDK modules (auth, bank, mint, staking, distribution, gov, slashing, consensus); single `MsgExec` with per-msg-type field filters |
-| x/common | — | — | — | — | Shared types (tags, flags, moderation) |
+| x/artifact | 70 | 41 | Yes | — | Clean-room NFT classes and editions, inbox receive policies, listings, offers, auctions, rentals, crafting, renderers |
+| x/vault | 10 | 10 | Yes | — | Shared keyless accounts with weighted, rotatable signers and on-chain approvals |
+| x/storage | 18 | 14 | Yes | — | Paid permanent copies of off-chain files on Arweave: requests, escrowed copy fee, operator and scanner approvals |
+| x/sparkdream | 1 | 2 | — | — | Namespace anchor; hosts the chain-wide `content_license` query |
+| x/common | — | — | — | — | Shared types (tags, flags, moderation, media labels, content license); not a module |
+
+Message and query counts are the `rpc` entries of each module's `tx.proto` and `query.proto`.
 
 ## Core Module Architecture
 
@@ -163,25 +180,29 @@ All content on the chain is public domain: submitting it dedicates it under CC0 
 - **Hierarchy:** Enforces parent-child trust chains (Gov → Council → Committee) and prevents cyclic dependencies.
 - **Funding:** Automatically registers the group with `x/split` to receive `FundingWeight` share of revenue.
 - **Accountability:** Initializes "Elastic Tenure" by triggering the first "Confidence Vote" market via `x/futarchy`.
-- **Permissions:** Uses `AllowedMessages` to restrict council powers (e.g., only Technical Council can run `MsgSoftwareUpgrade`).
+- **Permissions:** Uses `AllowedMessages` to restrict council powers (e.g., only the Technical Council holds `MsgForceUpgrade`).
+
+**Paying contributors from a treasury:** the three councils and their Operations Committees hold x/rep's `MsgApproveProjectBudget` and `MsgSponsorInitiative` / `MsgReclaimSponsorship`. When one of them approves a project with `approved_spark`, or sponsors an initiative, x/rep calls commons' `CheckSpendPreconditions` before it moves the SPARK, so the amount passes the same gates as `MsgSpendFromCommons` (activation, term, `MaxSpendPerEpoch`: 10,000 SPARK per epoch for an Operations Committee and 500,000 for a council at the bootstrap values) and is debited from the same epoch bucket.
 
 **Native Proposals:** `SubmitProposal` → `VoteProposal` → `ExecuteProposal` with early acceptance when threshold met, configurable `MinExecutionPeriod`.
 
 **Anonymous Governance:** `SubmitAnonymousProposal` and the secret-ballot votes `AnonymousVoteProposal` / `AnonymousVotePoll` are shield-aware messages routed via x/shield's `MsgShieldedExec`. A secret ballot is proven against a snapshot of the group's members (`PROOF_DOMAIN_GROUP_TREE`), and a proposal is voted either openly or by secret ballot, never both. Groups also run non-binding polls (`MsgOpenPoll`).
 
-**Recurring Spends (hosted in x/session as RECURRING_PULL grants):** `MsgScheduleRecurringSpend` / `MsgCancelRecurringSpend` / `MsgClaimRecurringSpend` / `MsgDeclineRecurringSpend` are wire-compatible wrappers over the unified grant registry — `Schedule → CreateGrantOnBehalfOf`, `Cancel → RevokeGrantInternal`, `Decline → DeclineGrantInternal`, `Claim → ClaimRecurringPullForGrantee`. The legacy `RecurringSpends*` collections and the three duplicated params (`MinRecurringPeriodSeconds`, `MaxRecurringDurationSeconds`, `MaxActiveRecurringSpendsPerGroup`) are gone (proto `reserved 2, 3, 4` in [params.proto](../proto/sparkdream/commons/v1/params.proto)). Council activation, term-expiry, and per-epoch rate-limit gates apply to every council-policy claim via `SessionClaimHook` (PreCheck + PostCommit). Cancelled and declined schedules return `NotFound` post-migration — audit trail is the `grant_revoked` / `grant_declined` events.
+**Recurring Spends (hosted in x/session as RECURRING_PULL grants):** `MsgScheduleRecurringSpend` / `MsgCancelRecurringSpend` / `MsgClaimRecurringSpend` / `MsgDeclineRecurringSpend` are wire-compatible wrappers over the unified grant registry — `Schedule → CreateGrantOnBehalfOf`, `Cancel → RevokeGrantInternal`, `Decline → DeclineGrantInternal`, `Claim → ClaimRecurringPullForGrantee`. The legacy `RecurringSpends*` collections and the three duplicated params (`MinRecurringPeriodSeconds`, `MaxRecurringDurationSeconds`, `MaxActiveRecurringSpendsPerGroup`) are gone ([params.proto](../proto/sparkdream/commons/v1/params.proto) is down to `proposal_fee = 1`). Council activation, term-expiry, and per-epoch rate-limit gates apply to every council-policy claim via `SessionClaimHook` (PreCheck + PostCommit). Cancelled and declined schedules return `NotFound` post-migration — audit trail is the `grant_revoked` / `grant_declined` events.
 
-**Treasury Accounting:** `MintToTreasury` (enforces per-epoch cap, advances `SeasonMinted` + `SeasonTreasuryInflow`), `PayDREAMFromTreasuryFirst` (drains treasury when the flag is on, mints shortfall, fires referral on the combined total via `referralMintingKey` guard), `CreditDREAM` (mint-cap-free, referral-silent, emits `credit_dream{source=treasury}`), `AddToTreasury` / `SpendFromTreasury` advance inflow/outflow counters. Wired into `CompleteInitiative` (10% treasury share now actually credited) and into both interim payment paths + x/season's retro-PGF distribution via `PayRetroPgfReward`.
+**DREAM Treasury Accounting (x/rep keeper):** `MintToTreasury` (enforces per-epoch cap, advances `SeasonMinted` + `SeasonTreasuryInflow`), `PayDREAMFromTreasuryFirst` (drains treasury when the flag is on, mints shortfall, fires referral on the combined total via `referralMintingKey` guard), `CreditDREAM` (mint-cap-free, referral-silent, emits `credit_dream{source=treasury}`), `AddToTreasury` / `SpendFromTreasury` advance inflow/outflow counters. Wired into `CompleteInitiative` (10% treasury share now actually credited) and into both interim payment paths + x/season's retro-PGF distribution via `PayRetroPgfReward`.
 
-**Messages (24):** `register_group`, `renew_group`, `update_group_members`, `update_group_config`, `delete_group`, `spend_from_commons`, `policy_permissions` (create/update/delete), `force_upgrade`, `emergency_cancel_gov_proposal`, `veto_group_proposals`, `submit_proposal`, `vote_proposal`, `execute_proposal`, `submit_anonymous_proposal`, `anonymous_vote_proposal`, `create_category`, `delete_category`, `schedule_recurring_spend`, `cancel_recurring_spend`, `claim_recurring_spend`, `decline_recurring_spend`, `update_params`
+**Messages (32):** `update_params`, `spend_from_commons`, `emergency_cancel_gov_proposal`, `create_policy_permissions`, `update_policy_permissions`, `delete_policy_permissions`, `register_group`, `renew_group`, `update_group_members`, `update_group_config`, `force_upgrade`, `delete_group`, `veto_group_proposals`, `submit_proposal`, `vote_proposal`, `execute_proposal`, `submit_anonymous_proposal`, `anonymous_vote_proposal`, `create_category`, `delete_category`, `schedule_recurring_spend`, `cancel_recurring_spend`, `claim_recurring_spend`, `decline_recurring_spend`, `open_poll`, `vote_poll`, `anonymous_vote_poll`, `cancel_poll`, `delegate_treasury`, `undelegate_treasury`, `redelegate_treasury`, `withdraw_treasury_rewards`
 
-**Queries (11):** `params`, `get_policy_permissions`, `list_policy_permissions`, `get_decision_policy`, `list_decision_policies`, `get_group`, `list_groups`, `get_council_members`, `get_proposal`, `list_proposals`, `get_proposal_votes`
+**Queries (21):** `params`, `get_policy_permissions`, `list_policy_permissions`, `get_decision_policy`, `list_decision_policies`, `get_group`, `list_groups`, `get_council_members`, `get_proposal`, `list_proposals`, `get_proposal_votes`, `get_category`, `list_category`, `get_recurring_spend`, `list_recurring_spends`, `get_poll`, `list_polls`, `get_poll_votes`, `get_proposal_voter_tree`, `get_poll_voter_tree`, `treasury_stake`
 
 The `get_decision_policy` and `list_decision_policies` queries expose each council policy's voting rules — `policy_type` ("percentage" or "threshold"), `threshold`, `voting_period` (seconds), and `min_execution_period` (seconds between acceptance and earliest execution). These complement `get_policy_permissions` (allowed message types per policy) and round out the public surface for council configuration: every council has a `Group` (identity), `PolicyPermissions` (what it can do), and a `DecisionPolicy` (how it votes).
 
-**EndBlocker (2 phases):**
-1. Market trigger queue — schedules and fires futarchy confidence vote markets for groups
-2. Proposal finalization — tallies votes for proposals past their voting deadline and sets status to ACCEPTED or REJECTED
+**EndBlocker (4 phases):**
+1. Proposal finalization — tallies votes for proposals past their voting deadline and sets status to ACCEPTED or REJECTED
+2. Poll closing — closes non-binding polls past their end time
+3. Treasury wind-downs — unbonds the stake of deleted groups and sweeps it to the parent
+4. Market trigger queue — schedules and fires futarchy confidence vote markets for groups
 
 ### x/split (The Treasury)
 
@@ -284,41 +305,54 @@ Separate from the `x/split` distribution pipeline, this module holds funds for e
 
 **Key Features:**
 - **Member lifecycle:** Invitation-based membership with 5 trust levels and "zeroing" instead of banning
-- **DREAM token:** Minting via initiative completion, burning via slashing/decay/transfer tax, limited transfers (tips/gifts only)
-- **Reputation:** Per-tag scores with seasonal resets, anti-gaming caps (0.5%/epoch decay, 33% max conviction share, 50 rep/tag/epoch cap)
+- **DREAM token:** Minting via initiative completion, burning via slashing/decay/transfer tax, limited transfers (tips, gifts to invitees, initiative bounties)
+- **Reputation:** Per-tag scores with seasonal resets, anti-gaming caps (0.5%/epoch decay, 35% max conviction share, 50 rep/tag/epoch cap)
 - **Forum-earned reputation:** A second per-tag pool (`Member.forum_rep_per_tag`) credited by x/forum post-conviction stakes, stored separately from verified-work `reputation_scores`. Asymmetric trust ladder — forum rep counts toward the `NEW → PROVISIONAL` and `PROVISIONAL → ESTABLISHED` thresholds only; it is excluded from `ESTABLISHED → TRUSTED` and `TRUSTED → CORE`, which gate on verified-work rep alone (forum participation is legitimate early contribution but cheaper to game than initiative output). Slashable on confirmed hide of the post that produced it; archived to `lifetime_forum_rep_per_tag` (display-only) and cleared on season transition. Keeper surface: `AddForumRep` / `DeductForumRep` / `GetForumRep` / `SumForumRep`
-- **Projects & initiatives:** Council-approved budgets, tiered initiatives (Apprentice/Standard/Expert/Epic), conviction-based completion
+- **Projects & initiatives:** Council-approved budgets, tiered initiatives (Apprentice/Standard/Expert/Epic), conviction-based completion. Budget-backed projects are approved by the project council's Operations Committee or by the council itself; permissionless projects need no approval and mint their initiatives' DREAM on completion
+- **SPARK pay** (`x/rep/keeper/spark_pay.go`, spec "SPARK Pay"): SPARK reaches contributors without being minted. A project approved with `approved_spark` has that SPARK moved from the approving treasury into a rep escrow sub-address, through x/commons' spend gates (it counts against the body's `MaxSpendPerEpoch`); each initiative reserves a `spark_reward` from it, bounded by the initiative's DREAM share of the project and by its tier's `max_spark` (20 / 200 / 1,200 / 8,000 SPARK), and the assignee is paid on completion. The unspent remainder returns to the treasury when the project is completed or cancelled. Any active member or group may also sponsor one initiative with its own SPARK (`MsgSponsorInitiative`, reclaimable while the initiative is unassigned), which is the only SPARK route for permissionless work. Paid liquid and in full on `COMPLETED`, refunded on `CLOSED` or `REJECTED`; invariants `project-spark-escrow` and `sponsorship-escrow`
 - **Conviction staking:** Time-weighted engagement (half-life: 7 epochs), 50% external conviction requirement
-- **Challenges:** Named + anonymous (via x/shield, no DREAM stake), jury resolution (5 members, 67% supermajority)
+- **Challenges:** Challenger stakes DREAM (min 50); an empty or missing response concedes, otherwise a jury decides (5 members drawn in the next BeginBlocker from the x/shield randomness beacon, 67% supermajority). The anonymous path through x/shield is registered but inactive
 - **Content challenges:** Cross-module author bonds, slashable on moderation (50% to challenger)
 - **Interim compensation:** Fixed-rate delegated duties (Simple 50 → Expert 1,000 DREAM), paid only when the Commons Operations Committee approves by proposal (`MsgApproveInterim` from the committee policy, never a single member)
-- **MasterChef staking rewards:** Epoch-based pool distribution (10% APY)
+- **MasterChef staking rewards:** Epoch-based distribution from a seasonal pool (at most 25,000 DREAM per season, yield capped at 0.05% of stake per epoch); stake records decay 0.025% per epoch
 - **Trust tree:** Persistent KV-based sparse Merkle tree (depth 20) of member ZK public keys + trust levels, rebuilt incrementally via EndBlocker dirty-member tracking
 - **ZK key registration:** Members register ZK public keys (`MsgRegisterZkPublicKey`) stored on Member proto (field 28: `bytes zk_public_key`), used as trust tree leaves via `MiMC(zk_public_key, trust_level)`
 - **Tag registry:** `Tag`, `ReservedTag`, `MsgCreateTag` (permissionless, ESTABLISHED+ trust, fee-burn), `TagReport`, `MsgReportTag`, `MsgResolveTagReport`; tag expiry GC in EndBlocker
 - **Tag budgets:** Five `*TagBudget*` messages for per-tag SPARK reward pools; awards delegate to x/forum via the narrow `ForumKeeper.GetPostAuthor`/`GetPostTags` interface
-- **Bonded-role accountability** (generic primitive for forum sentinels, collect curators, federation verifiers): `BondedRole(role_type, address)` record plus per-role `BondedRoleConfig`; `MsgBondRole`/`MsgUnbondRole` (role-typed); keeper surface `IsBondedRole`, `GetBondedRole`, `GetAvailableBond`, `ReserveBond`, `ReleaseBond`, `SlashBond`, `RecordActivity`, `SetBondStatus`, `SetBondedRoleConfig`, `GetBondedRoleConfig`. Role types: `ROLE_TYPE_CONTENT_SENTINEL`, `ROLE_TYPE_COLLECT_CURATOR`, `ROLE_TYPE_FEDERATION_VERIFIER`. DREAM-bond only — SPARK-staked roles like federation bridge operators keep their own primitives. See [bonded-role-generalization.md](untracked/bonded-role-generalization.md).
+- **Bonded-role accountability** (generic primitive for content sentinels, collect curators, federation verifiers, initiative reviewers): `BondedRole(role_type, address)` record plus per-role `BondedRoleConfig`; `MsgBondRole`/`MsgUnbondRole` (role-typed); keeper surface `IsBondedRole`, `GetBondedRole`, `GetAvailableBond`, `ReserveBond`, `ReleaseBond`, `SlashBond`, `RecordActivity`, `SetBondStatus`, `SetBondedRoleConfig`, `GetBondedRoleConfig`. Role types: `ROLE_TYPE_CONTENT_SENTINEL`, `ROLE_TYPE_COLLECT_CURATOR`, `ROLE_TYPE_FEDERATION_VERIFIER`, `ROLE_TYPE_INITIATIVE_REVIEWER`. DREAM-bond only — SPARK-staked roles like federation bridge operators keep their own primitives. See [bonded-role-generalization.md](untracked/bonded-role-generalization.md).
 - **Member accountability:** `MemberReport`, `MemberWarning`, `GovActionAppeal`, `JuryParticipation`, and the 5 member-report messages + `MsgAppealGovAction`; salvation counters live on the `Member` proto (`epoch_salvations`, `last_salvation_epoch`). A keeper-internal `IssueWarning` path lets downstream modules file a `MemberWarning` without a user-signed message — x/forum's `ExpireHiddenPosts` warns the promoter of an unappealed-hidden post, and x/collect uses it on confirmed hides
-- **Sentinel reward pool:** SPARK pool fed by split of forum spam taxes/edit fees and `UPHELD` appeal bonds, capped (`max_sentinel_reward_pool`) with overflow burn; epoch distribution is accuracy-weighted via `accuracy_rate * sqrt(appeals_resolved) + action bonuses`, pro-rata in `uspark`
-- **Gov-action appeal resolution:** two paths — `MsgResolveGovActionAppeal` (Commons Operations Committee policy via a proposal, Commons Council policy or x/gov; never a single member) and rep EndBlocker timeout; verdicts (`UPHELD`/`OVERTURNED`/`TIMEOUT`) drive appellant-bond burn/refund, sentinel `SlashBond(ROLE_TYPE_CONTENT_SENTINEL, ...)` on OVERTURNED, and forum counter updates via `RecordSentinelActionUpheld` / `RecordSentinelActionOverturned`
+- **Bonded-role reward pools:** one capped daily community-pool claim in BeginBlock (a share of inflation, `role_reward_inflation_share`) is divided by headroom across the content-sentinel, initiative-reviewer, collect-curator and federation-verifier SPARK pools; each pool is distributed and its overflow burned in the EndBlocker
+- **Sentinel reward pool:** SPARK pool fed by that claim, half of forum spam taxes/edit fees and `UPHELD` appeal bonds, capped (`max_sentinel_reward_pool`) with overflow burn; epoch distribution is accuracy-weighted via `accuracy_rate * sqrt(appeals_resolved) + action bonuses`, pro-rata in `uspark`
+- **Gov-action appeal resolution:** three paths — the seated jury's verdict, `MsgResolveGovActionAppeal` (Commons Operations Committee policy via a proposal, Commons Council policy or x/gov; never a single member) and rep EndBlocker timeout; verdicts (`UPHELD`/`OVERTURNED`/`TIMEOUT`) drive appellant-bond burn/refund, sentinel `SlashBond(ROLE_TYPE_CONTENT_SENTINEL, ...)` on OVERTURNED, and the shared `RoleActivity` record via `RecordRoleOutcome`
 
-**Messages (31):** `invite_member`, `accept_invitation`, `transfer_dream`, `propose_project`, `approve_project_budget`, `cancel_project`, `create_initiative`, `assign_initiative`, `submit_initiative_work`, `approve_initiative`, `complete_initiative`, `abandon_initiative`, `stake`, `unstake`, `claim_staking_rewards`, `compound_staking_rewards`, `create_challenge`, `respond_to_challenge`, `submit_juror_vote`, `submit_expert_testimony`, `challenge_content`, `respond_to_content_challenge`, `create_interim`, `assign_interim`, `submit_interim_work`, `approve_interim`, `complete_interim`, `abandon_interim`, `register_zk_public_key`, `update_params`, `update_operational_params`
+**Messages (75):** `update_params`, `update_operational_params`, `invite_member`, `accept_invitation`, `transfer_dream`, `create_interim`, `assign_interim`, `submit_interim_work`, `approve_interim`, `abandon_interim`, `complete_interim`, `propose_project`, `approve_project_budget`, `cancel_project`, `complete_project`, `create_initiative`, `assign_initiative`, `submit_initiative_work`, `approve_initiative`, `unassign_initiative`, `complete_initiative`, `stake`, `unstake`, `claim_staking_rewards`, `compound_staking_rewards`, `create_challenge`, `respond_to_challenge`, `submit_juror_vote`, `accept_jury_duty`, `submit_initiative_review`, `set_verification_policy`, `resolve_review_escalation`, `decline_jury_duty`, `fund_review_bounty`, `reclaim_review_bounty`, `submit_expert_testimony`, `invite_expert_witness`, `challenge_content`, `respond_to_content_challenge`, `register_zk_public_key`, `create_tag`, `report_tag`, `resolve_tag_report`, `create_tag_budget`, `award_from_tag_budget`, `top_up_tag_budget`, `toggle_tag_budget`, `withdraw_tag_budget`, `bond_role`, `unbond_role`, `cancel_unbond_role`, `report_member`, `cosign_member_report`, `resolve_member_report`, `defend_member_report`, `appeal_gov_action`, `resolve_gov_action_appeal`, `close_initiative`, `fund_initiative_bounty`, `reclaim_initiative_bounty`, `revoke_invitation`, `request_migration`, `accept_migration`, `cancel_migration`, `set_recovery_commitment`, `remove_recovery_commitment`, `commit_recovery`, `reveal_recovery`, `object_migration`, `sweep_tombstone`, `force_migration`, `clear_zk_public_key`, `endorse_expert_witness`, `sponsor_initiative`, `reclaim_sponsorship`
 
-**Queries (81 total; selected below):** `params`, member CRUD (2), invitation CRUD (2), project CRUD (2), initiative CRUD (2), stake CRUD (2), challenge CRUD (2), jury_review CRUD (2), interim CRUD (2), interim_template CRUD (2), plus specialized: `members_by_trust_level`, `invitations_by_inviter`, `interims_by_assignee`, `interims_by_type`, `interims_by_reference`, `projects_by_council`, `projects_by_creator`, `initiatives_by_project`, `initiatives_by_assignee`, `initiatives_by_creator`, `available_initiatives`, `stakes_by_staker`, `stakes_by_target`, `initiative_conviction`, `challenges_by_initiative`, `reputation`, `pending_stake_rewards`, `get_member_stake_pool`, `get_tag_stake_pool`, `get_project_stake_info`, `content_conviction`, `author_bond`, content_challenge CRUD (2), `content_challenges_by_target`, `content_by_initiative`
+**Queries (97):** `params`, `get_member`, `list_member`, `get_invitation`, `list_invitation`, `get_project`, `list_project`, `get_initiative`, `list_initiative`, `get_stake`, `list_stake`, `get_challenge`, `list_challenge`, `get_jury_review`, `list_jury_review`, `jury_reviews_by_juror`, `role_activity`, `get_interim`, `list_interim`, `members_by_trust_level`, `invitations_by_inviter`, `interims_by_assignee`, `interims_by_type`, `interims_by_reference`, `projects_by_council`, `initiatives_by_project`, `initiatives_by_assignee`, `initiatives_by_creator`, `projects_by_creator`, `available_initiatives`, `stakes_by_staker`, `stakes_by_target`, `initiative_conviction`, `challenges_by_initiative`, `reputation`, `pending_stake_rewards`, `get_member_stake_pool`, `get_tag_stake_pool`, `list_tag_stake_pools`, `get_project_stake_info`, `content_conviction`, `author_bond`, `get_content_challenge`, `list_content_challenge`, `content_challenges_by_target`, `content_by_initiative`, `dream_supply_stats`, `mint_burn_ratio`, `effective_apy`, `treasury_status`, `get_tag`, `list_tag`, `get_reserved_tag`, `list_reserved_tag`, `tag_exists`, `get_tag_report`, `list_tag_report`, `tag_reports`, `get_tag_budget`, `list_tag_budget`, `get_tag_budget_award`, `list_tag_budget_award`, `tag_budget_by_tag`, `tag_budgets`, `tag_budget_awards`, `bonded_role`, `bonded_roles_by_type`, `bonded_role_config`, `get_member_report`, `list_member_report`, `get_member_warning`, `list_member_warning`, `get_gov_action_appeal`, `list_gov_action_appeal`, `get_jury_participation`, `list_jury_participation`, `member_reports`, `member_warnings`, `member_standing`, `required_invitation_stake`, `author_bonds_by_type`, `initiative_reviews`, `review_bounty`, `escalated_reviews`, `role_reward_pools`, `initiative_bounty`, `trust_tree`, `canonical`, `aliases`, `member_migration`, `member_migrations`, `pending_migration`, `recovery_commitments`, `pending_migration_by_target`, `recovery_commit`, `recovery_commits_by_submitter`, `initiative_sponsorship`
 
-**EndBlocker (12 phases per block):**
-1. Update conviction for active initiatives
-2. Check initiative completion thresholds
-3. Finalize unchallenged initiatives
-4. DREAM decay (lazy, O(1) per block)
-5. Process expired challenge responses
-6. Process expired content challenge responses
-7. Process jury review deadlines
-8. Process assigned initiative deadlines
-9. Distribute staking rewards
-10. Trust levels (updated lazily on reputation/interim events)
-11. Process expired accountability (invitations)
+**BeginBlocker:**
+1. Fund the bonded-role reward pools from the community pool (capped daily claim)
+2. Seat queued jury draws (`PendingJuryDraws`), seeded by the x/shield randomness beacon
+
+**EndBlocker (capped phases per block):**
+1. DREAM decay: once per epoch, a bulk pass split across blocks (unstaked decay per member, staked decay per stake record); member reads apply pending decay lazily
+2. Recompute conviction for initiatives whose refresh is due
+3. Check completion thresholds of submitted initiatives
+4. Finalize initiatives whose challenge period ended unchallenged
+5. Process expired challenge and content challenge responses (conceded)
+6. Resolve jury reviews past their deadline; vacate and redraw unanswered jury seats
+7. Escalate review rounds nobody finished
+8. Expire interims past their deadline and stale `PROPOSED` projects
+9. Distribute staking rewards from the seasonal pool
+10. Burn treasury overflow
+11. Process invitation accountability and settle held invitation stakes
 12. Rebuild member trust tree (incremental for dirty members)
+13. Expire unused tags
+14. Distribute the sentinel, reviewer, curator and verifier reward pools and burn their overflow
+15. Time out expired gov-action appeals
+16. Mature bonded-role unbonds; apply the idle-bond limits once per epoch
+17. Member key migration: finalize due migrations, expire stale ones, activate pending ZK keys
+
+Trust levels are updated lazily on reputation and interim events, not in the EndBlocker.
 
 ### x/season (Seasonal System)
 
@@ -332,16 +366,20 @@ Separate from the `x/split` distribution pipeline, this module holds funds for e
 - **Quests:** Governance-defined objectives with XP rewards (max 100 XP), quest chains
 - **Achievements & titles:** Governance-created, rarity tiers, seasonal display
 - **Display names & usernames:** With moderation, DREAM-staked appeals (50/100 DREAM)
-- **Retroactive public goods funding:** Nomination window (~5 epochs before season end), conviction-weighted, budget = 25% of initiative minting (10K-75K range, treasury-funded first), max 20 recipients, min ESTABLISHED trust to nominate
+- **Retroactive public goods funding:** Nomination window (14 epochs before season end), conviction-weighted, budget = 25% of initiative minting (10K-75K range, treasury-funded first), max 20 recipients, min ESTABLISHED trust to nominate
 
 **Messages (43):** Profile management (3), guild operations (16), quest operations (5), governance-created content (9), nominations (3), display name moderation (4), season management (5), `update_params`, `update_operational_params`
 
-**Queries (72):** CRUD queries for seasons, season snapshots, member season snapshots, member profiles, member registrations, achievements, titles, season title eligibility, guilds, guild memberships, guild invites, quests, member quest progress, epoch XP trackers, vote XP records, forum XP cooldowns, display name moderations, display name report stakes, display name appeal stakes (42 CRUD). Plus specialized: `params`, `current_season`, `season_by_number`, `season_stats`, `member_by_display_name`, `member_season_history`, `member_xp_history`, `achievements`, `member_achievements`, `titles`, `member_titles`, `guild_by_id`, `guilds_list`, `guilds_by_founder`, `guild_members`, `member_guild`, `guild_invites`, `member_guild_invites`, `quests_list`, `quest_by_id`, `quest_chain`, `member_quest_status`, `available_quests`, `get_nomination`, `list_nominations`, `list_nominations_by_creator`, `list_nomination_stakes`, `list_retro_reward_history`, `get_season_transition_state`, `get_transition_recovery_state`, `get_next_season_info` (30 specialized).
+**Queries (68):** `params`, `get_season`, `get_season_transition_state`, `get_transition_recovery_state`, `get_next_season_info`, `get_season_snapshot`, `list_season_snapshot`, `get_member_season_snapshot`, `list_member_season_snapshot`, `get_member_profile`, `list_member_profile`, `get_member_registration`, `list_member_registration`, `get_achievement`, `list_achievement`, `get_title`, `list_title`, `get_season_title_eligibility`, `list_season_title_eligibility`, `get_guild`, `list_guild`, `get_guild_membership`, `list_guild_membership`, `get_guild_invite`, `list_guild_invite`, `get_quest`, `list_quest`, `get_member_quest_progress`, `list_member_quest_progress`, `get_epoch_xp_tracker`, `list_epoch_xp_tracker`, `get_vote_xp_record`, `list_vote_xp_record`, `get_forum_xp_cooldown`, `list_forum_xp_cooldown`, `get_display_name_moderation`, `list_display_name_moderation`, `get_display_name_report_stake`, `list_display_name_report_stake`, `get_display_name_appeal_stake`, `list_display_name_appeal_stake`, `current_season`, `season_by_number`, `season_stats`, `member_by_display_name`, `member_season_history`, `member_xp_history`, `achievements`, `member_achievements`, `titles`, `member_titles`, `guild_by_id`, `guilds_list`, `guilds_by_founder`, `guild_members`, `member_guild`, `guild_invites`, `member_guild_invites`, `quests_list`, `quest_by_id`, `quest_chain`, `member_quest_status`, `available_quests`, `get_nomination`, `list_nominations`, `list_nominations_by_creator`, `list_nomination_stakes`, `list_retro_reward_history`
 
-**BeginBlocker (3 phases per block):**
-1. Auto-resolve expired display name moderations
-2. Check nomination phase (transition ACTIVE → NOMINATION ~1 week before end)
-3. Season transition management (start/continue/finalize transitions, 100/block batch)
+**BeginBlocker (phases per block):**
+1. Auto-resolve expired display name moderations and time out unresolved appeals
+2. Prune history collections and expired guild invites (bounded)
+3. Retry failed retro-funding payouts and a failed seasonal pool initialisation
+4. Check nomination phase (transition ACTIVE → NOMINATION 14 epochs before end)
+5. Season transition management (start/continue/finalize transitions, 100/block batch)
+
+**EndBlocker:** applies the block's vote counts to quest objectives.
 
 ### x/reveal (Progressive Open-Source)
 
@@ -352,7 +390,7 @@ Separate from the `x/split` distribution pipeline, this module holds funds for e
 - **Conviction staking:** Community locks DREAM to show interest (returned after verification, not payment)
 - **Contributor bonds:** 10% of total valuation locked at proposal, slashable on timeout
 - **Stake-weighted verification:** 60% threshold, minimum 3 votes (scales with stake)
-- **Three-way dispute resolution:** ACCEPT/IMPROVE/REJECT via Commons Council proposals
+- **Council approval and three-way dispute resolution:** the Commons Council (or x/gov) approves or rejects a proposed contribution and resolves disputes ACCEPT/IMPROVE/REJECT
 - **Payout holdback:** 20% per tranche retained until all tranches complete
 - **Self-dealing prevention:** Contributors cannot stake on or vote on own contributions
 - **Community ownership:** Transitions to x/rep Project post-completion
@@ -380,44 +418,45 @@ Separate from the `x/split` distribution pipeline, this module holds funds for e
 - **Self-moderation:** Post authors can hide/unhide their own posts (owner-only).
 - **Shield-aware:** Implements `ShieldAware` interface; anonymous posts/replies/reactions routed via x/shield's `MsgShieldedExec`
 
-**Messages (18):** Post CRUD (3), reply CRUD (3), hide/unhide post (2), hide/unhide reply (2), pin/unpin post (2), pin/unpin reply (2), make-post-permanent (1), make-reply-permanent (1), react (1), remove reaction (1), `update_params`, `update_operational_params`
+**Messages (20):** `update_params`, `update_operational_params`, `create_post`, `update_post`, `delete_post`, `hide_post`, `unhide_post`, `create_reply`, `update_reply`, `delete_reply`, `hide_reply`, `unhide_reply`, `react`, `remove_reaction`, `make_post_permanent`, `make_reply_permanent`, `pin_post`, `unpin_post`, `pin_reply`, `unpin_reply`
 
-**Queries (11):** `params`, `show_post`, `list_post`, `show_reply`, `list_replies`, `list_posts_by_creator`, `reaction_counts`, `user_reaction`, `list_reactions`, `list_reactions_by_creator`, `list_expiring_content`
+**Queries (15):** `params`, `show_post`, `list_post`, `show_reply`, `list_replies`, `list_posts_by_creator`, `reaction_counts`, `user_reaction`, `list_reactions`, `list_reactions_by_creator`, `list_expiring_content`, `list_posts_by_tag`, `list_pinned_posts`, `post_body`, `reply_body`
 
 **EndBlocker (2 phases):**
 1. **Promotion queue drain** — eagerly promote up to `max_promotions_per_block` ephemeral posts/replies belonging to recently-admitted members (resolves the frontend-visibility gap that lazy TTL-time promotion otherwise creates).
 2. **TTL expiry** — for each expired entry: upgrade to permanent if creator is now a member, renew if conviction-sustained ≥ threshold, otherwise tombstone.
 
-**RepHooks integration:** Invents a new `RepHooks` interface in x/rep (no prior hook plumbing in that module). `BlogRepHooks.AfterMemberAdmitted` enqueues the new member into x/blog's `PromotionQueue`. Hook invocation is non-tx-halting so a buggy implementation can't brick `MsgAcceptInvitation`.
+**RepHooks integration:** x/rep exposes a `RepHooks` interface (x/blog, x/forum and x/collect subscribe). `BlogRepHooks.AfterMemberAdmitted` enqueues the new member into x/blog's `PromotionQueue`. Hook invocation is non-tx-halting so a buggy implementation can't brick `MsgAcceptInvitation`.
 
 ### x/forum (Decentralized Discussion)
 
-**Purpose:** Discussion platform with hierarchical content, content-action sentinel moderation, bounties, and economic incentives. Cross-cutting primitives (tag registry, tag budgets, bonded-role bond/unbond, member accountability) live in x/rep post-refactor.
+**Purpose:** Discussion platform with hierarchical content, content-action sentinel moderation, bounties, and economic incentives. Cross-cutting primitives (tag registry, tag budgets, bonded-role bond/unbond, member accountability) live in x/rep.
 
 **Key Features:**
 - **Hierarchical content:** Governance-controlled categories; posts reference tags by name against the x/rep tag registry
-- **Content-action sentinel moderation:** Sentinels (bonded in x/rep as `BondedRole(ROLE_TYPE_CONTENT_SENTINEL)`) hide, lock, move, and dismiss flags on forum content; forum tracks per-sentinel action counters (`sparkdream.forum.v1.SentinelActivity`: 29 counter fields) and enforces local cooldowns. Bond/status/slash mechanics delegated to x/rep's role-typed BondedRole API.
+- **Content-action sentinel moderation:** Sentinels (bonded in x/rep as `BondedRole(ROLE_TYPE_CONTENT_SENTINEL)`) hide, lock, move, and dismiss flags on forum content; forum tracks per-sentinel action counters (`sparkdream.forum.v1.SentinelActivity`) and enforces local cooldowns. Bond/status/slash mechanics delegated to x/rep's role-typed BondedRole API.
 - **Content lifecycle:** Ephemeral TTL (24h) for non-members, permanent for members, conviction renewal for initiative-linked content
 - **Bounties:** Thread-attached SPARK bounties with assignment, cancellation (10% fee), and expiry
 - **Shield-aware:** Implements `ShieldAware` interface; anonymous threads/replies/reactions routed via x/shield's `MsgShieldedExec`
-- **Appeals:** Forum-specific appeals for hide, lock, move via x/rep jury initiatives (5 SPARK fee, 14-day deadline); `MsgAppealGovAction` for broader governance actions lives in x/rep
+- **Appeals:** Forum-specific appeals for hide, lock, move via x/rep jury cases (the x/rep appeal bond, 10 SPARK; 14-day deadline); `MsgAppealGovAction` for broader governance actions lives in x/rep
 - **Thread operations:** Lock, freeze, move, archive, pin/unpin, follow/unfollow
 - **Post conviction-stakes (author-earned forum rep):** ESTABLISHED+ members lock DREAM on a post they did not author (`MsgStakePostConviction`, ≥ `min_post_conviction_stake`) to endorse it. The EndBlocker streams per-tag reputation to the author into x/rep's `forum_rep_per_tag`, split across the post's tags at `post_conviction_stream_rate_per_block` (time-based, per-DREAM-per-day despite the legacy field name) and capped per author/tag/UTC-day by `max_forum_rep_per_tag_per_epoch` (excess silently dropped). DREAM is locked for `post_conviction_lock_seconds` and released via `MsgReleasePostConviction` (LockDREAM/UnlockDREAM bypass the 3% transfer tax — internal rebalance). On confirmed hide, the accrued rep is clawed back and `post_conviction_staker_slash_bps` of the locked DREAM is burned.
 - **Promoter & author accountability:** `Post.promoted_by` / `promoted_at` record who called `MsgMakePostPermanent`. When `ExpireHiddenPosts` finalizes an unappealed sentinel hide, the promoter receives a `MemberWarning` (via x/rep `IssueWarning`) and the author takes an `author_rep_slash` per-tag rep deduction. `MsgMakePostPermanent` has its own daily quota (`max_make_permanent_per_day`, sliding-window counters on `UserRateLimit`), independent of `daily_post_limit`.
 - **Rate limiting:** 50 posts/day, 100 reactions/day, 20 downvotes/day, 20 flags/day
 - **`ForumKeeper` surface exposed to x/rep (3 methods):** `PruneTagReferences`, `GetPostAuthor`, `GetPostTags`
 
-**Messages (49):** Post operations (6), post conviction-stakes (2: `stake_post_conviction`, `release_post_conviction`), moderation (6), thread control (5), reactions (2), reply management (5), bounties (5), tag budgets (5), tags (2), appeals (4), thread ops (3), emergency (2), member reports (4), governance (1), `update_params`, `update_operational_params`. Sentinel bond/unbond flows through `MsgBondRole` / `MsgUnbondRole` in x/rep (`role_type=ROLE_TYPE_CONTENT_SENTINEL`), not a forum-local msg.
+**Messages (40):** `update_params`, `update_operational_params`, `create_post`, `edit_post`, `delete_post`, `freeze_thread`, `unarchive_thread`, `pin_post`, `unpin_post`, `make_post_permanent`, `lock_thread`, `unlock_thread`, `move_thread`, `follow_thread`, `unfollow_thread`, `upvote_post`, `downvote_post`, `stake_post_conviction`, `release_post_conviction`, `flag_post`, `dismiss_flags`, `hide_post`, `unhide_post`, `appeal_post`, `appeal_thread_lock`, `appeal_thread_move`, `create_bounty`, `award_bounty`, `increase_bounty`, `cancel_bounty`, `assign_bounty_to_reply`, `pin_reply`, `unpin_reply`, `dispute_pin`, `mark_accepted_reply`, `confirm_proposed_reply`, `reject_proposed_reply`, `set_forum_paused`, `set_moderation_paused`, `set_thread_proposals_lock`
 
-**Queries (70):** CRUD queries for posts, categories, tags, reserved tags, rate limits, reaction limits, sentinel activity (per-action counters), hide records, thread lock/move records, post flags, bounties, tag budgets, tag budget awards, thread metadata, thread follows, thread follow counts, archive metadata, tag reports, member salvation status, jury participation, member reports, member warnings, gov action appeals. Plus specialized: posts, thread, categories, user_posts, archive_cooldown, tag_exists, tag_reports, forum_status, appeal_cooldown, member_reports, member_warnings, member_standing, pinned_posts, locked_threads, thread_lock_status, top_posts, thread_followers, user_followed_threads, is_following_thread, bounty_by_thread, active_bounties, user_bounties, bounty_expiring_soon, tag_budget_by_tag, tag_budgets, tag_budget_awards, post_flags, flag_review_queue, gov_action_appeals, params. Sentinel bond/status now queried via `query rep bonded-role ROLE_TYPE_CONTENT_SENTINEL <addr>`.
+**Queries (50):** `params`, `get_post`, `list_post`, `get_user_rate_limit`, `list_user_rate_limit`, `get_user_reaction_limit`, `list_user_reaction_limit`, `get_sentinel_activity`, `list_sentinel_activity`, `get_hide_record`, `list_hide_record`, `get_thread_lock_record`, `list_thread_lock_record`, `get_thread_move_record`, `list_thread_move_record`, `get_post_flag`, `list_post_flag`, `get_bounty`, `list_bounty`, `get_thread_metadata`, `list_thread_metadata`, `get_thread_follow`, `list_thread_follow`, `get_thread_follow_count`, `list_thread_follow_count`, `get_archive_metadata`, `list_archive_metadata`, `posts`, `thread`, `user_posts`, `archive_cooldown`, `forum_status`, `appeal_cooldown`, `pinned_posts`, `locked_threads`, `thread_lock_status`, `top_posts`, `thread_followers`, `user_followed_threads`, `is_following_thread`, `bounty_by_thread`, `active_bounties`, `user_bounties`, `bounty_expiring_soon`, `post_flags`, `flag_review_queue`, `get_post_conviction_stake`, `post_conviction_stakes_by_staker`, `post_conviction_stakes_by_post`, `post_content`
 
-**EndBlocker (6 phases):**
+**EndBlocker (phases):**
 0. Drain the membership-driven promotion queue (eager ephemeral → permanent for posts of recently-admitted members, capped by `max_promotions_per_block`)
 1. Prune expired ephemeral posts (max 100/block, upgrade-if-now-member then conviction renewal, else hard-delete)
-2. Expire hidden posts (max 50/block, soft-delete after configured hidden expiration; on unappealed hide also slashes author rep, slashes conviction stakers, and warns the promoter)
-3. Expire bounties (max 50/block, refund escrowed funds)
-4. Accrue post conviction-stakes (stream per-tag forum rep to authors, epoch-capped)
+2. Expire hidden posts (max 50/block, soft-delete after configured hidden expiration; on unappealed hide also slashes author rep, slashes conviction stakers, and warns the promoter); release lock and move reservations whose appeal window closed unappealed
+3. Expire bounties (max 50/block, refund escrowed funds); auto-confirm sentinel accepted-reply proposals past their timeout
+4. Accrue post conviction-stakes (stream per-tag forum rep to authors, epoch-capped); finish slashing the stakes of posts whose hide stood (bounded batch)
 5. GC released-and-retained `PostConvictionStake`s past their retention window
+6. Strip removed tags from posts (capped batch)
 
 ### x/collect (Curated Collections)
 
@@ -433,18 +472,18 @@ Separate from the `x/split` distribution pipeline, this module holds funds for e
 - **Community reactions:** Upvotes free (max 100/day), downvotes cost 25 SPARK (max 20/day)
 - **Endorsements:** 10 SPARK creation fee + 100 DREAM stake for 30 days, 80% fee share to endorser
 - **Sponsorship:** Non-members can request sponsorship (1 SPARK fee) for ESTABLISHED+ members to sponsor
-- **Sentinel moderation:** Shared with x/forum sentinel system, 100 DREAM bond, appeals
+- **Sentinel moderation:** Shared with x/forum sentinel system (x/rep `ROLE_TYPE_CONTENT_SENTINEL` bond), 100 DREAM committed per hide, appeals
 - **Shield-aware:** Implements `ShieldAware` interface; anonymous collections/reactions routed via x/shield's `MsgShieldedExec`
 - **Strict-separation Pin & MakePermanent:** `MsgPinCollection` is a display-only marker requiring an already-permanent target (ephemeral rejected with `ErrCannotPinEphemeral`); `MsgUnpinCollection` clears it. `MsgMakeCollectionPermanent` is the lifecycle promotion that burns the escrowed collection + item deposits, gated on `make_permanent_min_trust_level` (default PROVISIONAL) with its own daily quota `max_make_permanent_per_day`, separate from `max_pins_per_day`. Mirrors the x/blog / x/forum pin separation.
 - **Membership-driven promotion queue:** When a member is admitted, an x/rep hook enqueues work; EndBlocker Phase 0 drains up to `max_promotions_per_block` units/block — releasing inviters' collaborator stakes and flipping the member's owned ephemeral collections to permanent.
 - **Slash rep-penalties:** Per-tag reputation deductions (looped over the collection's tags, floored at zero) fired alongside DREAM-burn slash paths — `author_rep_penalty` on a sentinel hide of the creator's collection (highest), `endorser_rep_penalty` when an endorsed collection's hide stands, `collab_inviter_rep_penalty` when a collaborator exits a HIDDEN collection (lowest).
 - **On-chain references:** Validate content existence in x/blog and x/forum
 
-**Messages (29):** Collection CRUD (3), items (5), collaborators (3), curation action/challenge (2), sponsorship (3), endorsement (2), reactions (3), moderation (3), pin/unpin (2), make-collection-permanent (1), `update_params`, `update_operational_params`. Curator bond/unbond flows through `MsgBondRole` / `MsgUnbondRole` in x/rep (`role_type=ROLE_TYPE_COLLECT_CURATOR`), not a collect-local msg.
+**Messages (31):** `update_params`, `create_collection`, `update_collection`, `delete_collection`, `add_item`, `add_items`, `update_item`, `remove_item`, `remove_items`, `reorder_item`, `add_collaborator`, `remove_collaborator`, `update_collaborator_role`, `rate_collection`, `challenge_review`, `request_sponsorship`, `cancel_sponsorship_request`, `sponsor_collection`, `update_operational_params`, `upvote_content`, `downvote_content`, `flag_content`, `hide_content`, `appeal_hide`, `endorse_collection`, `set_seeking_endorsement`, `pin_collection`, `unpin_collection`, `make_collection_permanent`, `unhide_content`, `resolve_curation_challenge`
 
-**Queries (24):** `params`, `collection`, `collections_by_owner`, `public_collections`, `public_collections_by_type`, `collections_by_collaborator`, `item`, `items`, `items_by_owner`, `collaborators`, `curator_activity`, `curation_summary`, `curation_reviews`, `curation_reviews_by_curator`, `sponsorship_request`, `sponsorship_requests`, `content_flag`, `flagged_content`, `hide_record`, `hide_records_by_target`, `pending_collections`, `endorsement`, `collections_by_content`, `collection_conviction`. Curator bond/status queried via `query rep bonded-role ROLE_TYPE_COLLECT_CURATOR <addr>`.
+**Queries (26):** `params`, `collection`, `collections_by_owner`, `public_collections`, `public_collections_by_type`, `collections_by_collaborator`, `item`, `items`, `items_by_owner`, `collaborators`, `curator_activity`, `curation_summary`, `curation_reviews`, `curation_reviews_by_curator`, `sponsorship_request`, `sponsorship_requests`, `content_flag`, `flagged_content`, `hide_record`, `hide_records_by_target`, `hide_records_by_sentinel`, `pending_collections`, `endorsement`, `collections_by_content`, `collection_conviction`, `list_collections_by_tag`
 
-**EndBlocker (7 phases; Phase 0 has its own `max_promotions_per_block` cap, Phases 1-6 share a `max_prune_per_block` counter):**
+**EndBlocker (8 phases; Phase 0 has its own `max_promotions_per_block` cap, Phases 1-7 share a `max_prune_per_block` counter):**
 0. Drain the membership-driven promotion queue (release collaborator stakes, flip owned ephemeral collections to permanent)
 1. Prune expired collections (conviction renewal for anonymous collections)
 2. Prune sponsorship requests (refund escrowed deposits)
@@ -452,26 +491,45 @@ Separate from the `x/split` distribution pipeline, this module holds funds for e
 4. Prune expired flags
 5. Prune unendorsed collections (refund minus burn)
 6. Release endorsement stakes
+7. Time out curation challenges past their deadline
+
+### x/artifact (NFTs)
+
+**Purpose:** Clean-room NFT module (named `artifact` because Ignite reserves `nft*`; the SDK `x/nft` is never wired). Full specification at [`docs/x-artifact-spec.md`](x-artifact-spec.md).
+
+**Key Features:**
+- **Classes and tokens:** classes with sequential `<class_id>/<token_id>` tokens; mint, public mint, transfer, burn; soulbound and revocable badge classes; `TOKEN_MODEL_EDITIONS` classes whose editions are held as balances
+- **Holder protection:** issuer powers are fixed at creation or one-way (freeze, lower the cap, close minting, lower the royalty); `burn_authorization` decides who may burn; no approval primitive (delegation only through x/session, decided per message)
+- **Anti-spam:** a per-token SPARK deposit refunded to the burner; receive policies (`OPEN` / `MEMBERS` / `INBOX`) with a capped, fee-burning, expiring inbox
+- **Market:** fixed-price SPARK listings without escrow (`MsgBuy` pins price and a per-token nonce); escrowed offers and English auctions that hold bids in the module account; sale fee to the community pool, royalties split across up to 10 recipients
+- **Moderation:** sentinel or council hides withhold content but never move ownership; appeals run as x/rep moderation appeals
+- **Extensions:** batch badge issuance, mutual classes, expiry and renewal, redeemable classes, price curves, blind and generative mints with escrowed price, metadata schedules, renderers evaluated through x/gnovm, impact certificates with SPARK retroactive funding, crafting, rentals, nested tokens, Harberger classes taxed through an x/session recurring pull
+
+**Messages (70):** `update_params`, `create_class`, `update_class`, `freeze_class_metadata`, `set_mint_policy`, `set_minters`, `set_max_supply`, `close_minting`, `propose_class_owner`, `accept_class_owner`, `cancel_class_owner`, `delete_class`, `mint`, `public_mint`, `transfer`, `accept_incoming`, `reject_incoming`, `cancel_outgoing`, `set_receive_policy`, `burn`, `revoke`, `update_token`, `freeze_token_metadata`, `list`, `update_listing`, `delist`, `buy`, `hide_content`, `unhide_content`, `appeal_hide`, `update_operational_params`, `issue`, `renew`, `redeem`, `lock_royalty`, `reveal`, `reveal_seed`, `propose_media`, `accept_media`, `reject_media`, `set_displayed_media`, `create_edition`, `mint_units`, `transfer_units`, `burn_units`, `revoke_units`, `list_units`, `delist_units`, `buy_units`, `fund_edition`, `claim_edition_rewards`, `add_craft_recipe`, `remove_craft_recipe`, `craft`, `offer_rental`, `cancel_rental_offer`, `accept_rental`, `end_rental`, `nest`, `detach`, `set_harberger_price`, `force_buy`, `update_unit_listing`, `make_offer`, `cancel_offer`, `accept_offer`, `start_auction`, `bid`, `settle_auction`, `cancel_auction`
+
+**Queries (41):** `params`, `class`, `classes`, `classes_by_owner`, `token`, `tokens`, `tokens_by_owner`, `owner`, `supply`, `listing`, `listings`, `listings_by_seller`, `inbox`, `outbox`, `receive_policy`, `pending_class_owner`, `hide_record`, `hide_records_by_target`, `media_proposals`, `public_mint_quote`, `edition`, `editions`, `balance`, `balances_by_owner`, `edition_holders`, `unit_listing`, `unit_listings`, `craft_recipes`, `rental`, `rental_offer`, `rentals_by_user`, `children`, `harberger_quote`, `offer`, `offers`, `offers_by_bidder`, `auction`, `auctions`, `auctions_by_seller`, `rental_offers`, `next_class_id`
+
+**EndBlocker (capped passes):** expires inbox items, listings, unit listings, offers, rentals and rental offers, owner proposals, hides and expiring tokens; drains the cancel, scrub and release cursor queues; collects Harberger tax; settles ended auctions.
 
 ## Identity & Privacy Layer
 
 ### x/name (Identity Registry)
 
-**Purpose:** Human-readable name registration with council-gated access and dispute resolution.
+**Purpose:** Human-readable name registration with membership-gated access and dispute resolution.
 
 **Key Features:**
-- **Name registration:** Council members only (Commons Council), 1-20 chars
+- **Name registration:** Any active x/rep member (registration fee), 3-30 chars
 - **Resolution:** Forward (name → address) and reverse (address → primary name)
-- **Scavenging:** Auto-expire after 1 year of owner inactivity
-- **Disputes:** DREAM-staked filing and contesting, jury arbitration via x/rep
-- **Blocked names:** 100+ reserved names (crypto projects, real people)
+- **Scavenging:** Names can be claimed after 1 year of owner inactivity, or at once when x/rep zeroes the owner
+- **Disputes:** DREAM-staked filing and contesting, council arbitration (x/gov, the Commons Council or its Operations Committee by proposal; no jury)
+- **Blocked names:** 60+ reserved names (system terms, crypto projects, real people)
 - **Per-address limits:** Max names per address (configurable)
 
-**Messages (8):** `register_name`, `update_name`, `set_primary`, `file_dispute`, `contest_dispute`, `resolve_dispute`, `update_params`, `update_operational_params`
+**Messages (12):** `update_params`, `update_operational_params`, `register_name`, `set_primary`, `file_dispute`, `contest_dispute`, `resolve_dispute`, `update_name`, `set_display_name`, `set_target`, `accept_target`, `transfer_name`
 
-**Queries (6):** `params`, `resolve`, `reverse_resolve`, `names`, `get_dispute`, `list_dispute`
+**Queries (8):** `params`, `resolve`, `reverse_resolve`, `names`, `get_dispute`, `list_dispute`, `get_owner_info`, `targets`
 
-**BeginBlocker:** Auto-resolve expired disputes.
+**BeginBlocker:** Auto-resolve expired disputes; dismiss disputes the council left undecided past the review window.
 
 ### x/shield (Unified Privacy Layer)
 
@@ -486,21 +544,23 @@ Separate from the `x/split` distribution pipeline, this module holds funds for e
 - **TLE infrastructure:** Distributed Key Generation (DKG) ceremony, master public key, Shamir secret sharing, epoch-based decryption
 - **Rate limiting:** Per-identity rate limiting (based on rate-limit nullifier) prevents gas abuse
 - **ShieldAware interface:** Modules opt-in via `IsShieldCompatible()` for double-gate security (governance whitelist + module acceptance)
-- **DKG state machine:** Auto-triggers when sufficient validators bonded, IDLE → REGISTERING → CONTRIBUTING → ACTIVE lifecycle
+- **DKG state machine:** Auto-triggers when sufficient validators bonded, INACTIVE → REGISTERING → CONTRIBUTING → COMPLAINING → JUSTIFYING → ACTIVE lifecycle (an unanswered complaint disqualifies the dealer)
+- **Randomness beacon:** once a DKG has completed, every closing epoch's TLE key is demanded and published as a public random value (`beacon` query); x/rep seeds jury draws from it
 - **Validator liveness:** TLE miss tracking per epoch, jailing for non-participation
 - **Operation registration:** Governance-gated `MsgRegisterShieldedOp` / `MsgDeregisterShieldedOp` to whitelist anonymous message types
 
 **Messages (5):** `shielded_exec`, `register_shielded_op`, `deregister_shielded_op`, `trigger_dkg`, `update_params`
 
-**Queries (17):** `params`, `shielded_op`, `shielded_ops`, `module_balance`, `nullifier_used`, `day_funding`, `shield_epoch`, `pending_ops`, `pending_op_count`, `tle_master_public_key`, `tle_key_set`, `verification_key`, `tle_miss_count`, `decryption_shares`, `identity_rate_limit`, `dkg_state`, `dkg_contributions`
+**Queries (18):** `params`, `shielded_op`, `shielded_ops`, `module_balance`, `nullifier_used`, `day_funding`, `shield_epoch`, `pending_ops`, `pending_op_count`, `t_l_e_master_public_key`, `t_l_e_key_set`, `verification_key`, `t_l_e_miss_count`, `decryption_shares`, `identity_rate_limit`, `beacon`, `d_k_g_state`, `d_k_g_contributions`
 
 **BeginBlocker:**
 - Auto-fund from community pool (up to daily cap `max_funding_per_day`)
-- Advance DKG state machine (IDLE → REGISTERING → CONTRIBUTING → ACTIVE)
+- Advance DKG state machine (INACTIVE → REGISTERING → CONTRIBUTING → COMPLAINING → JUSTIFYING → ACTIVE)
 - Detect validator set drift and re-trigger DKG if needed
 
 **EndBlocker:**
 - Shield epoch advancement (when `shield_epoch_interval` blocks pass)
+- Beacon demand for the epoch that just closed
 - Encrypted batch processing (decrypt, shuffle, verify, execute)
 - Carry-over stale batches past `max_pending_epochs`
 - TLE liveness checks (track validator miss counts, jail violators)
@@ -520,32 +580,50 @@ Separate from the `x/split` distribution pipeline, this module holds funds for e
 **Purpose:** Unified registry for any "I authorize you to do X on my behalf, under these constraints" primitive. Clean-room replacement for `x/authz` + `x/feegrant`. Inspired by EIP-7702 + ERC-7710/7715 on the EVM side. Full specification at [`docs/x-session-spec.md`](x-session-spec.md).
 
 **Key Features:**
-- **Four typed payload variants** under a single `Grant` record:
+- **Five typed payload variants** under a single `Grant` record:
   - **`SessionKey`** — ephemeral session keys with scoped message-type delegation; integrated fee delegation via `spend_limit` (granter pays gas via `SessionFeeDecorator` ante handler).
   - **`RecurringPull`** — granter-authorized periodic SendCoins to a grantee; logical-clock advances with catch-up via multiple txs. Per-grant `max_per_epoch_uspark` self-throttle backed by UTC-day buckets (no dependency on any other module's epoch). Insufficient-funds → `PAUSED_INSUFFICIENT_FUNDS`; flips back to ACTIVE on first successful retry.
   - **`SpendingAllowance`** — refilling per-period cap; grantee picks recipient + amount per pull within rolling window + optional whitelist. Period-clock only advances on successful pull.
   - **`ScheduledOneshot`** (Transfer + Exec) — fires once at `fire_at`, EndBlocker-driven. **Gas-deposit escrow**: granter pre-funds `max(ceil(gas_limit * gas_price) + creation_fee, min_deposit)` SPARK at creation. Refunded on Revoke/Decline/auto-revoke; sent to fee collector on FIRED. Fire path runs in a child `CacheContext` with a fresh gas meter capped at `gas_limit` and unconditional `defer recover()` — a buggy/malicious handler can at most consume `gas_limit` gas and one EndBlocker slot.
+  - **`SignIn`** — off-chain permission only: the grantee may sign in to a named service (a lowercase hostname) as the granter; nothing executes on chain.
+- **Grantee consent:** a session key or sign-in from a granter the grantee has not allowed stays `PENDING` until `MsgAcceptGrant` (or, for a session key, the grantee's first `MsgExecSession`); `MsgDisallowGranter` removes an allowed granter.
 - **Universal lifecycle messages:** `MsgCreateGrant` (payload-dispatching umbrella), `MsgRevokeGrant`, `MsgDeclineGrant`. Type-specific actions: `MsgExecSession`, `MsgClaimRecurringPull`, `MsgPullAllowance`, `MsgRetryScheduledOneshot`. Legacy `MsgCreateSession` / `MsgRevokeSession` remain as wire-compatible facades.
 - **Anti-recursion:** hardcoded `NonDelegableSessionMsgs` denylist absolute — no payload-level allowlist can re-enable. `MsgRevokeGrant` is intentionally NOT denylisted; gated by `SessionKeyPayload.allow_self_revoke` (Rev 2) instead.
 - **Bounded allowlist:** ceiling (`max_allowed_msg_types`) set at genesis, only expandable via chain upgrade; active list can be narrowed by governance and restored by Operations Committee.
-- **Module-bypass entrypoints:** `CreateGrantOnBehalfOf`, `RevokeGrantInternal`, `DeclineGrantInternal`, `ClaimRecurringPullForGrantee` — all gated by the `params.authorized_grant_creators` allowlist (gov-only, not ops-editable). Genesis default seeds the commons module address so x/commons `RecurringSpend` wrappers work from block 0.
+- **Module-bypass entrypoints:** `CreateGrantOnBehalfOf`, `RevokeGrantInternal`, `DeclineGrantInternal`, `ClaimRecurringPullForGrantee` — all gated by the `params.authorized_grant_creators` allowlist (gov-only, not ops-editable). Genesis default seeds the commons module address so x/commons `RecurringSpend` wrappers work from block 0, and the artifact module address for Harberger tax claims.
 - **`GrantClaimHook` interface** (two-method: `PreCheck` + `PostCommit`): late-wired via `SetClaimHooks`; invoked at every on-the-wire transfer. PreCheck vetoes before bank send; PostCommit runs after bank send and is **tx-halting on error** (closes a double-debit window the single-method design would have left open on bank-send retry). Shipped consumer is x/commons's `SessionClaimHook`, which re-applies council `CheckSpendGates` (PreCheck) + `recordEpochSpend` (PostCommit) to council-policy grants.
 - **Leaf module:** depends only on x/bank, x/auth, msg router. No cycle risk.
 
-**Messages (11):** `create_grant`, `revoke_grant`, `decline_grant`, `exec_session`, `claim_recurring_pull`, `pull_allowance`, `retry_scheduled_oneshot`, `update_params`, `update_operational_params`, plus legacy facades `create_session`, `revoke_session`.
+**Messages (13):** `update_params`, `update_operational_params`, `create_session`, `revoke_session`, `exec_session`, `create_grant`, `claim_recurring_pull`, `pull_allowance`, `retry_scheduled_oneshot`, `revoke_grant`, `decline_grant`, `accept_grant`, `disallow_granter`
 
-**Queries (8):** `params`, `session`, `sessions_by_granter`, `sessions_by_grantee`, `grant`, `grants_by_granter`, `grants_by_grantee`, `allowed_msg_types`
+**Queries (10):** `params`, `session`, `sessions_by_granter`, `sessions_by_grantee`, `grant`, `grants_by_granter`, `grants_by_grantee`, `allowed_msg_types`, `allowed_granters`, `pending_grants_for_grantee`
 
 **EndBlocker (3 ordered, independently-capped passes):**
 1. Fire scheduled oneshots in `(fire_at ASC, grant_id ASC)` order
 2. Auto-revoke paused oneshots past TTL (default 7d) and refund deposits
 3. Expire grants past `expires_at` and refund any held oneshot deposit
 
+### x/vault (Shared Accounts)
+
+**Purpose:** A keyless, module-derived account controlled by weighted, rotatable signers. Full specification at [`docs/x-vault-spec.md`](x-vault-spec.md).
+
+**Key Features:**
+- **On-chain approvals:** signers approve a proposal with ordinary single-signer transactions; the inner messages run through the message router in a cache context, all or nothing
+- **Configuration is itself a proposal:** `MsgUpdateVault` is signed by the vault address, so it only runs as an inner message; it bumps `config_version` and invalidates every other pending proposal
+- **Invitee consent and liveness:** a signer listed by someone else has no weight until `MsgAcceptVaultSigner`; unaccepted entries expire, and a threshold that became unreachable is clamped so a vault never freezes
+- **No personhood:** a vault can never be a member, an invitee or a migration target in x/rep; identity messages, shielded execution and session execution are denied as inner messages
+
+**Messages (10):** `update_params`, `create_vault`, `propose`, `approve`, `revoke_approval`, `execute`, `cancel_proposal`, `update_vault`, `accept_vault_signer`, `leave_vault`
+
+**Queries (10):** `params`, `vault_by_address`, `vaults_by_signer`, `proposals_by_vault`, `tally`, `get_vault`, `list_vault`, `get_vault_proposal`, `list_vault_proposal`, `proposals_by_proposer`
+
+**EndBlocker (three capped passes):** expires proposals past their TTL, prunes proposal records past the retention window, and removes signer entries nobody accepted within the invite TTL.
+
 ## Accountability Layer
 
 ### x/service (SPARK-Bonded Off-Chain Operators)
 
-**Purpose:** Generic SPARK-staked accountability primitive for off-chain agents performing work the chain cannot natively verify — federation bridges today; in the future, Akash funders, storage-pinning agents, external RPC providers, etc. Full specification at [`docs/x-service-spec.md`](x-service-spec.md).
+**Purpose:** Generic SPARK-staked accountability primitive for off-chain agents performing work the chain cannot natively verify — federation bridges, content scanners, storage operators and chain archivers today. Full specification at [`docs/x-service-spec.md`](x-service-spec.md).
 
 **Key Features:**
 - **Operator = `(address, service_type, controller)` + SPARK bond.** `service_type` is a free-form `[a-z0-9-]{1,64}` string gated by a gov-managed `ServiceTypeConfig` allowlist (per-type `min_bond`, slash caps, windows, cooldowns), so any future module can propose a new type without a proto bump.
@@ -559,17 +637,35 @@ Separate from the `x/split` distribution pipeline, this module holds funds for e
 - **Hook ordering:** federation hooks fire **before** commons hooks (federation cleans bindings first; commons then cancels recurring spends). Both wrap their bodies in `defer recover` (fail-soft) — a bug in either consumer must never roll back an x/service slash.
 - **Controller transfer:** stranded operators (controller Group dissolved or empty) recover via `MsgOpenControllerTransferCase` → x/rep jury → `MsgFinalizeControllerTransfer`. Opener escrows `report_deposit`, refunded on ACCEPT, forfeited on REJECT.
 - **Reputation accrual:** lazy O(1) bond-block tracking on the `service-operator` tag (x/rep), with an anti-gaming cap (max bond-blocks per address, not summed across operators).
-- **Genesis-seeded service types:** `federation-bridge-activitypub` and `federation-bridge-atproto` are populated by x/service's own `DefaultGenesis` (NOT by federation's) so federation's `BridgeBinding` records can reference live `service.Operator`s at boot. Init order: x/commons → x/service → x/federation.
+- **Genesis-seeded service types:** `federation-bridge-activitypub`, `federation-bridge-atproto`, `content-scanner`, `storage-arweave` and `chain-archiver` are populated by x/service's own `DefaultGenesis` (the bridge types NOT by federation's) so federation's `BridgeBinding` records can reference live `service.Operator`s at boot. Init order: x/commons → x/service → x/federation.
 
-**Messages (13):** `update_params`, `update_service_type_config` (gov), `register_operator`, `update_metadata`, `unbond_operator`, `claim_unbonded_bond`, `top_up_bond`, `report_operator`, `resolve_report`, `contest_slash`, `resolve_report_by_jury` (Operations Committee resolver), `open_controller_transfer_case`, `finalize_controller_transfer` (Operations Committee resolver). `OpenSystemReport` and `TopUpBond` are also exposed as keeper-level public APIs for consumer modules (no `Msg` required).
+**Messages (15):** `update_params`, `update_service_type_config`, `register_operator`, `update_metadata`, `unbond_operator`, `claim_unbonded_bond`, `top_up_bond`, `withdraw_bond`, `report_operator`, `resolve_report`, `contest_slash`, `resolve_report_by_jury`, `open_controller_transfer_case`, `finalize_controller_transfer`, `submit_checkpoint`
 
-**Queries (10):** `params`, `operator`, `service_type`, `service_types`, `operators`, `operators_by_controller`, `operators_by_service_type`, `report`, `reports_by_operator`, `operator_reputation_snapshot`
+**Queries (12):** `params`, `operator`, `service_type`, `service_types`, `operators`, `operators_by_controller`, `operators_by_service_type`, `report`, `reports_by_operator`, `operator_reputation_snapshot`, `checkpoint`, `checkpoints_by_service_type`
 
-**EndBlocker (4 sweeps, gas-bounded by `endblocker_sweep_limit`):**
+**EndBlocker (sweeps, each gas-bounded by `endblocker_sweep_limit`):**
 1. Underfunded sweep — force-unbond operators whose grace expired
 2. Pending report auto-action — DISMISS or ESCALATE based on per-type `report_timeout_action`
-3. Escalated report auto-timeout — REJECT-equivalent if no jury verdict within `max_escalated_blocks`; release contested-T1 escrow back to bond
+3. Escalated report auto-timeout — REJECT-equivalent if no jury verdict within `max_escalated_blocks`; release contested-T1 escrow back to bond; controller-transfer cases open past the same limit time out
 4. Tier-1 escrow release — move uncontested escrowed slashes to community pool after `report_contest_window_blocks`
+5. Checkpoint liveness — file a system report (reporter = x/service) against an operator whose checkpoint trails the chain by more than its type's `checkpoint_max_lag_blocks` (0 = not tracked), at most once per lag window
+6. Housekeeping — prune system-report dedup keys and expired sweep parks
+
+### x/storage (Permanent Copies)
+
+**Purpose:** A member pays to have a permanent copy of an off-chain file made on Arweave. The chain records the request (sha256, size, an https source), escrows the copy fee and burns the request fee; it never holds the file. Full specification at [`docs/x-storage-spec.md`](x-storage-spec.md).
+
+**Key Features:**
+- **Two off-chain roles, both x/service operators approved per module:** storage operators (under the Technical Operations Committee, which approves them, voids completions, sets prices and is paid the copy fee) and scanners (under the Commons Operations Committee, which approves them and lifts flags)
+- **Lifecycle:** `PENDING → CLAIMED → COMPLETED → SETTLED`, or `REJECTED` / `EXPIRED` / `CANCELLED`; one request per `(backend, sha256)`; any member may hold a settlement once with a dispute
+- **Flags:** an approved scanner can flag removed content; a pending request is refunded, a claimed or completed one has its fee held and then burned unless the flag is lifted
+- **Bounded powers:** every closing power is capped per window; rare cases go to governance instead of mechanism
+
+**Messages (18):** `update_params`, `request_permanent_copy`, `add_source`, `cancel_request`, `dispute_completion`, `claim_request`, `extend_claim`, `complete_request`, `decline_request`, `flag_removed`, `unflag_removed`, `void_completion`, `approve_operator`, `remove_operator`, `approve_scanner`, `remove_scanner`, `update_backend`, `update_operational_params`
+
+**Queries (14):** `params`, `backend`, `backends`, `approved_operators`, `approved_scanners`, `operator_standing`, `request`, `request_by_hash`, `requests_by_status`, `requests_by_requester`, `requests_by_operator`, `removed_hash`, `quote_fee`, `request_location`
+
+**EndBlocker:** runs the due entries of the single `Deadlines` timer queue (every status with a time limit has one), retrying an entry that fails. No BeginBlocker.
 
 ## Federation Layer
 
@@ -583,32 +679,33 @@ Separate from the `x/split` distribution pipeline, this module holds funds for e
 - **Peer management:** Commons Council registers/removes peers; Operations Committee manages policies. Each peer carries an optional `controller_group` (Decision 2 of the federation→service migration) — the x/commons Group that resolves tier-1 reports against that peer's bridge operators. Empty → defaults to Operations Committee at `MsgRegisterBridge` time and the resolved address is captured on the resulting `service.Operator`.
 - **Content federation:** Inbound content stored in x/federation (leaf module — content modules unaware); per-peer content type allowlists, inbound + outbound rate limits, moderation
 - **Content verification:** Bridge content enters as PENDING_VERIFICATION; independent community verifiers (DREAM-bonded via `BondedRole(ROLE_TYPE_FEDERATION_VERIFIER)` in x/rep, ESTABLISHED+ trust) fetch source content and confirm hash match. Challenges use two-phase resolution: anonymous community members submit hashes via x/shield (ZK-proven membership, scoped nullifiers) for fast quorum-based auto-resolution; human jury via x/rep as fallback. IBC content verified by light client (no verifier needed). On CHALLENGE_UPHELD, federation files a system report against the bridge operator via `serviceKeeper.OpenSystemReport`; the controller resolves via the standard `service.MsgResolveReport` pipeline.
-- **Reputation bridging:** IBC attestation model with heavy discounting (default: 50% discount, capped at PROVISIONAL equivalent, 30-day TTL)
+- **Reputation bridging:** IBC attestation model with no discount rate: the local trust credit is the lower of the remote level and `global_max_trust_credit` (default 1 = PROVISIONAL), with a 30-day TTL on mainnet
 - **Identity linking:** Two-phase IBC challenge-response proving key ownership; bridge-verified links for external protocols
 - **Bridge bindings (federation-owned) vs operator economics (x/service-owned):** Federation's `BridgeBinding` record holds the per-peer endpoint, content statistics, and `suspended` flag. The SPARK bond, status, unbonding queue, and slashing history live on the `service.Operator` keyed by `(address, service_type)` where `service_type` is `federation-bridge-activitypub` or `federation-bridge-atproto`. Per Decision 1a of the federation→service migration, one operator address holds one bond per protocol and shares it across multiple peer bindings under that protocol. Operators top up via `service.MsgTopUpBond`, unbond via `service.MsgUnbondOperator`; slashing flows through `service.MsgReportOperator`. The `suspended` flag is toggled by `AfterOperatorUnderfunded`/`AfterOperatorReFunded` hooks (federation refuses content submissions from suspended bindings).
 - **Creator-signed outbound:** `MsgFederateContent` requires the content creator's signature (or x/session delegation), preventing relayers from fabricating content
-- **Compensation:** Bridge operators and verifiers compensated via x/split (SPARK from Community Pool), weighted by verified submissions and verification accuracy respectively
+- **Compensation:** Both roles are paid SPARK from the community pool, by different modules, each skimming before x/split in BeginBlock. Federation pays bridge operators from its own capped daily claim (`operator_reward_inflation_share`), volume-weighted on independently verified submissions; x/rep pays verifiers from the federation-verifier reward pool (plus a DREAM stipend), scored on accuracy from the shared `RoleActivity`
 - **Token separation:** Bridge operators stake SPARK only (via x/service); verifiers bond DREAM only (via x/rep `BondedRole`). DREAM is never transferred cross-chain.
 - **Invariants + recovery:** `orphan-bindings` (every BridgeBinding references a live `service.Operator`) and `bindings-by-operator-index` (reverse index agrees with primary) module invariants catch state drift from fail-soft hook panics. `MsgPruneOrphanBindings` and `MsgResyncBridgeCount` are dual-authority (Operations Committee OR gov) recovery messages — pure cleanup, no value mutation.
 
-**Messages (24):** `register_peer` (incl. optional `controller_group`), `remove_peer`, `suspend_peer`, `resume_peer`, `update_peer_policy`, `update_peer_controller` (gov), `register_bridge` (operator-signed), `update_bridge`, `resync_bridge_count` (dual-authority recovery), `prune_orphan_bindings` (dual-authority recovery), `link_identity`, `unlink_identity`, `confirm_identity_link`, `submit_federated_content`, `federate_content`, `attest_outbound`, `moderate_content`, `request_reputation_attestation`, `verify_content`, `challenge_verification`, `submit_arbiter_hash`, `escalate_challenge`, `update_params`, `update_operational_params` (arbiter hash also submittable anonymously via x/shield). Bridge operator unbond/top-up/slash are NOT federation messages — operators call `tx service unbond-operator`, `tx service top-up-bond`, and anyone files `tx service report-operator` directly against the x/service surface.
+**Messages (28):** `update_params`, `register_peer`, `remove_peer`, `suspend_peer`, `resume_peer`, `update_peer_policy`, `update_peer_info`, `register_bridge`, `update_bridge`, `submit_federated_content`, `federate_content`, `attest_outbound`, `moderate_content`, `link_identity`, `unlink_identity`, `confirm_identity_link`, `attest_identity_link`, `request_reputation_attestation`, `verify_content`, `challenge_verification`, `submit_arbiter_hash`, `escalate_challenge`, `resolve_escalated_challenge`, `update_operational_params`, `update_peer_controller`, `resync_bridge_count`, `prune_orphan_bindings`, `revoke_identity_link`
 
-**Queries (17):** `params`, `get_peer`, `list_peers`, `get_peer_policy`, `get_bridge_binding`, `list_bridge_bindings`, `get_federated_content`, `list_federated_content`, `get_identity_link`, `list_identity_links`, `resolve_remote_identity`, `get_pending_identity_challenge`, `list_pending_identity_challenges`, `get_reputation_attestation`, `list_outbound_attestations`, `verifier_activity` (federation-local counters; bond/status queried via `query rep bonded-role ROLE_TYPE_FEDERATION_VERIFIER <addr>`), `get_verification_record`. Live bridge operator economic state is queried via `query service get-operator <addr> federation-bridge-<protocol>`.
+**Queries (20):** `params`, `get_peer`, `list_peers`, `get_peer_policy`, `get_bridge_binding`, `list_bridge_bindings`, `get_federated_content`, `list_federated_content`, `get_identity_link`, `list_identity_links`, `resolve_remote_identity`, `get_pending_identity_challenge`, `list_pending_identity_challenges`, `get_reputation_attestation`, `list_outbound_attestations`, `verifier_activity`, `operator_reward_pool`, `get_verification_record`, `get_escalated_challenge`, `federated_content_body`
+
+**BeginBlocker:** funds the bridge-operator reward pool from the community pool (capped daily claim, before x/split).
 
 **EndBlocker (12 phases):**
 1. Prune expired federated content
 2. Prune expired reputation attestations
-3. Prune expired unverified identity links
+3. Prune expired unverified identity links; withdraw identity attestations of slashed bridge operators
 4. Prune expired identity challenges
-5. *(removed — x/service owns operator unbonding; federation reacts via `AfterOperatorRetired` hook)*
-6. Expire unverified content (PENDING_VERIFICATION → HIDDEN after verification_window)
-7. Release verifier bond commitments (challenge_window expired without challenge)
-8. Expire arbiter resolution windows (no quorum → escalate to jury)
-9. Finalize auto-resolutions (escalation window expired → verdict final)
-10. Process peer removal queue (cursor-based)
-11. Verifier epoch rewards (DREAM minting, auto-bonding, counter reset)
-12. Bridge binding monitoring (inactivity warnings only — bond/underfunded signals come from x/service hooks)
-13. Clean stale rate limit counters (inbound + outbound)
+5. Expire unverified content (PENDING_VERIFICATION → HIDDEN after verification_window)
+6. Release verifier bond commitments (challenge_window expired without challenge)
+7. Expire arbiter resolution windows (no quorum → escalate to jury)
+8. Finalize auto-resolutions (escalation window expired → verdict final); retry failed settlements and operator reports x/service refused under its rate limit
+9. Process peer removal queue (cursor-based)
+10. Bridge-operator rewards: distribute the operator reward pool and burn its overflow once per reward epoch (verifier pay is distributed by x/rep)
+11. Bridge binding monitoring (inactivity warnings only — bond/underfunded signals come from x/service hooks)
+12. Clean stale rate limit counters (inbound + outbound)
 
 **IBC Application:**
 - Port: `federation`, Channel: UNORDERED, Version: `federation-1`
@@ -667,18 +764,19 @@ Each shielded operation type registers a unique domain. x/shield manages all nul
 
 | Domain | Module | Action | Scope | Rate Limit |
 |--------|--------|--------|-------|------------|
-| 1 | x/blog | Anonymous post | Current epoch | 1 per epoch |
+| 1 | x/blog | Anonymous post | Epoch window (12 shield epochs, ~1 hour) | 1 per window |
 | 2 | x/blog | Anonymous reply | post_id | 1 per post |
-| 8 | x/blog | Anonymous post reaction | post_id | 1 per post |
-| 9 | x/blog | Anonymous reply reaction | reply_id | 1 per reply |
-| 3 | x/forum | Anonymous thread | Current epoch | 1 per epoch |
-| 4 | x/forum | Anonymous reply | thread_id | 1 per thread |
-| 5 | x/forum | Anonymous reaction | post_id | 1 per post |
-| 6 | x/collect | Anonymous collection | Current epoch | 1 per epoch |
-| 10 | x/collect | Anonymous reaction | collection_id | 1 per collection |
-| 11 | x/commons | Anonymous proposal | Current epoch | 1 per epoch |
-| 12 | x/commons | Anonymous vote | proposal_id | 1 per proposal |
-| 13 | x/rep | Anonymous challenge | Current epoch | 1 per epoch |
+| 8 | x/blog | Anonymous reaction | reply_id, else post_id | 1 per post or reply |
+| 11 | x/forum | Anonymous post or reply | Epoch window (3 shield epochs, ~15 min) | 1 per window |
+| 12 | x/forum | Anonymous upvote or downvote | post_id | 1 per post |
+| 21 | x/collect | Anonymous collection | Epoch window (288 shield epochs, ~1 day) | 1 per window |
+| 22 | x/collect | Anonymous upvote or downvote | target_type + target_id | 1 per target |
+| 23 | x/collect | Manage an anonymous collection (ownership mode) | — | Owner proof per operation; no nullifier recorded |
+| 31 | x/commons | Anonymous proposal | Current epoch | 1 per epoch |
+| 32 | x/commons | Secret-ballot proposal vote | proposal_id | 1 per proposal |
+| 33 | x/commons | Secret-ballot poll vote | poll_id | 1 per poll |
+| 41 | x/rep | Anonymous challenge (registered, inactive) | Global | — |
+| 51 | x/federation | Anonymous arbiter hash | content_id | 1 per content item |
 
 ### Module-Paid Gas System
 
@@ -771,21 +869,24 @@ x/shield eliminates the need for relay addresses and per-module subsidy budgets.
 
           ┌──────────────────────┐
           │      x/shield        │
-          │  (Leaf Dependency)   │
+          │   (Privacy Layer)    │
           │                      │
           │ Shielded Execution   │
           │ ZK Proof Verification│
-          │ TLE / DKG            │
+          │ TLE / DKG / Beacon   │
           │ Centralized Nullifiers│
           │ Module-Paid Gas      │
           └──────────────────────┘
           Depends on: x/rep (trust tree),
           x/distribution (funding),
           x/staking, x/slashing (validators)
+          Depended on by: x/rep (jury
+          draws read the randomness
+          beacon, late-wired)
 
           ┌──────────────────────┐
           │     x/session        │
-          │  (Leaf Dependency)   │
+          │   (Grant Registry)   │
           │                      │
           │ Session Keys         │
           │ Scoped Delegation    │
@@ -794,6 +895,9 @@ x/shield eliminates the need for relay addresses and per-module subsidy budgets.
           └──────────────────────┘
           Depends on: x/bank, x/auth,
           msgServiceRouter
+          Depended on by: x/commons
+          (RecurringSpend wrappers),
+          x/artifact (Harberger tax)
 
           ┌──────────────────────┐
           │     x/service        │
@@ -820,6 +924,8 @@ x/shield eliminates the need for relay addresses and per-module subsidy budgets.
           delegation)
           Depended on by: x/federation
           (bridge operator economics),
+          x/storage (operator and
+          scanner approvals),
           x/commons (subscribes to
           AfterOperatorDissolved hook
           to cancel RecurringSpend)
@@ -852,9 +958,45 @@ x/shield eliminates the need for relay addresses and per-module subsidy budgets.
           (challenge/escalation fees),
           x/shield (anonymous arbiter
           resolution via ZK proofs),
+          x/distribution, x/mint
+          (operator reward claim),
           ibc-go
-          Depended on by: x/split
-          (read-only weight queries)
+          Depended on by: nothing
+          (leaf module)
+
+          ┌──────────────────────┐
+          │     x/artifact       │
+          │                      │
+          │ NFT Classes, Editions│
+          │ Inbox, Market        │
+          │ Renderers            │
+          └──────────────────────┘
+          Depends on: x/rep, x/commons,
+          x/identity, x/distribution,
+          x/session (Harberger tax),
+          x/season (nominations),
+          x/gnovm (renderers)
+
+          ┌──────────────────────┐
+          │      x/vault         │
+          │    (Leaf Module)     │
+          │                      │
+          │ Shared Accounts      │
+          │ Weighted Signers     │
+          └──────────────────────┘
+          Depends on: msgServiceRouter,
+          x/rep, x/identity
+
+          ┌──────────────────────┐
+          │     x/storage        │
+          │    (Leaf Module)     │
+          │                      │
+          │ Permanent Copies     │
+          │ Operators, Scanners  │
+          └──────────────────────┘
+          Depends on: x/rep, x/service,
+          x/commons, x/distribution,
+          x/identity
 ```
 
 ### Cross-Module Keeper Wiring (app.go)
@@ -863,15 +1005,24 @@ Many keepers are wired manually after `depinject.Inject()` to break cyclic depen
 
 ```
 x/commons    ← SetGovKeeper(gov), SetRouter(msgServiceRouter)
+             ← SetNameKeeper(name), SetForumKeeper(forum), SetSeasonKeeper(season)
+             ← SetIdentityKeeper(identity), SetStakingKeeper(staking)
+             ← SetSessionKeeper(session), SetRepKeeper(rep)
 
-x/futarchy   ← SetCommonsKeeper(commons), SetHooks(commons)
+x/futarchy   ← SetCommonsKeeper(commons), SetRepKeeper(rep)
+             ← SetIdentityKeeper(identity), SetHooks(commons)
 
 x/season     ← SetRepKeeper(rep), SetNameKeeper(name), SetCommonsKeeper(commons)
              ← SetBlogKeeper(blog), SetForumKeeper(forum), SetCollectKeeper(collect)
+             ← SetArtifactKeeper(artifact)
 
-x/blog       ← SetRepKeeper(rep)
+x/blog       ← SetRepKeeper(rep), SetIdentityKeeper(identity)
+             ← SetCommonsKeeper(commons)
 
-x/collect    ← SetRepKeeper(rep)
+x/forum      ← SetSeasonKeeper(season), SetIdentityKeeper(identity)
+
+x/collect    ← SetRepKeeper(rep), SetForumKeeper(forum)
+             ← SetIdentityKeeper(identity)
 
 x/rep        ← SetSeasonKeeper(season)  [via shared lateKeepers pointer]
              ← SetForumKeeper(forum)    [via lateKeepers — 3-method ForumKeeper
@@ -879,21 +1030,50 @@ x/rep        ← SetSeasonKeeper(season)  [via shared lateKeepers pointer]
                                          GetPostAuthor, GetPostTags.
                                          Tag storage + bond mechanics live
                                          in x/rep itself]
-             ← SetHooks(NewMultiRepHooks(BlogRepHooks{blog}))
+             ← SetBlogKeeper(blog), SetCollectKeeper(collect)
+             ← SetIdentityKeeper(identity), SetStakingKeeper(staking)
+             ← SetDistrKeeper(distr), SetMintKeeper(mint)
+                                         [adapters; bonded-role reward
+                                          funding]
+             ← SetBeaconSource(shield)   [jury draws]
+             ← SetVaultChecker(vault.IsVault)
+             ← AddMemberZeroingHook(reveal, season, forum, name)
+             ← SetMigrationHooks(service, artifact, name, commons, season,
+                                 session, federation, vault)
+             ← RegisterModerationAppealTarget(COLLECT_HIDE, ARTIFACT_HIDE)
+             ← SetHooks(NewMultiRepHooks(BlogRepHooks, ForumRepHooks,
+                                         CollectRepHooks))
                                          [AfterMemberAdmitted fires from
-                                          MsgAcceptInvitation — x/blog uses
+                                          MsgAcceptInvitation — each uses
                                           it to enqueue the new member for
                                           pre-admission-ephemeral promotion;
                                           non-tx-halting]
 
 x/split      ← SetDistrKeeper(distr)    [via adapter]
+             ← SetIdentityKeeper(identity)
 
 x/shield     ← SetRepKeeper(rep), SetDistrKeeper(distr)
              ← SetSlashingKeeper(slashing), SetStakingKeeper(staking)
-             ← SetRouter(msgServiceRouter)
+             ← SetIdentityKeeper(identity), SetRouter(msgServiceRouter)
              ← RegisterShieldAwareModule(blog, forum, collect, rep, commons, federation)
 
-x/session    ← (no late wiring needed — leaf module, all deps via depinject)
+x/name       ← SetIdentityKeeper(identity)
+
+x/artifact   ← SetIdentityKeeper(identity), SetRepKeeper(rep)
+             ← SetCommonsKeeper(commons), SetDistrKeeper(distr)
+             ← SetGnoVMKeeper(adapter over x/gnovm's Query/Eval route)
+             ← SetSessionKeeper(adapter), SetSeasonKeeper(adapter)
+
+x/vault      ← SetRouter(msgServiceRouter), SetRepKeeper(rep)
+             ← SetIdentityKeeper(identity)
+
+x/storage    ← SetIdentityKeeper(identity), SetRepKeeper(rep)
+             ← SetServiceKeeper(service), SetCommonsKeeper(commons)
+             ← SetDistrKeeper(distr)
+
+x/session    ← SetIdentityKeeper(identity), SetDistrKeeper(distr)
+             ← SetRouter(msgServiceRouter), SetCommonsKeeper(commons)
+             ← SetGranterOwner(commons module address, commons)
              ← SetClaimHooks(commons.SessionClaimHook) [late-wired so x/commons
                                                         gates council-policy grants
                                                         via PreCheck + PostCommit]
@@ -906,29 +1086,33 @@ x/guardian   ← SetIdentityKeeper(identity)
              ← SetMintKeeper(mint), SetStakingKeeper(staking)
              ← SetDistrKeeper(distr), SetGovKeeper(gov)
              ← SetSlashingKeeper(slashing), SetAuthKeeper(auth)
-             [all keepers via app-layer adapters so guardian can read current
-              params for diff-based field filters]
+             [late-wired, mostly through app-layer adapters; filters that
+              need the identity, mint or staking keeper fail closed until
+              it is wired]
 
-x/service    ← SetCrossModuleKeepers(commons, rep, distr) [trimmed adapter
+x/service    ← SetIdentityKeeper(identity)
+             ← SetCrossModuleKeepers(commons, rep, distr) [trimmed adapter
                                                             interfaces]
              ← SetHooks(NewMultiServiceHooks(
                    federation hooks,  // federation FIRST — cleans bindings
                    commons hooks))    // commons SECOND — cancels RecurringSpend
 
-x/federation ← SetCommonsKeeper(commons), SetRepKeeper(rep)
-             ← SetNameKeeper(name), SetShieldKeeper(shield)
+x/federation ← SetBankKeeper(bank), SetCommonsKeeper(commons), SetRepKeeper(rep)
+             ← SetNameKeeper(name), SetIdentityKeeper(identity)
+             ← SetCollectKeeper(collect)
+             ← SetDistrKeeper(distr), SetMintKeeper(mint)
+                                       [adapters; operator reward funding]
              ← SetServiceKeeper(NewFederationServiceAdapter(service))
-                                       [Phase 2 of the federation→service
-                                        migration; trimmed adapter so
-                                        federation doesn't import servicetypes
+                                       [trimmed adapter so federation
+                                        doesn't import servicetypes
                                         internals]
 ```
 
-The `lateKeepers` pattern in x/rep and x/commons uses a shared pointer struct so that `Set*Keeper()` mutations are visible to all keeper value copies (including the one inside AppModule's msgServer). x/shield, x/session, and x/federation are **leaf dependencies** — nothing depends on them, so they have no cycle risk and all keepers are wired via `Set*Keeper()` after depinject.
+The `lateKeepers` pattern in x/rep and x/commons uses a shared pointer struct so that `Set*Keeper()` mutations are visible to all keeper value copies (including the one inside AppModule's msgServer). x/federation, x/vault and x/storage are **leaf modules** — no other module's keeper depends on them, so they have no cycle risk; x/session depends only on x/bank, x/auth and the message router, and the modules that use it (x/commons, x/artifact) are wired to it after depinject.
 
-**ServiceHooks ordering note.** The `MultiServiceHooks` slice order in [`app/service_adapters.go`](app/service_adapters.go) is load-bearing: federation hooks run **before** commons hooks on `AfterOperatorDissolved` / `AfterOperatorRetired` so federation cleans bindings first; commons then cancels matching `RecurringSpend` schedules independently. Each hook handler is wrapped in `defer recover` (fail-soft) — a bug in either consumer must never roll back an x/service slash, which would brick all bridge accountability chain-wide. The federation-side `federation_hook_failure` event surfaces swallowed panics for off-chain monitors; the `MsgPruneOrphanBindings` and `MsgResyncBridgeCount` dual-authority messages are the recovery path.
+**ServiceHooks ordering note.** The `MultiServiceHooks` slice order in [`app/app.go`](../app/app.go) is load-bearing: federation hooks run **before** commons hooks on `AfterOperatorDissolved` / `AfterOperatorRetired` so federation cleans bindings first; commons then cancels matching `RecurringSpend` schedules independently. Each hook handler is wrapped in `defer recover` (fail-soft) — a bug in either consumer must never roll back an x/service slash, which would brick all bridge accountability chain-wide. The federation-side `federation_hook_failure` event surfaces swallowed panics for off-chain monitors; the `MsgPruneOrphanBindings` and `MsgResyncBridgeCount` dual-authority messages are the recovery path.
 
-**EndBlocker ordering** (enforced in `app/app.go`): x/service runs **before** x/federation so hook-fired binding state mutations (suspend/resume, prune) settle before federation's own per-block work runs. Otherwise federation's peer-pruning iteration could miss bindings that were about to be suspended in the same block.
+**EndBlocker ordering** (set in `app/app_config.go`): x/service runs **before** x/federation so hook-fired binding state mutations (suspend/resume, prune) settle before federation's own per-block work runs. Otherwise federation's peer-pruning iteration could miss bindings that were about to be suspended in the same block.
 
 ## Fund Flows
 
@@ -963,15 +1147,27 @@ Transaction Fees + Inflation (2% - 5% annual, IMMUTABLE)
             └───────────────┴───────────────┘
                             │
                             ▼
-                Operations Committees
-                approve project budgets
+        Councils and Operations Committees
+        spend by proposal, inside MaxSpendPerEpoch
                             │
-                            ▼
-            SPARK for external expenses only:
-            ├── Security audits
-            ├── Infrastructure hosting
-            ├── External grants
-            └── Third-party services
+            ┌───────────────┼───────────────┐
+            │               │               │
+            ▼               ▼               ▼
+    External expenses   Contributors    Treasury staking
+    ├── Security audits (x/rep SPARK    (delegated through
+    ├── Infrastructure   pay)            x/commons, capped
+    ├── External grants ├── Project      at 20% of bonded
+    └── Third-party     │   SPARK:       stake, no x/gov
+        services        │   escrowed at  voting power)
+                        │   approval,
+                        │   paid to the
+                        │   assignee on
+                        │   completion,
+                        │   remainder
+                        │   returned
+                        └── Sponsorship
+                            of a single
+                            initiative
 ```
 
 ### DREAM Flow (Internal Value)
@@ -1004,9 +1200,12 @@ approves project DREAM budget
     ┌───────────────────────────────────────┐
     │           DREAM MINTED                │
     ├───────────────────────────────────────┤
-    │ Completer: Budget × 90% × RepMult     │
+    │ Completer: Budget × 90%               │
     │ Treasury:  Budget × 10%               │
-    │ Stakers:   Stake × APY × Duration     │
+    │ Stakers:   completion bonus, up to    │
+    │            10% of budget (≤ 3× the    │
+    │            external stake)            │
+    │ Reviewers: 5% of budget × tier mult   │
     └───────────────────────────────────────┘
             │
             ▼
@@ -1016,8 +1215,10 @@ approves project DREAM budget
     │               │
     ▼               ▼
     Staked          Unstaked
-    (working)       (decaying)
-    │               │
+    (working,       (decaying)
+    0.025%/epoch    │
+    decay on        │
+    stake records)  │
     │               ▼
     │           0.2%/epoch decay
     │           (burned)
@@ -1036,36 +1237,41 @@ approves project DREAM budget
 
 Additional DREAM minting sources:
     ├── Seasonal staking pool (budget sized from last season's mints, at most 25,000 DREAM/season; yield capped at 0.05%/epoch)
-    ├── Interim compensation (50-1000 DREAM, treasury-funded first)
+    ├── Interim compensation (50-2,500 DREAM, treasury-funded first)
     ├── Retroactive public goods funding (25% of initiative minting, 10K-75K, treasury-funded first)
+    ├── Juror pay, challenger rewards, referral rewards (5% of an invitee's earnings)
+    ├── Federation verifier stipend and forum curation rewards (5 DREAM each)
     └── x/reveal tranche payouts (minus 20% holdback)
 ```
 
 ### Initiative Reward Distribution
 
 ```
-Initiative Budget: 500 DREAM
-Completer Reputation: 80 (in 0-100 scale for Standard tier)
-Rep Multiplier: 80/100 = 0.8
+Initiative Budget: 500 DREAM (Standard tier)
+Reputation gates who may take the initiative, not the size of the reward
 
 ┌─────────────────────────────────────────┐
 │         REWARD DISTRIBUTION             │
 ├─────────────────────────────────────────┤
 │                                         │
-│  Completer Pool: 500 × 90% = 450 DREAM  │
-│  After Rep Mult: 450 × 0.8 = 360 DREAM  │
+│  Completer: 500 × 90% = 450 DREAM       │
 │                                         │
 │  Treasury: 500 × 10% = 50 DREAM         │
 │                                         │
-│  Staker A (1000 DREAM, 14 days):        │
-│    1000 × 10% APY × (14/365) = 3.8 DREAM│
+│  Staker completion bonus:               │
+│    min(10% × 500, 3 × external stake)   │
+│    = up to 50 DREAM, shared by stakers  │
 │                                         │
-│  Staker B (500 DREAM, 7 days):          │
-│    500 × 10% APY × (7/365) = 0.96 DREAM │
+│  Review fee (when reviewed):            │
+│    5% × 1.0 (tier) × 500 = 25 DREAM     │
 │                                         │
 └─────────────────────────────────────────┘
 
-Total Minted: 360 + 50 + 3.8 + 0.96 = ~415 DREAM
+Total Minted: 450 + 50 = 500 DREAM, plus up to 50 + 25 DREAM
+
+Stakers also earn from the seasonal staking pool while staked:
+at most 0.05% of stake per epoch (1,000 DREAM for 14 epochs = up to 7 DREAM),
+against 0.025% per epoch of staked decay.
 ```
 
 ## Governance Structure
@@ -1107,12 +1313,12 @@ x/gov (SPARK holders)
 │ Events, Community │ Upgrades, Security│ Partnerships, Growth  │
 ├───────────────────┼───────────────────┼───────────────────────┤
 │ ┌───────────────┐ │ ┌───────────────┐ │ ┌───────────────────┐ │
-│ │ HR Committee  │ │ │ HR Committee  │ │ │ HR Committee      │ │
+│ │ Governance(HR)│ │ │ Governance(HR)│ │ │ Governance (HR)   │ │
 │ │ (2-5 members) │ │ │ (2-5 members) │ │ │ (2-5 members)     │ │
 │ │               │ │ │               │ │ │                   │ │
-│ │ - Membership  │ │ │ - Membership  │ │ │ - Membership      │ │
-│ │ - Slashing    │ │ │ - Slashing    │ │ │ - Slashing        │ │
-│ │ - Mediation   │ │ │ - Mediation   │ │ │ - Mediation       │ │
+│ │ - Council     │ │ │ - Council     │ │ │ - Council         │ │
+│ │   membership  │ │ │   membership  │ │ │   membership      │ │
+│ │ - Key recovery│ │ │               │ │ │                   │ │
 │ └───────────────┘ │ └───────────────┘ │ └───────────────────┘ │
 │ ┌───────────────┐ │ ┌───────────────┐ │ ┌───────────────────┐ │
 │ │ Ops Committee │ │ │ Ops Committee │ │ │ Ops Committee     │ │
@@ -1125,9 +1331,14 @@ x/gov (SPARK holders)
 └───────────────────┴───────────────────┴───────────────────────┘
 
 Cross-Council Mechanisms:
-├── Veto power (any council can veto another's decisions)
-├── Joint proposals (require multiple council approval)
-└── Appeals (committee → council → cross-council)
+├── Veto power (a group's parent, the parent's veto policy or x/gov cancels
+│   the group's pending proposals with MsgVetoGroupProposals)
+├── Golden share (the Commons Council holds a seat on the Technical and
+│   Ecosystem Councils equal to the weight of all their other members)
+├── Commons Supervisory Board (the Technical and Ecosystem Council policies,
+│   threshold 2; parent of the Commons Governance Committee, which waits
+│   7 days on mainnet before executing, so a board veto can land first)
+└── Appeals of moderation and member actions go to an x/rep jury
 ```
 
 ### Decision Routing
@@ -1135,17 +1346,28 @@ Cross-Council Mechanisms:
 ```
 Decision Type              │ Handler                │ Approval Required
 ───────────────────────────┼────────────────────────┼──────────────────────
-Minor slash (<5%)          │ HR Committee           │ Simple majority
-Moderate slash (5-30%)     │ HR Committee + Appeal  │ Supermajority
-Severe slash / Zeroing     │ Random jury (5)        │ 2/3 supermajority
+Member warning             │ Commons Ops Committee  │ Proposal (or Commons
+Member demotion (30% rep)  │ (member report)        │ Council, x/gov)
+Zeroing                    │                        │
+Appeal of any of the above │ Random jury (5)        │ 2/3 supermajority
                            │                        │
-Small project (<3K DREAM)  │ Ops Committee          │ Simple majority
-Medium project (<10K)      │ Ops Committee + Review │ Council notification
-Large project (>10K)       │ Council vote           │ Conviction threshold
+Project (≤10K DREAM)       │ One Ops Committee      │ Direct approval, no SPARK,
+                           │ member                 │ not the project's creator
+Project (>10K DREAM)       │ Ops Committee or       │ Proposal
+                           │ council (or x/gov)     │
+Permissionless project     │ ESTABLISHED+ creator   │ None (fee burned, tier cap)
+Project SPARK budget       │ Ops Committee proposal │ Within its epoch spend limit
+Larger project SPARK budget│ Council proposal       │ Within the council's limit
+Initiative sponsorship     │ Any member, or a body  │ Own SPARK; a body by proposal
+                           │ with a treasury        │
                            │                        │
-Parameter tweak            │ Ops Committee          │ 60% + 1 week
-Structural change          │ Council vote           │ 66% + 2 weeks
-Constitutional change      │ All councils + x/gov   │ 75% + 1 month
+Operational params         │ Commons Ops Committee  │ Proposal (50% of members,
+                           │                        │ 5-day vote); some modules
+                           │                        │ (x/rep, x/blog) accept one
+                           │                        │ member's signature
+Council decision           │ Council proposal       │ 51% (Commons) or 66%, 5 days
+Full module params         │ x/gov (SDK modules     │ SPARK-holder vote, 5 days
+                           │ through x/guardian)    │
 ```
 
 ## Member Lifecycle
@@ -1167,23 +1389,23 @@ Constitutional change      │ All councils + x/gov   │ 75% + 1 month
                     ┌──────────────┐
                     │     New      │ ─────────────────────────────────┐
                     │  Trust Lvl 0 │                                  │
-                    └──────┬───────┘                                  │
-                           │                                          │
-              Complete 3+ initiatives, earn 50+ rep                   │
-                           │                                          │
+                    └──────┬───────┘                             Accountability
+                           │                                     Period
+              Complete 3+ initiatives or interims,               (150 epochs,
+              earn 50+ rep                                       ~1 season)
                            ▼                                          │
                     ┌──────────────┐                                  │
-                    │ Provisional  │                                  │
-                    │  Trust Lvl 1 │                                  │
-                    └──────┬───────┘                                  │
-                           │                                          │
-              Complete 10+ initiatives, earn 200+ rep                 │
-                           │                                     Accountability
-                           ▼                                     Period
-                    ┌──────────────┐                             (~1 season)
-                    │ Established  │                                  │
-                    │  Trust Lvl 2 │ ◀────────────────────────────────┘
-                    └──────┬───────┘   Inviter no longer responsible
+                    │ Provisional  │ ◀────────────────────────────────┘
+                    │  Trust Lvl 1 │   Invitation stake released (burned if
+                    └──────┬───────┘   the invitee is zeroed first; 15% burned
+                           │           if the window closes with neither)
+              Complete 10+ initiatives or interims, earn 200+ rep
+                           │
+                           ▼
+                    ┌──────────────┐
+                    │ Established  │
+                    │  Trust Lvl 2 │
+                    └──────┬───────┘
                            │
               500+ rep, 1+ full season active
                            │
@@ -1193,7 +1415,7 @@ Constitutional change      │ All councils + x/gov   │ 75% + 1 month
                     │  Trust Lvl 3 │
                     └──────┬───────┘
                            │
-              1000+ rep, 2+ seasons, community recognition
+              1000+ rep, 2+ seasons
                            │
                            ▼
                     ┌──────────────┐
@@ -1204,17 +1426,24 @@ Constitutional change      │ All councils + x/gov   │ 75% + 1 month
 
 Trust Level Permissions:
 ──────────────────────────────────────────────────────────────────────────
-Level       │ Initiative Tiers   │ Invitations │ Jury     │ Committee
+Level       │ Invitations │ Unlocks at this level
 ──────────────────────────────────────────────────────────────────────────
-New         │ Apprentice only    │ 0           │ No       │ No
-Provisional │ + Standard         │ 2           │ No       │ No
-Established │ + Expert           │ 5           │ Yes      │ Deputy only
-Trusted     │ + Epic             │ 10          │ Yes      │ Eligible (2-5)
-Core        │ All                │ 20          │ Priority │ Eligible (2-5)
+New         │ 0           │ Membership; Apprentice-tier work
+Provisional │ 5           │ Make content permanent, bond as collect curator,
+            │             │ stake on retro-funding nominations
+Established │ 10          │ Permissionless projects, tag creation, pins,
+            │             │ nominations, reveal proposals, bond as
+            │             │ initiative reviewer or federation verifier
+Trusted     │ 10          │ ─
+Core        │ 20          │ ─
 ──────────────────────────────────────────────────────────────────────────
 
-Note: Committees require 2-5 members. Initial bootstrap uses "golden share"
-pattern with founder + parent council policy address (2 members).
+Initiative tiers and jury seats are gated by per-tag reputation, not trust
+level: a tier needs its min_reputation (0 / 25 / 100 / 250) and a juror
+needs 50+ reputation.
+
+Note: Committees hold 2-5 members. Genesis seeds each committee with the
+founder alone; from its second member on, a committee never shrinks below 2.
 ```
 
 ## Initiative Lifecycle
@@ -1297,6 +1526,8 @@ Initiative Initiative
 Rejected   Completed
 ```
 
+**SPARK on an initiative.** The DREAM budget is what the diagram mints. An initiative may also carry SPARK, which is never minted: a `spark_reward` reserved at creation from the SPARK the council escrowed for its project, and whatever sponsors (members or bodies with a treasury) escrowed against it while it was Open or Assigned. Both are paid to the assignee at the same point as "DREAM minted", in full and liquid. On every other ending (closed, rejected after an upheld challenge, project cancelled) the reservation goes back to the project and each sponsor is refunded. See "SPARK Pay" in [x-rep-spec.md](x-rep-spec.md).
+
 ## Challenge & Jury System
 
 ```
@@ -1306,20 +1537,17 @@ Rejected   Completed
 
 Challenge Created
 (challenger stakes DREAM, min 50)
-(anonymous: no DREAM stake, module-paid gas via x/shield)
+(the anonymous path via x/shield is registered but inactive)
         │
         ▼
 ┌───────────────────┐
-│  Automatic Triage │
+│ Assignee Response │
 ├───────────────────┤
-│ Auto-checks:      │
-│ - Required checks │
-│   obviously fail? │
-│   → Auto-uphold   │
-│                   │
-│ - No evidence,    │
-│   low stake?      │
-│   → Auto-reject   │
+│ - Empty response, │
+│   or none within  │
+│   3 epochs?       │
+│   → Upheld        │
+│     (conceded)    │
 │                   │
 │ - Otherwise:      │
 │   → Route to jury │
@@ -1337,7 +1565,9 @@ Challenge Created
 │ - Not recent juror │
 │                    │
 │ Selection:         │
-│ - Weighted random  │
+│ - Weighted random, │
+│   next BeginBlock, │
+│   x/shield beacon  │
 │ - 5 jurors         │
 │ - Optional expert  │
 │   witnesses        │
@@ -1371,7 +1601,8 @@ Challenge Created
 │   >1/2 majority   │
 │                   │
 │ Inconclusive:     │
-│   Escalate        │
+│   Ops Committee   │
+│   adjudicates     │
 └────────┬──────────┘
          │
     ┌────┴────┐
@@ -1434,7 +1665,7 @@ Season Duration: ~150 epochs (~5 months)
 │ - DREAM balances unchanged (no reset)                                   │
 │ - Previous season archived                                              │
 │ - New season theme announced                                            │
-│ - Season pass/XP reset to 0                                             │
+│ - Season XP reset to 0                                                  │
 └─────────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
@@ -1450,20 +1681,21 @@ Season Duration: ~150 epochs (~5 months)
 │ - Titles earned                                                         │
 │ - Guild activities                                                      │
 │ - Quests progressed                                                     │
-│ - Leaderboards updated                                                  │
+│ - Leaderboards computed off-chain by indexers                           │
 └─────────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ NOMINATION PHASE (~5 epochs before season end)                          │
+│ NOMINATION PHASE (14 epochs before season end)                          │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ Retroactive Public Goods Funding:                                       │
-│ - ESTABLISHED+ members nominate content (blog/forum/collect)            │
-│ - Max 3 nominations per member                                          │
+│ - ESTABLISHED+ members nominate content (blog/forum/collect), x/rep     │
+│   initiatives and jury service, x/artifact impact certificates          │
+│ - Max 5 nominations per member                                          │
 │ - PROVISIONAL+ members stake conviction on nominations                  │
 │ - Conviction half-life: 3 epochs (~3 days, fast turnover)               │
 │ - Budget: 25% of initiative minting (10K-75K, treasury-funded first)     │
-│ - Max 20 recipients, min 50.0 conviction threshold                      │
+│ - Max 20 recipients, min conviction threshold 50 DREAM                  │
 └─────────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
@@ -1471,21 +1703,20 @@ Season Duration: ~150 epochs (~5 months)
 │ SEASON TRANSITION (~7 epochs)                                           │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ Multi-phase processing (100 members/block batch):                       │
-│ 1. Snapshot all member stats                                            │
-│ 2. Archive reputation to lifetime records                               │
-│ 3. Calculate final leaderboards                                         │
-│ 4. Grant seasonal titles (Champion, etc.)                               │
-│ 5. Distribute retroactive rewards (conviction-weighted)                 │
-│ 6. Reset reputation to baseline (0.5)                                   │
-│ 7. Keep DREAM balances (no reset)                                       │
-│ 8. Start new season                                                     │
+│ 1. Distribute retroactive rewards (conviction-weighted)                 │
+│ 2. Return nomination stakes                                             │
+│ 3. Snapshot all member stats (seasonal title eligibility decided)       │
+│ 4. Archive reputation to lifetime records                               │
+│ 5. Reset reputation to baseline (0.5)                                   │
+│ 6. Reset season XP                                                      │
+│ 7. Grant seasonal titles (Champion, etc.)                               │
+│ 8. Cleanup, then start new season (DREAM balances are never reset)      │
 │                                                                         │
-│ Awards:                                                                 │
-│ - Season Champion (highest XP)                                          │
-│ - Domain Champions (per tag)                                            │
-│ - Rising Star (most improved)                                           │
-│ - Talent Scout (best inviter)                                           │
-│ - Guild of the Season                                                   │
+│ Seasonal titles (genesis definitions):                                  │
+│ - Champion (top 10 season XP)                                           │
+│ - Rising Star (reached level 5 this season)                             │
+│ - Exemplar (reached level 10 this season)                               │
+│ - Legend (reached level 20 this season)                                 │
 └─────────────────────────────────────────────────────────────────────────┘
 
 Reputation Flow:
@@ -1543,7 +1774,7 @@ Contributor bond: 10% of total valuation
               │
               ▼
 ┌─────────────────────────────────────────┐
-│ Operations Committee Review             │
+│ Commons Council Review (or x/gov)       │
 ├─────────────────────────────────────────┤
 │ - Evaluate proposed valuation           │
 │ - Review tranche structure (max 10)     │
@@ -1561,14 +1792,14 @@ Contributor bond: 10% of total valuation
 │  (returned after verification)          │
 │              │                          │
 │              ▼                          │
-│  Staking deadline: 60 epochs            │
+│  Staking deadline: ~2 months            │
 │              │                          │
 │              ▼                          │
 │  Contributor reveals code to IPFS       │
-│  Reveal deadline: 14 epochs             │
+│  Reveal deadline: ~2 weeks              │
 │              │                          │
 │              ▼                          │
-│  Verification period (14 epochs)        │
+│  Verification period (~2 weeks)         │
 │  - Stakers review code                  │
 │  - Vote: 60% threshold, min 3 votes    │
 │              │                          │
@@ -1580,7 +1811,7 @@ Contributor bond: 10% of total valuation
 │         ▼         ▼                     │
 │   Payout minus  Council review          │
 │   20% holdback  (ACCEPT/IMPROVE/REJECT) │
-│         │       30 epochs deadline      │
+│         │       ~1 month deadline       │
 │         ▼                               │
 │   Tranche 2 unlocks                     │
 │                                         │
@@ -1594,7 +1825,7 @@ Contributor bond: 10% of total valuation
 │ All Tranches Complete                   │
 ├─────────────────────────────────────────┤
 │ - Holdback (20%) released to contributor│
-│ - Code fully Apache 2.0 licensed        │
+│ - Code under its open final_license     │
 │ - Transitions to normal x/rep Project   │
 │ - Future work via standard initiatives  │
 │ - Contributor has no special privileges │
@@ -1611,7 +1842,7 @@ x/shield is the unified privacy layer that replaces the former x/vote module and
 |---------|----------|
 | Vote buying/coercion | Votes can't be proven to third parties |
 | Social pressure | No one knows how you voted or posted |
-| Jury intimidation | Challenge jurors act anonymously |
+| Arbiter intimidation | Federation arbiters submit their hashes anonymously |
 | Fee-based deanonymization | Module-paid gas eliminates fee payment patterns |
 | Per-module complexity | Single entry point replaces per-module anonymous messages |
 | Timing correlation | Encrypted batch mode hides submission timing |
@@ -1663,13 +1894,16 @@ DKG CEREMONY (Validator setup for encrypted batch mode)
         │                          DKG auto-triggers when
         │                          min_tle_validators bonded
         │                                   │
-        │  IDLE → REGISTERING               │
+        │  INACTIVE → REGISTERING           │
         │  Submit pub key via VoteExtension ▶│
         │                                   │
         │  REGISTERING → CONTRIBUTING       │
         │  Submit DKG shares via VoteExt  ──▶│
         │                                   │
-        │  CONTRIBUTING → ACTIVE            │
+        │  CONTRIBUTING → COMPLAINING       │
+        │  → JUSTIFYING → ACTIVE            │
+        │  (unanswered complaint            │
+        │   disqualifies the dealer)        │
         │                          Master public key derived
         │                          Shamir shares distributed
         │                          TLE ready for use
@@ -1720,7 +1954,7 @@ EXECUTION MODES:
 
 For encrypted batch mode, x/shield uses validator-based threshold encryption:
 
-- **DKG ceremony:** Automated state machine (IDLE → REGISTERING → CONTRIBUTING → ACTIVE) via ABCI vote extensions
+- **DKG ceremony:** Automated state machine (INACTIVE → REGISTERING → CONTRIBUTING → COMPLAINING → JUSTIFYING → ACTIVE) via ABCI vote extensions
 - **Master public key:** Derived from validator DKG contributions, used by clients to encrypt payloads
 - **Threshold:** 2/3 of validators must submit decryption shares per epoch
 - **Batch execution:** EndBlocker decrypts, shuffles, verifies, and executes queued operations
@@ -1761,15 +1995,19 @@ Governance controls which message types can be executed via x/shield:
 │ Module                     │ Shielded Operations                        │
 ├────────────────────────────┼────────────────────────────────────────────┤
 │ x/blog                     │ CreatePost, CreateReply, React             │
-│ x/forum                    │ CreatePost, CreateReply, React             │
-│ x/collect                  │ CreateCollection, React                    │
+│ x/forum                    │ CreatePost, UpvotePost, DownvotePost       │
+│ x/collect                  │ CreateCollection, UpvoteContent,           │
+│                            │ DownvoteContent; collection and item       │
+│                            │ management of an anonymous collection      │
 │ x/commons                  │ SubmitAnonymousProposal,                   │
 │                            │ AnonymousVoteProposal, AnonymousVotePoll   │
-│ x/rep                      │ CreateChallenge                            │
+│ x/rep                      │ CreateChallenge (registered, inactive)     │
+│ x/federation               │ SubmitArbiterHash                          │
 └────────────────────────────┴────────────────────────────────────────────┘
 
-Each operation registers: domain, min_trust_level, nullifier_scope_type,
-batch_mode_allowed, immediate_mode_allowed
+Each operation registers: proof_domain, min_trust_level, nullifier_domain,
+nullifier_scope_type, scope_field_path, epoch_window, nullifier_mode,
+batch_mode, active
 ```
 
 ## Key Parameters Reference
@@ -1780,7 +2018,7 @@ batch_mode_allowed, immediate_mode_allowed
 └─────────────────────────────────────────────────────────────────────────┘
 
 TIME
-├── Epoch duration:              17,280 blocks (~1 day at 5s blocks)
+├── Epoch duration:              14,400 blocks (~1 day at 6s blocks)
 ├── Season duration:             150 epochs (~5 months)
 ├── Season transition:           7 epochs (~1 week)
 ├── Review period:               7 epochs
@@ -1795,14 +2033,14 @@ TIME
 └── Archive threshold (forum):   30 days
 
 DREAM ECONOMICS
-├── Staking APY:                 10% annual
+├── Staking yield:               at most 0.05% per epoch, from the seasonal pool (≤ 25,000 DREAM/season)
 ├── Unstaked decay:              0.2% per epoch
+├── Staked decay:                0.025% per epoch (stake records only)
 ├── Transfer tax:                3% (burned)
 ├── Completer share:             90% of initiative budget
 ├── Treasury share:              10% of initiative budget
-├── Min reputation multiplier:   0.10 (floor)
-├── External conviction ratio:   50% minimum
-├── Max conviction share/member: 33%
+├── External conviction ratio:   50% minimum (75% for self-assigned work)
+├── Max conviction share/member: 35%
 ├── Rep decay:                   0.5% per epoch
 ├── Max rep gain/tag/epoch:      50
 └── Max tags/initiative:         3
@@ -1813,17 +2051,26 @@ INITIATIVE TIERS
 ├── Expert:     100 rep min, 2000 DREAM max, 1.5x mult, rep cap 500
 └── Epic:       250 rep min, 10000 DREAM max, 2.0x mult, rep cap 1000
 
+SPARK PAY (treasury SPARK one initiative may carry, set in SPARK terms)
+├── Apprentice: 20 SPARK      Standard: 200 SPARK
+├── Expert:     1,200 SPARK   Epic:     8,000 SPARK
+├── Initiative share:            at most its DREAM share of the project's SPARK
+├── Min sponsorship:             1 SPARK
+├── Sponsors per initiative:     20 (shared with the DREAM bounty param)
+└── Sponsorship reclaim delay:   14,400 blocks, only while unassigned
+
 INVITATIONS
-├── Minimum stake:               100 micro-DREAM
+├── Minimum stake:               100 DREAM
+├── Acceptance window:           30 epochs (then the stake unlocks)
 ├── Referral rate:               5% of invitee earnings
 ├── Referral duration:           1 season
 ├── Cost multiplier:             1.1x per invitation
-└── Burn rate on acceptance:     10%
+└── Stake held until outcome:    released if invitee reaches Provisional, burned if zeroed, 15% burned if neither
 
 CHALLENGES
-├── Minimum stake:               50 micro-DREAM
-├── Anonymous challenges:        No DREAM stake (module-paid gas via x/shield)
-├── Challenger reward:           20% of slashed amount
+├── Minimum stake:               50 DREAM
+├── Anonymous challenges:        Registered in x/shield but inactive
+├── Challenger reward:           20% of the initiative budget (season-capped)
 ├── Jury size:                   5 members (odd)
 ├── Uphold threshold:            67% (supermajority)
 └── Minimum juror reputation:    50
@@ -1839,12 +2086,13 @@ INTERIM COMPENSATION (DREAM)
 ├── Standard complexity:         150
 ├── Complex complexity:          400
 ├── Expert complexity:           1,000
+├── Epic complexity:             2,500 (2.5 x expert, derived)
 ├── Solo expert bonus:           +50%
 └── Deadline:                    7 epochs
 
 TRUST LEVELS
-├── Provisional: 50 rep + 3 initiatives
-├── Established: 200 rep + 10 initiatives
+├── Provisional: 50 rep + 3 completed initiatives or interims
+├── Established: 200 rep + 10 completed initiatives or interims
 ├── Trusted: 500 rep + 1 season
 └── Core: 1000 rep + 2 seasons
 
@@ -1877,9 +2125,9 @@ FORUM CONTENT
 ├── Max content:                 10 KB
 ├── Max reply depth:             10 levels
 ├── Spam tax:                    1 SPARK
-├── Sentinel bond:               100 DREAM
+├── Sentinel bond:               500 DREAM minimum (x/rep bonded role)
 ├── Bounty cancel fee:           10%
-├── Appeal fee:                  5 SPARK
+├── Appeal bond:                 10 SPARK (the x/rep appeal bond)
 ├── Rate limits:                 50 posts, 100 reactions, 20 flags/day
 └── Edit grace period:           5 minutes
 
@@ -1891,7 +2139,7 @@ COLLECT CURATION
 ├── Challenge deposit:           250 DREAM
 ├── Downvote cost:               25 SPARK
 ├── Endorsement stake:           100 DREAM for 30 days
-└── Anonymous max per key:       3 collections
+└── Anonymous collections:       1 per member per x/shield window (~1 day)
 
 SEASONAL GAMIFICATION
 ├── Guild creation:              100 DREAM
@@ -1901,7 +2149,7 @@ SEASONAL GAMIFICATION
 ├── Max XP/epoch:                200
 ├── Retro reward budget:         25% of initiative minting (10K-75K)
 ├── Max retro recipients:        20
-└── Max nominations/member:      3
+└── Max nominations/member:      5
 
 REVEAL (Progressive Open-Source)
 ├── Max tranches:                10
@@ -1912,9 +2160,9 @@ REVEAL (Progressive Open-Source)
 ├── Verification threshold:      60%
 ├── Min verification votes:      3 (scales with stake)
 ├── Min proposer trust:          ESTABLISHED
-├── Staking deadline:            60 epochs
-├── Reveal deadline:             14 epochs
-├── Verification period:         14 epochs
-├── Dispute resolution:          30 epochs
-└── Proposal cooldown:           14 epochs (after rejection)
+├── Staking deadline:            1,036,800 blocks (~2 months)
+├── Reveal deadline:             241,920 blocks (~2 weeks)
+├── Verification period:         241,920 blocks (~2 weeks)
+├── Dispute resolution:          518,400 blocks (~1 month)
+└── Proposal cooldown:           241,920 blocks (~2 weeks, after rejection)
 ```

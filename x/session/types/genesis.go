@@ -224,6 +224,27 @@ func (gs GenesisState) Validate() error {
 		}
 	}
 
+	// session_budget_usages: one entry per grant, each naming a SESSION_KEY
+	// grant of this genesis, with non-negative amounts. InitGenesis writes
+	// the list as given, so an orphan entry would sit in state under an id a
+	// later grant never reuses, and a duplicate would silently overwrite.
+	seenUsage := make(map[uint64]bool, len(gs.SessionBudgetUsages))
+	for i, u := range gs.SessionBudgetUsages {
+		if grantType[u.GrantId] != GrantType_GRANT_TYPE_SESSION_KEY {
+			return fmt.Errorf("session_budget_usages[%d]: grant %d is not a session key in genesis", i, u.GrantId)
+		}
+		if seenUsage[u.GrantId] {
+			return fmt.Errorf("session_budget_usages[%d]: duplicate grant %d", i, u.GrantId)
+		}
+		seenUsage[u.GrantId] = true
+		if u.SparkSpent.IsNil() || u.SparkSpent.IsNegative() {
+			return fmt.Errorf("session_budget_usages[%d]: invalid spark_spent %s", i, u.SparkSpent)
+		}
+		if u.DreamSpent.IsNil() || u.DreamSpent.IsNegative() {
+			return fmt.Errorf("session_budget_usages[%d]: invalid dream_spent %s", i, u.DreamSpent)
+		}
+	}
+
 	// active_grant_counts must match the grants list exactly: one entry per
 	// (granter, type), and every count equal to the number of active or
 	// paused grants (InitGenesis recomputes them; a mismatch means the file

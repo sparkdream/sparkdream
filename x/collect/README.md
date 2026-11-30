@@ -307,6 +307,8 @@ These can be updated by the Commons Council Operations Committee via `MsgUpdateO
 | `min_sponsor_trust_level` | string | ESTABLISHED | Min trust to sponsor |
 | `sponsorship_request_ttl_blocks` | int64 | 100,800 | Sponsorship request expiry (~7 days) |
 | `min_curator_bond` | Int | 500 | Min DREAM bond for curator registration |
+| `max_curator_bond` | string | 2,500 | Cap on a curator's staying DREAM bond; `"0"` = no cap (the test build). Governance only |
+| `curator_inactivity_unbond_epochs` | uint64 | 30 | Idle epochs after which a curator's uncommitted bond is queued for unbonding; 0 = off (the test build). Governance only |
 | `min_curator_trust_level` | string | PROVISIONAL | Min trust to register as curator |
 | `min_curator_age_blocks` | int64 | 0 | Min curator registration age before rating (0 = none) |
 | `max_tags_per_review` | uint32 | 5 | Tags per curation review |

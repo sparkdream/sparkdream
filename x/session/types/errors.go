@@ -119,4 +119,7 @@ var (
 	ErrAcceptUnauthorized       = errors.Register(ModuleName, 1907, "caller is not the grantee of the pending grant")
 	ErrGranterNotAllowed        = errors.Register(ModuleName, 1908, "granter is not in the grantee's allowed granters")
 	ErrModuleAccountGrantee     = errors.Register(ModuleName, 1909, "a module account cannot be the grantee of a session key or sign-in: it could never accept or use it")
+
+	// Layer 3 session value budgets
+	ErrSessionBudgetExceeded = errors.Register(ModuleName, 1910, "inner message exceeds the session key's SPARK or DREAM value budget")
 )

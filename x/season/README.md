@@ -343,6 +343,9 @@ Member-created groups:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
+| `epoch_blocks` | int64 | 17,280 | Blocks per epoch (~1 day); compiled floor `MinEpochBlocks = 300` |
+| `season_duration_epochs` | int64 | 150 | ~5 months; compiled floor `MinSeasonDurationEpochs = 10` |
+| `retro_reward_min_stakers_for_full_floor` | uint32 | 10 | Distinct external stakers required for the full retroactive reward floor (linearly scaled below; 0 under `testparams`; at most 1,000). External: neither the nominator nor the recorded author of any qualifying nomination |
 | `level_thresholds` | []uint64 | [0..4500] | XP required per level (10 tiers) |
 | `baseline_reputation` | LegacyDec | 0.5 | Starting reputation score |
 | `max_guild_members` | uint64 | 100 | Max members per guild |
@@ -359,8 +362,6 @@ Member-created groups:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `epoch_blocks` | uint64 | 17,280 | Blocks per epoch (~1 day) |
-| `season_duration_epochs` | uint64 | 150 | ~5 months |
 | `season_transition_epochs` | uint64 | 7 | ~1 week for transition |
 | `nomination_window_epochs` | uint64 | 5 | ~1 week before season end |
 | `max_season_extensions` | uint64 | 3 | Extension limit |
@@ -441,6 +442,7 @@ Member-created groups:
 | `nomination_rationale_max_length` | uint64 | 500 | Max rationale length |
 | `retro_reward_budget_per_season` | LegacyDec | 50,000 DREAM | Total reward pool |
 | `retro_reward_max_recipients` | uint64 | 20 | Top nominations funded |
+| `retro_reward_max_recipient_share` | LegacyDec | 0.2 | Most of the budget one member may receive across their nominations; the rest of their share is not paid or minted. `0` = no cap. Governance only |
 | `retro_reward_min_conviction` | LegacyDec | 50 | Minimum to qualify |
 | `nomination_conviction_half_life_epochs` | uint64 | 3 | Conviction growth rate |
 

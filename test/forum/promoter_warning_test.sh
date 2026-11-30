@@ -182,6 +182,7 @@ echo "--- TEST 1: MakePostPermanent records PromotedBy when promoter != author -
 
 TX_RES=$($BINARY tx forum make-post-permanent \
     $EPHEMERAL_POST_ID \
+    --gas 400000 \
     --from alice \
     --chain-id $CHAIN_ID \
     --keyring-backend test \
@@ -221,6 +222,7 @@ TX_RES=$($BINARY tx forum hide-post \
     "$EPHEMERAL_POST_ID" \
     "1" \
     "Promoter-warning e2e: hidden by sentinel1" \
+    --gas 400000 \
     --from sentinel1 \
     --chain-id $CHAIN_ID \
     --keyring-backend test \
@@ -345,6 +347,7 @@ if [ -n "$MEMBER_POST_ID" ]; then
         "$MEMBER_POST_ID" \
         "1" \
         "Promoter-warning e2e (negative case): hidden by sentinel1" \
+        --gas 400000 \
         --from sentinel1 \
         --chain-id $CHAIN_ID \
         --keyring-backend test \

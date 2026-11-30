@@ -67,9 +67,19 @@ func (k Keeper) UpdateTrustLevel(ctx context.Context, memberAddr sdk.AccAddress)
 	// Logic to determine new trust level
 	newLevel := member.TrustLevel
 
-	// Use cached completed interims count - O(1) instead of O(all_interims)
-	// This count is incremented when interims are completed via CompleteInterimDirectly
-	completedInterims := member.CompletedInterimsCount
+	// Completed work toward PROVISIONAL and ESTABLISHED: interims and
+	// initiatives both count, from the cached per-member counters (O(1)).
+	//
+	// Only interims used to count, and a member-created interim is completed
+	// when an Operations Committee approves it. That made the speed at which
+	// newcomers could reach PROVISIONAL (and so invite) depend on a
+	// committee of two to five people, while a member whose initiative had
+	// cleared conviction with external backing and survived its challenge
+	// period stayed NEW. A completed initiative is the stronger signal of
+	// the two and scales with the community, not the committee. The config
+	// fields keep their names (provisional_min_interims,
+	// established_min_interims); they are minimums of completed work.
+	completedInterims := member.CompletedInterimsCount + member.CompletedInitiativesCount
 
 	// getTotalReputation sums the member's per-tag scores in ReputationScores
 	// (the verified-work ladder: interim/initiative/reveal completions).
@@ -129,7 +139,10 @@ func (k Keeper) UpdateTrustLevel(ctx context.Context, memberAddr sdk.AccAddress)
 		}
 		totalRep = totalRep.Add(sumForumRep())
 
-		if completedInterims >= config.EstablishedMinInterims && totalRep.GTE(config.EstablishedMinRep) {
+		verifiedWork := member.CompletedInterimsCount + member.CompletedVerifiedInitiativesCount
+		if completedInterims >= config.EstablishedMinInterims &&
+			totalRep.GTE(config.EstablishedMinRep) &&
+			(params.EstablishedMinReviewedInitiatives == 0 || verifiedWork >= params.EstablishedMinReviewedInitiatives) {
 			newLevel = types.TrustLevel_TRUST_LEVEL_ESTABLISHED
 		}
 
@@ -199,6 +212,14 @@ func (k Keeper) UpdateTrustLevel(ctx context.Context, memberAddr sdk.AccAddress)
 				sdk.NewAttribute("invitation_credits", fmt.Sprintf("%d", member.InvitationCredits)),
 			),
 		)
+
+		// Leaving NEW is the outcome an invitation stake waits for: the
+		// inviter gets the whole stake back and an invitation credit
+		// (invitation_stake.go). Contained: a fault on the inviter's side
+		// must not fail the invitee's promotion or the tx that earned it.
+		if oldLevel == types.TrustLevel_TRUST_LEVEL_NEW && newLevel > types.TrustLevel_TRUST_LEVEL_NEW {
+			k.settleInvitationStakeOfInvitee(ctx, memberAddr, invitationOutcomeProven, "")
+		}
 
 		// Crossing into ESTABLISHED is the mentorship outcome the inviter
 		// earns XP for.

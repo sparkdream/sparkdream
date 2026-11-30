@@ -58,6 +58,11 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 				return err
 			}
 		}
+		if elem.ParentPolicyAddress != "" {
+			if err := k.GroupsByParent.Set(ctx, collections.Join(elem.ParentPolicyAddress, elem.Index)); err != nil {
+				return err
+			}
+		}
 	}
 
 	// 4. Restore members

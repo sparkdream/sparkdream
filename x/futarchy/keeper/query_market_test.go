@@ -43,6 +43,8 @@ func createNMarket(keeper keeper.Keeper, ctx context.Context, n int) []types.Mar
 		zero := math.ZeroInt()
 		items[i].InitialLiquidity = &zero
 		items[i].LiquidityWithdrawn = &zero
+		items[i].TotalVolume = math.ZeroInt()
+		items[i].MinResolutionVolume = math.ZeroInt()
 
 		items[i].Status = strconv.Itoa(i)
 		items[i].Creator = strconv.Itoa(i)

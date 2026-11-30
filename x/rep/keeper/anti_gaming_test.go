@@ -79,10 +79,17 @@ func TestPropagatedConvictionFiltersAffiliatedStakers(t *testing.T) {
 	require.NoError(t, err)
 
 	params, _ := k.Params.Get(sdkCtx)
-	expectedPropagated := externalContent.Mul(params.ConvictionPropagationRatio)
+	initiative, err := k.GetInitiative(sdkCtx, initiativeID)
+	require.NoError(t, err)
+	maxPerMember := initiative.RequiredConviction.Mul(params.MaxConvictionSharePerMember)
+	expectedPropagated, err := externalContent.Mul(params.ConvictionPropagationRatio).ApproxSqrt()
+	require.NoError(t, err)
+	if maxPerMember.IsPositive() && expectedPropagated.GT(maxPerMember) {
+		expectedPropagated = maxPerMember
+	}
 
 	require.True(t, propagated.Equal(expectedPropagated),
-		"propagated conviction should only include external stakers: expected %s, got %s",
+		"propagated conviction should only include external stakers (sqrt-dampened and capped): expected %s, got %s",
 		expectedPropagated, propagated)
 
 	// Verify that without filtering (empty addrs), all three stakes count
@@ -291,16 +298,32 @@ func TestInvitationStakePartialBurn(t *testing.T) {
 	err = k.AcceptInvitation(sdkCtx, invitationID, TestAddrInvitee, commontypes.ChainContentLicense)
 	require.NoError(t, err)
 
-	// Check inviter balance: should have lost 10% of stake
+	// Nothing burns at acceptance: the stake stays locked until the outcome.
+	inviter, err = k.Member.Get(sdkCtx, TestAddrInviter.String())
+	require.NoError(t, err)
+	require.Equal(t, initialBalance, inviter.DreamBalance.Int64())
+	require.Equal(t, stakeAmount.String(), inviter.StakedDream.String())
+
+	// The accountability window closes with the invitee neither proven nor
+	// zeroed: invitation_stake_burn_rate of the stake burns, the rest returns.
 	params, _ := k.Params.Get(sdkCtx)
+	inv, err := k.Invitation.Get(sdkCtx, invitationID)
+	require.NoError(t, err)
+	closed := sdkCtx.WithBlockHeight((inv.AccountabilityEndEpoch + 1) * params.EpochBlocks)
+	// Mark decay as already applied up to here, so the balance below moves
+	// only by the stake settlement and not by a season of unstaked decay.
+	inviter.LastDecayEpoch = inv.AccountabilityEndEpoch + 1
+	require.NoError(t, k.Member.Set(closed, TestAddrInviter.String(), inviter))
+	require.NoError(t, k.SweepHeldInvitationStakes(closed))
+
 	burnAmount := params.InvitationStakeBurnRate.MulInt(stakeAmount).TruncateInt()
 	expectedBalance := initialBalance - burnAmount.Int64()
-
-	inviter, err = k.Member.Get(sdkCtx, TestAddrInviter.String())
+	inviter, err = k.Member.Get(closed, TestAddrInviter.String())
 	require.NoError(t, err)
 	require.Equal(t, expectedBalance, inviter.DreamBalance.Int64(),
 		"inviter should have lost %d DREAM (10%% burn of %d stake), balance: expected %d, got %d",
 		burnAmount.Int64(), stakeAmount.Int64(), expectedBalance, inviter.DreamBalance.Int64())
+	require.True(t, inviter.StakedDream.IsZero())
 }
 
 func TestInvitationStakeZeroBurnRate(t *testing.T) {

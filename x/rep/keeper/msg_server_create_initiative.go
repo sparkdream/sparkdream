@@ -53,6 +53,9 @@ func (k msgServer) CreateInitiative(ctx context.Context, msg *types.MsgCreateIni
 	if err != nil {
 		return nil, err
 	}
+	if msg.SparkReward != nil && !msg.SparkReward.IsNil() && msg.SparkReward.IsNegative() {
+		return nil, errorsmod.Wrapf(types.ErrInvalidAmount, "spark_reward cannot be negative: %s", msg.SparkReward)
+	}
 
 	// Create initiative using keeper method
 	initiativeID, err := k.Keeper.CreateInitiative(
@@ -69,6 +72,32 @@ func (k msgServer) CreateInitiative(ctx context.Context, msg *types.MsgCreateIni
 	)
 	if err != nil {
 		return nil, errorsmod.Wrap(err, "failed to create initiative")
+	}
+
+	// Optional SPARK for the assignee, reserved from what the council
+	// escrowed for the project (budget-backed projects only).
+	if msg.SparkReward != nil && !msg.SparkReward.IsNil() && msg.SparkReward.IsPositive() {
+		if sessionDelegated(ctx) {
+			params, err := k.Keeper.Params.Get(ctx)
+			if err != nil {
+				return nil, err
+			}
+			// Layer 1: protocol safety ceiling on session-key SPARK reservation.
+			if params.MaxSessionSparkReward.IsNil() || params.MaxSessionSparkReward.IsZero() || msg.SparkReward.GT(params.MaxSessionSparkReward) {
+				return nil, errorsmod.Wrapf(types.ErrSessionSparkCapExceeded,
+					"session-key spark_reward %s exceeds protocol limit %s (use non-delegable MsgReserveInitiativeSpark from your main key)",
+					msg.SparkReward.String(), params.MaxSessionSparkReward.String())
+			}
+			// Layer 3: user-chosen per-session SPARK budget cap.
+			if budgetConsumer := commontypes.SessionBudgetFromContext(ctx); budgetConsumer != nil {
+				if err := budgetConsumer.ConsumeSpark(*msg.SparkReward); err != nil {
+					return nil, errorsmod.Wrap(types.ErrSessionSparkCapExceeded, err.Error())
+				}
+			}
+		}
+		if err := k.Keeper.ReserveInitiativeSpark(ctx, initiativeID, *msg.SparkReward); err != nil {
+			return nil, err
+		}
 	}
 
 	return &types.MsgCreateInitiativeResponse{

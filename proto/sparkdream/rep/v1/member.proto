@@ -176,6 +176,19 @@ message Member {
   // change cap still applies, so clear-then-register cannot become a free key
   // swap. Cleared when a key activates.
   bool zk_key_cleared = 47;
+
+  // DREAM minted this season by initiatives this member completed (the
+  // initiative budget: completer and treasury shares), bounded by
+  // max_member_initiative_reward_share of the season cap. Valid for
+  // last_initiative_reward_season only; nil on older records, read as zero.
+  string initiative_rewards_this_season = 48 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+  int64 last_initiative_reward_season = 49;
+
+  // Count of completed initiatives that were either externally assigned or
+  // formally approved by at least one independent reviewer. Combined with
+  // completed_interims_count to satisfy established_min_reviewed_initiatives
+  // so unreviewed self-assigned work alone cannot unlock ESTABLISHED.
+  uint32 completed_verified_initiatives_count = 50;
 }
 
 enum TrustLevel {

@@ -157,6 +157,13 @@ func (k Keeper) EndBlocker(ctx context.Context) error {
 		return err
 	}
 
+	// 11a. Settle the invitation stakes still held when their accountability
+	// window closed: the invitee neither reached PROVISIONAL nor was zeroed.
+	// See invitation_stake.go.
+	if err := k.SweepHeldInvitationStakes(ctx); err != nil {
+		sdkCtx.Logger().Error("failed to settle lapsed invitation stakes", "error", err)
+	}
+
 	// 12. Rebuild member trust tree if dirty (for anonymous posting ZK proofs)
 	if err := k.MaybeRebuildTrustTree(ctx); err != nil {
 		return err
@@ -230,6 +237,13 @@ func (k Keeper) EndBlocker(ctx context.Context) error {
 	// back whatever's left.
 	if err := k.MatureUnbonds(ctx); err != nil {
 		sdkCtx.Logger().Error("error maturing bonded-role unbonds", "error", err)
+	}
+
+	// 17a. Once per epoch, apply the idle-bond limits: queue for unbonding
+	// any bond above its role's max_bond and the bond of a holder who has
+	// done no role work for inactivity_unbond_epochs. See role_idle_sweep.go.
+	if err := k.SweepRoleBonds(ctx); err != nil {
+		sdkCtx.Logger().Error("error sweeping bonded-role limits", "error", err)
 	}
 
 	// 18. Member key migration: finalize due migrations, expire unaccepted

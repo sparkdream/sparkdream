@@ -106,14 +106,25 @@ func (k Keeper) DistributeCuratorRewards(ctx context.Context) error {
 		addr := key.K2()
 		allCurators = append(allCurators, addr)
 
-		// Only a role actively backing liability earns from the pool. RECOVERY,
-		// UNBONDING and DEMOTED all mean the bond is not standing behind new
-		// ratings.
-		if br.BondStatus != types.BondedRoleStatus_BONDED_ROLE_STATUS_NORMAL {
+		// Only a role actively backing liability earns from the pool: NORMAL,
+		// or UNBONDING while the staying bond still covers the minimum (a
+		// partial unbond, or the idle-bond sweep releasing excess above
+		// max_bond). RECOVERY and DEMOTED mean the bond is not standing
+		// behind new ratings.
+		if !k.roleBacksNewWork(ctx, types.RoleType_ROLE_TYPE_COLLECT_CURATOR, br) {
 			return false, nil
 		}
 
-		if _, raErr := k.GetRoleActivity(ctx, types.RoleType_ROLE_TYPE_COLLECT_CURATOR, addr); raErr != nil {
+		ra, raErr := k.GetRoleActivity(ctx, types.RoleType_ROLE_TYPE_COLLECT_CURATOR, addr)
+		if raErr != nil {
+			return false, nil
+		}
+
+		// Gate: active curation work in the epoch being paid for. Without an
+		// epoch-activity floor, a single upheld challenge in the rolling window
+		// would pay passively every epoch until the window expires.
+		if params.MinEpochActivityForReward > 0 &&
+			ra.EpochActions[types.ActionKindCollectCuration] < params.MinEpochActivityForReward {
 			return false, nil
 		}
 
@@ -123,10 +134,15 @@ func (k Keeper) DistributeCuratorRewards(ctx context.Context) error {
 		upheld, overturned := k.GetRoleWindowedAccuracy(
 			ctx, types.RoleType_ROLE_TYPE_COLLECT_CURATOR, addr, epochNum, params.CuratorAccuracyWindowEpochs)
 		decided := upheld + overturned
-		if decided == 0 {
-			// No contested verdict in the window. Unchallenged work is not
-			// evidence of accuracy — treating it as such would pay most for
-			// rating whatever nobody bothers to challenge.
+		minDecided := params.MinAppealsForAccuracy
+		if minDecided == 0 {
+			minDecided = 1
+		}
+		if decided < minDecided {
+			// Below the contested-verdict sample floor. Requiring a real
+			// sample (matching sentinels' MinAppealsForAccuracy) prevents a
+			// single staged losing challenge from converting a small DREAM
+			// deposit into repeated SPARK payouts across the whole window.
 			return false, nil
 		}
 
@@ -173,7 +189,9 @@ func (k Keeper) DistributeCuratorRewards(ctx context.Context) error {
 		))
 	default:
 		for _, c := range eligible {
-			allocation := c.score.Quo(totalScore).MulInt(pool).TruncateInt()
+			// A holder's pro-rata share is capped (max_role_reward_per_holder_per_epoch);
+			// what the cap withholds stays in the pool.
+			allocation := params.CapRoleReward(c.score.Quo(totalScore).MulInt(pool).TruncateInt(), k.curatorRewardEpochBlocks(params))
 			if !allocation.IsPositive() {
 				continue
 			}

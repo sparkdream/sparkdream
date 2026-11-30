@@ -170,6 +170,13 @@ Verifiers bond **DREAM** via x/rep's `BondedRole` while being paid SPARK: the
 bond denom and the reward denom are separate decisions. Bridge operators stake
 SPARK on x/service.
 
+The bond is capped and an idle one is released: `max_verifier_bond` (2,500
+DREAM) and `verifier_inactivity_unbond_epochs` (30) are governance-only
+federation params projected into the role's `BondedRoleConfig`, and x/rep's
+per-epoch sweep queues an over-cap or idle bond for the ordinary unbond. Both
+are off in the test build. See "Idle-bond limits" in
+[docs/x-rep-spec.md](../../docs/x-rep-spec.md).
+
 ## Messages (24)
 
 ### Peer Management
@@ -202,7 +209,7 @@ SPARK on x/service.
 | `MsgSubmitFederatedContent` | Inbound from bridge. `license` must be `CC0-1.0` or `PDM-1.0`: only public-domain content enters the chain (2389). On ActivityPub peers, `content_uri` and `creator_identity` must be on the peer's host (errors 2382 / 2384); the author must pass the policy's `allowed_identities` and curation collection (2385 / 2386 / 2387); optional `supersedes` retires the same operator's pending record of the same `content_uri` (2383) |
 | `MsgAttestOutbound` | Attestation of relayed content |
 | `MsgModerateContent` | Hide (any Ops Committee member), reject or restore (committee policy) federated content. Never sets VERIFIED; refuses terminal statuses `UNRESOLVED` / `SUPERSEDED` (2354) and open disputes (2394) |
-| `MsgVerifyContent` | Verifier submits source-hash match |
+| `MsgVerifyContent` | Verifier submits source-hash match (excludes 1-hop invitation neighbors of the submitting operator from independent-verification credit, and caps credited verifications per `(verifier, peer, creator_identity)` per x/rep verifier reward epoch via `max_verifications_per_source_per_epoch`; a verification by the operator's inviter or invitee also adds nothing to the operator's `epoch_verified`, the weight of operator pay. `creator_identity` is the operator's claim, so the cap does not hold a colluding operator and verifier; at the production cap of 1 an honest verifier is credited once per remote author per epoch; the counters are per epoch and not in genesis export. See spec 6.22) |
 | `MsgChallengeVerification` | Challenge a verification |
 | `MsgSubmitArbiterHash` | Arbiter quorum (bridge operators, or anonymous via x/shield); refused after the round's resolution deadline, once a quorum is reached (the first quorum is final) or once escalated |
 | `MsgEscalateChallenge` | Escalate to the Operations Committee (refused after a stashed auto-verdict's escalation deadline) |

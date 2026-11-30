@@ -17,10 +17,13 @@ const (
 	// Hides of x/artifact classes and tokens by a content sentinel.
 	ActionKindArtifactHide = "artifact_hide"
 	// Curation ratings by a bonded collect curator. Reported by x/collect on
-	// challenge resolution so curator accuracy lives in the shared record
-	// rather than only in collect's local CuratorActivity — the curator SPARK
-	// pool reads it from here, the same way the sentinel pool reads hides.
+	// rating and on challenge resolution so curator activity and accuracy live
+	// in the shared record rather than only in collect's local CuratorActivity.
 	ActionKindCollectCuration = "collect_curation"
+
+	// Initiative review verdicts by a bonded initiative reviewer. Reported by
+	// x/rep on MsgReviewInitiative and on challenge resolution.
+	ActionKindInitiativeReview = "review"
 
 	// Content verifications by a bonded federation verifier. Reported by
 	// x/federation at MsgVerifyContent time, with the verdict reported on
@@ -118,14 +121,16 @@ var CooldownOnOverturn = map[string]bool{
 	ActionKindFederationVerify: true,
 }
 
-// UpheldKeepsStreak marks the kinds whose upheld outcomes leave the
-// overturn streak alone (no ConsecutiveUpheld bump, no ConsecutiveOverturns
-// reset). A confirmed curation proposal is the thread author's say-so, not a
-// verdict on a contested action, so it must not clear the streak that
-// demotes a sentinel whose hides keep being overturned (FRM-101). It still
-// counts in the accuracy ring. The mirror case, an author rejecting the
-// proposal, is RecordRoleRejection: an accuracy miss that leaves the streak
-// alone as well (REP-R-207).
+// UpheldKeepsStreak marks the kinds whose upheld outcomes are uncontested
+// counterparty agreements rather than jury verdicts on a contested action.
+// For these kinds, RecordRoleOutcome(upheld=true) records UpheldActions[kind]
+// for bookkeeping, but does NOT reset the overturn streak (FRM-101), does NOT
+// credit the rolling AccuracyWindow, and does NOT increment
+// EpochAppealsResolved — preventing a sentinel + 2-hop thread author from
+// farming the sentinel SPARK pool via mutual accepted-reply confirmations with
+// zero moderation work and zero jury review. Rejections via RecordRoleRejection
+// still record an accuracy miss without affecting streaks or cooldowns
+// (REP-R-207).
 var UpheldKeepsStreak = map[string]bool{
 	ActionKindForumCuration: true,
 }

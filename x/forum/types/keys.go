@@ -147,3 +147,16 @@ var (
 // reference left behind by an export is a harmless stale label (the tag no
 // longer resolves).
 var TagPruneQueueKey = collections.NewPrefix("tag_prune_queue/")
+
+// CurationPairCooldownKey maps (sentinel, thread_author) -> last rewarded UTC
+// day epoch to prevent pairwise curation DREAM farming.
+var CurationPairCooldownKey = collections.NewPrefix("curation_pair_cooldown/")
+
+// CurationSeasonCountKey maps (season, sentinel) -> count of rewarded curations
+// in that season to bound total seasonal curation DREAM minting.
+var CurationSeasonCountKey = collections.NewPrefix("curation_season_count/")
+
+// CurationPairPruneCursorKey holds the last CurationPairCooldown key the
+// EndBlocker's capped prune pass visited. Not a genesis field: after an
+// import the pass starts again from the first pair.
+var CurationPairPruneCursorKey = collections.NewPrefix("curation_pair_prune_cursor/")

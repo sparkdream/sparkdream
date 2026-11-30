@@ -82,6 +82,11 @@ message Initiative {
   // for self-assigned work, is also the party the gate exists to constrain.
   // Zero means no reviewer gate for this round, which is the genesis default.
   uint32 required_verifiers = 31;
+
+  // SPARK reserved for the assignee from the project's escrowed SPARK, fixed
+  // at creation. Paid on completion; released back to the project when the
+  // initiative is closed or rejected. Zero on permissionless projects.
+  string spark_reward = 32 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
 }
 
 enum InitiativeTier {

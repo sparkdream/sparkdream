@@ -22,6 +22,8 @@ func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
 	ir.RegisterRoute(types.ModuleName, "member-staked-within-balance", MemberStakedWithinBalanceInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "treasury-non-negative", TreasuryNonNegativeInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "season-caps-not-exceeded", SeasonCapsNotExceededInvariant(k))
+	ir.RegisterRoute(types.ModuleName, "project-spark-escrow", ProjectSparkEscrowInvariant(k))
+	ir.RegisterRoute(types.ModuleName, "sponsorship-escrow", SponsorshipEscrowInvariant(k))
 }
 
 // SeasonalPoolDenominatorInvariant: SeasonalPoolTotalStaked must equal the sum
@@ -163,5 +165,111 @@ func SeasonCapsNotExceededInvariant(k Keeper) sdk.Invariant {
 			}
 		}
 		return "", false
+	}
+}
+
+// ProjectSparkEscrowInvariant: the SPARK councils escrowed for projects is
+// all there and every project's ledger adds up.
+//
+// For each project spent_spark + allocated_spark <= approved_spark, and
+// allocated_spark equals the spark_reward of its live initiatives. The
+// balance of ProjectSparkEscrowAddress covers approved_spark - spent_spark
+// summed over ACTIVE projects (a terminal project's remainder went back to
+// its treasury). "At least", not "equals": anyone can send coins to the
+// escrow address.
+func ProjectSparkEscrowInvariant(k Keeper) sdk.Invariant {
+	const route = "project-spark-escrow"
+	return func(ctx sdk.Context) (string, bool) {
+		reserved := map[uint64]math.Int{}
+		if err := k.Initiative.Walk(ctx, nil, func(_ uint64, in types.Initiative) (bool, error) {
+			if types.IsInitiativeTerminal(in.Status) {
+				return false, nil
+			}
+			if reward := DerefInt(in.SparkReward); reward.IsPositive() {
+				cur, ok := reserved[in.ProjectId]
+				if !ok {
+					cur = math.ZeroInt()
+				}
+				reserved[in.ProjectId] = cur.Add(reward)
+			}
+			return false, nil
+		}); err != nil {
+			return sdk.FormatInvariant(types.ModuleName, route, fmt.Sprintf("failed to walk initiatives: %v", err)), true
+		}
+
+		var problems string
+		owed := math.ZeroInt()
+		if err := k.Project.Walk(ctx, nil, func(id uint64, p types.Project) (bool, error) {
+			approved, spent, allocated := DerefInt(p.ApprovedSpark), DerefInt(p.SpentSpark), DerefInt(p.AllocatedSpark)
+			if spent.IsNegative() || allocated.IsNegative() || spent.Add(allocated).GT(approved) {
+				problems += fmt.Sprintf("project %d: spent %s + allocated %s exceeds approved %s\n", id, spent, allocated, approved)
+			}
+			if p.Status != types.ProjectStatus_PROJECT_STATUS_ACTIVE {
+				return false, nil
+			}
+			want, ok := reserved[id]
+			if !ok {
+				want = math.ZeroInt()
+			}
+			if !allocated.Equal(want) {
+				problems += fmt.Sprintf("project %d: allocated_spark %s, live initiatives reserve %s\n", id, allocated, want)
+			}
+			if remainder := approved.Sub(spent); remainder.IsPositive() {
+				owed = owed.Add(remainder)
+			}
+			return false, nil
+		}); err != nil {
+			return sdk.FormatInvariant(types.ModuleName, route, fmt.Sprintf("failed to walk projects: %v", err)), true
+		}
+		if held := k.bankKeeper.GetBalance(ctx, ProjectSparkEscrowAddress(), k.BondDenom(ctx)).Amount; held.LT(owed) {
+			problems += fmt.Sprintf("escrow holds %s, active projects are owed %s\n", held, owed)
+		}
+		return sdk.FormatInvariant(types.ModuleName, route, problems), problems != ""
+	}
+}
+
+// SponsorshipEscrowInvariant: every sponsorship total equals the sum of its
+// contributions, its treasury part equals the sum of its group
+// contributions, and the balance of SponsorshipEscrowAddress covers all of
+// them.
+func SponsorshipEscrowInvariant(k Keeper) sdk.Invariant {
+	const route = "sponsorship-escrow"
+	return func(ctx sdk.Context) (string, bool) {
+		var problems string
+		owed := math.ZeroInt()
+		if err := k.InitiativeSponsorship.Walk(ctx, nil, func(id uint64, s types.InitiativeSponsorship) (bool, error) {
+			sum, treasury := math.ZeroInt(), math.ZeroInt()
+			for _, c := range s.Contributions {
+				if c.Amount.IsNil() || !c.Amount.IsPositive() {
+					problems += fmt.Sprintf("initiative %d: sponsor %s has a non-positive contribution\n", id, c.Sponsor)
+					continue
+				}
+				sum = sum.Add(c.Amount)
+				if c.Group {
+					treasury = treasury.Add(c.Amount)
+				}
+			}
+			amount, treasuryAmount := s.Amount, s.TreasuryAmount
+			if amount.IsNil() {
+				amount = math.ZeroInt()
+			}
+			if treasuryAmount.IsNil() {
+				treasuryAmount = math.ZeroInt()
+			}
+			if !amount.Equal(sum) {
+				problems += fmt.Sprintf("initiative %d: amount %s, contributions sum to %s\n", id, amount, sum)
+			}
+			if !treasuryAmount.Equal(treasury) {
+				problems += fmt.Sprintf("initiative %d: treasury_amount %s, group contributions sum to %s\n", id, treasuryAmount, treasury)
+			}
+			owed = owed.Add(sum)
+			return false, nil
+		}); err != nil {
+			return sdk.FormatInvariant(types.ModuleName, route, fmt.Sprintf("failed to walk sponsorships: %v", err)), true
+		}
+		if held := k.bankKeeper.GetBalance(ctx, SponsorshipEscrowAddress(), k.BondDenom(ctx)).Amount; held.LT(owed) {
+			problems += fmt.Sprintf("escrow holds %s, sponsors are owed %s\n", held, owed)
+		}
+		return sdk.FormatInvariant(types.ModuleName, route, problems), problems != ""
 	}
 }

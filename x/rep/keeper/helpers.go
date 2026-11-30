@@ -127,12 +127,34 @@ func (k Keeper) IsAffiliatedWithProject(ctx context.Context, initiative types.In
 
 // isSelfAssigned is IsSelfAssigned over canonical addresses: an assignee who
 // migrated away from the address that authored the initiative or the project
-// is still judging their own commission.
+// is still judging their own commission. Also treats an assignee who belongs
+// to the project's SparkFunder body (or a direct parent/child body) as
+// self-assigned whenever the initiative carries project SPARK, so committee
+// members funded by their own treasury face full self-assigned conviction,
+// bond, and challenge-window gates.
 func (k Keeper) isSelfAssigned(ctx context.Context, initiative types.Initiative, project types.Project, assignee string) bool {
 	if assignee == "" {
 		return false
 	}
-	return k.SameMember(ctx, assignee, initiative.Creator) || k.SameMember(ctx, assignee, project.Creator)
+	if k.SameMember(ctx, assignee, initiative.Creator) || k.SameMember(ctx, assignee, project.Creator) {
+		return true
+	}
+	if project.SparkFunder != "" && DerefInt(initiative.SparkReward).IsPositive() &&
+		k.groupHasMember(ctx, project.SparkFunder, assignee) {
+		return true
+	}
+	return false
+}
+
+// GetProjectCreator returns the creator address of a project without exposing
+// x/rep/types to callers such as x/commons (used for creator vote recusal on
+// MsgApproveProjectBudget proposals).
+func (k Keeper) GetProjectCreator(ctx context.Context, projectID uint64) (string, error) {
+	project, err := k.GetProject(ctx, projectID)
+	if err != nil {
+		return "", err
+	}
+	return project.Creator, nil
 }
 
 // canonicalSet returns the canonical form of every non-empty address in addrs.
@@ -210,6 +232,30 @@ func (k Keeper) IsOperationsCommittee(ctx context.Context, address sdk.AccAddres
 // rather than by the member's own key.
 func sessionDelegated(ctx context.Context) bool {
 	return commontypes.SessionExecGranter(ctx) != ""
+}
+
+// debitSessionDream counts DREAM that a session-executed message locks or
+// burns out of owner's balance against the session key's own DREAM budget
+// (max_dream_per_exec / max_dream_total, x/session Layer 3). It is a no-op
+// outside MsgExecSession, for a key with no DREAM budget, and when owner is
+// not the granter: the budget bounds what a delegated key commits of the
+// granter's DREAM, not what another member puts up. MsgStake debits its
+// amount in its handler; this covers the amounts only the keeper knows (the
+// permissionless initiative creation fee and the self-assignment bond).
+func (k Keeper) debitSessionDream(ctx context.Context, owner sdk.AccAddress, amount math.Int, what string) error {
+	granter := commontypes.SessionExecGranter(ctx)
+	if granter == "" || amount.IsNil() || !amount.IsPositive() {
+		return nil
+	}
+	if !k.SameMember(ctx, owner.String(), granter) {
+		return nil
+	}
+	if consumer := commontypes.SessionBudgetFromContext(ctx); consumer != nil {
+		if err := consumer.ConsumeDream(amount); err != nil {
+			return errorsmod.Wrapf(types.ErrSessionDreamBudgetExceeded, "%s of %s: %s", what, amount, err.Error())
+		}
+	}
+	return nil
 }
 
 // opsStanding reports whether the signer may use the Operations Committee

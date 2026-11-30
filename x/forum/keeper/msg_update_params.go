@@ -28,5 +28,12 @@ func (k msgServer) UpdateParams(ctx context.Context, req *types.MsgUpdateParams)
 		return nil, err
 	}
 
+	// The sentinel's BondedRoleConfig in x/rep is a projection of these
+	// params; max_sentinel_bond and sentinel_inactivity_unbond_epochs can
+	// only change here.
+	if err := k.SyncSentinelBondedRoleConfig(ctx, req.Params); err != nil {
+		return nil, errorsmod.Wrap(err, "failed to sync sentinel bonded role config")
+	}
+
 	return &types.MsgUpdateParamsResponse{}, nil
 }

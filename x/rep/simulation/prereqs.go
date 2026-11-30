@@ -69,6 +69,16 @@ func (e *simEnv) projectMsg(ma memberAcc, permissionless bool) (*types.MsgPropos
 		}
 		budget = randBetween(e.r, dream(1_000), math.MinInt(hi, dream(8_000)))
 	}
+	// One budget-backed proposal in three also asks for SPARK (bond denom
+	// base units, 1 to 50 SPARK). It is only ever escrowed by a policy
+	// approval; a committee seat approves the DREAM budget alone.
+	spark := math.ZeroInt()
+	if !permissionless && e.r.Intn(3) == 0 {
+		spark = randBetween(e.r, math.NewInt(1_000_000), math.NewInt(50_000_000))
+		if limit := e.params.MaxProjectRequestedSpark; !limit.IsNil() && spark.GT(limit) {
+			spark = limit
+		}
+	}
 	return &types.MsgProposeProject{
 		Creator:         ma.addr(),
 		Name:            randomName(e.r, "Project"),
@@ -77,7 +87,7 @@ func (e *simEnv) projectMsg(ma memberAcc, permissionless bool) (*types.MsgPropos
 		Category:        randomProjectCategory(e.r),
 		Council:         randomCouncil(e.r),
 		RequestedBudget: PtrInt(budget),
-		RequestedSpark:  PtrInt(math.ZeroInt()),
+		RequestedSpark:  PtrInt(spark),
 	}, nil
 }
 
@@ -224,7 +234,7 @@ func (e *simEnv) initiativeMsg(signer memberAcc, p types.Project) *types.MsgCrea
 	if len(tags) == 0 {
 		tags, _ = e.tagsFor(signer.m)
 	}
-	return &types.MsgCreateInitiative{
+	msg := &types.MsgCreateInitiative{
 		Creator:     signer.addr(),
 		ProjectId:   p.Id,
 		Title:       randomName(e.r, "Initiative"),
@@ -234,6 +244,31 @@ func (e *simEnv) initiativeMsg(signer memberAcc, p types.Project) *types.MsgCrea
 		Category:    commontypes.Saturate[uint64](randomInitiativeCategory(e.r)),
 		Budget:      PtrInt(budget),
 	}
+	// Half the initiatives of a project that holds SPARK reserve some for
+	// the assignee, never more than the keeper allows.
+	if reward := e.maxSparkReward(p, tier, budget); reward.IsPositive() && e.r.Intn(2) == 0 {
+		msg.SparkReward = PtrInt(randBetween(e.r, math.OneInt(), reward))
+	}
+	return msg
+}
+
+// maxSparkReward is the largest spark_reward ReserveInitiativeSpark accepts
+// for an initiative of this tier and budget under p: the project's
+// unreserved SPARK, the initiative's DREAM share of the project's SPARK and
+// the tier's max_spark, whichever is smallest.
+func (e *simEnv) maxSparkReward(p types.Project, tier types.InitiativeTier, budget math.Int) math.Int {
+	approvedBudget := keeper.DerefInt(p.ApprovedBudget)
+	approvedSpark := keeper.DerefInt(p.ApprovedSpark)
+	if p.Permissionless || !approvedBudget.IsPositive() || !approvedSpark.IsPositive() {
+		return math.ZeroInt()
+	}
+	left := approvedSpark.Sub(keeper.DerefInt(p.SpentSpark)).Sub(keeper.DerefInt(p.AllocatedSpark))
+	share := budget.Mul(approvedSpark).Quo(approvedBudget)
+	reward := math.MinInt(math.MinInt(left, share), e.params.TierMaxSpark(tier))
+	if reward.IsNegative() {
+		return math.ZeroInt()
+	}
+	return reward
 }
 
 // createInitiativeCandidates returns MsgCreateInitiative candidates over the

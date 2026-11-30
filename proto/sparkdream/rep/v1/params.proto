@@ -28,6 +28,17 @@ message TierConfig {
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
   ];
+  // max_spark caps the treasury SPARK one initiative of this tier may carry:
+  // the spark_reward reserved from its project plus what group policies
+  // sponsor on it (a member's own sponsorship is outside the cap). In base
+  // units of the bond denom. Zero means the tier carries no treasury SPARK.
+  // Set in SPARK terms, deliberately not as a multiple of max_budget: DREAM
+  // has no price in SPARK. Governance only.
+  string max_spark = 5 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
 }
 
 // TrustLevelConfig defines thresholds for trust level progression
@@ -277,12 +288,17 @@ message Params {
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
   ];
-  string max_conviction_share_per_member = 53 [ // Max fraction of required conviction any single member can contribute (default 0.33)
+  string max_conviction_share_per_member = 53 [ // Max fraction of required conviction any single member can contribute (default 0.35)
     (cosmos_proto.scalar) = "cosmos.Dec",
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
   ];
-  string invitation_stake_burn_rate = 54 [ // Fraction of invitation stake burned on acceptance (default 0.10 = 10%)
+  // Fraction of an invitation's stake burned when its accountability window
+  // closes with the invitee neither at PROVISIONAL nor zeroed (default 0.15 =
+  // 15%); the rest is released. A proven invitee costs nothing and a zeroed
+  // one costs the whole stake. Governance only: Operations Committee members
+  // are inviters themselves.
+  string invitation_stake_burn_rate = 54 [
     (cosmos_proto.scalar) = "cosmos.Dec",
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
@@ -535,7 +551,7 @@ message Params {
   // the initiative is self-assigned. Must be >= external_conviction_ratio and
   // <= 1. Default 0.75 — a distinct-staker floor as much as a magnitude one,
   // since max_conviction_share_per_member caps any one member's contribution:
-  // ceil(0.75 / 0.33) = 3 independent stakers, against 2 for externally
+  // ceil(0.75 / 0.35) = 3 independent stakers, against 2 for externally
   // assigned work.
   string self_assigned_external_conviction_ratio = 86 [
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
@@ -1084,6 +1100,141 @@ message Params {
   // picked council's Operations Committee, so an uncapped proposer could
   // fill the committee's pending work for the price of gas. Governance only.
   uint32 max_proposed_projects_per_creator = 160;
+
+  // max_reviewer_bond is the most DREAM one initiative reviewer may keep
+  // bonded (math.Int string, micro-DREAM). Projected to
+  // BondedRoleConfig.max_bond. Empty or "0" = no cap; otherwise it must be at
+  // least min_reviewer_bond. Sized above the other roles' caps because every
+  // open verdict reserves reviewer_bond_reserve_rate of the initiative's
+  // budget. Governance only: it bounds how much DREAM a role-holder keeps out
+  // of decay.
+  string max_reviewer_bond = 161;
+
+  // reviewer_inactivity_unbond_epochs is how many consecutive epochs a
+  // reviewer may go without filing a verdict, while other reviewers do,
+  // before the uncommitted bond is queued for unbonding. Projected to
+  // BondedRoleConfig.inactivity_unbond_epochs. Zero = never. Governance only.
+  uint64 reviewer_inactivity_unbond_epochs = 162;
+
+  // max_role_reward_per_holder_per_epoch is the most SPARK (uspark) one
+  // bonded-role holder may be paid from a role's reward pool per rep epoch
+  // (epoch_blocks). A role paid on a longer cadence is allowed
+  // proportionally more per payout. What a capped holder does not take stays
+  // in the pool, and a full pool draws nothing from the community pool, so a
+  // small roster cannot split a pool sized for a large one. "0" or empty =
+  // no cap. Governance only: it bounds what a role pays.
+  string max_role_reward_per_holder_per_epoch = 163 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+
+  // max_member_initiative_reward_share caps the DREAM one member's completed
+  // initiatives may mint in a season, as a share of
+  // max_initiative_rewards_per_season (default 0.15). The season cap is
+  // shared by every member, so without it the first members to complete
+  // could use all of it. Zero = no per-member cap; at most 1. Governance
+  // only.
+  string max_member_initiative_reward_share = 164 [
+    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
+    (gogoproto.nullable) = false
+  ];
+
+  // new_member_external_conviction_weight and
+  // provisional_member_external_conviction_weight scale what a staker at
+  // TRUST_LEVEL_NEW or TRUST_LEVEL_PROVISIONAL adds to an initiative's
+  // external conviction (defaults 0.25 and 0.5; ESTABLISHED and above always
+  // count in full). Applied after max_conviction_share_per_member, so a
+  // larger stake does not make up for it: the external floor then needs more
+  // new accounts, or accounts that have earned a trust level. Each is in
+  // (0, 1], and the NEW weight is at most the PROVISIONAL one. Total
+  // conviction is not scaled. Governance only.
+  string new_member_external_conviction_weight = 165 [
+    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
+    (gogoproto.nullable) = false
+  ];
+  string provisional_member_external_conviction_weight = 166 [
+    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
+    (gogoproto.nullable) = false
+  ];
+
+  // min_initiative_sponsorship is the smallest SPARK amount (base units of
+  // the bond denom) one MsgSponsorInitiative may escrow. Zero disables
+  // sponsorship. The sponsor count per initiative and the reclaim delay reuse
+  // max_initiative_bounty_contributions and initiative_bounty_reclaim_delay.
+  string min_initiative_sponsorship = 167 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+
+  // spark_conviction_weight converts initiative SPARK (reserved + sponsored)
+  // into DREAM-equivalent units when sizing required_conviction:
+  // effective_budget = max(budget, total_spark * spark_conviction_weight).
+  // Default 10.0 (matching the standard-tier 2,000 DREAM / 200 SPARK ratio).
+  // Zero disables SPARK conviction scaling. Governance only.
+  string spark_conviction_weight = 168 [
+    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
+    (gogoproto.nullable) = false
+  ];
+
+  // max_session_spark_reward is the Layer 1 protocol ceiling on spark_reward
+  // reserved by a session-key-executed MsgCreateInitiative. Zero disables
+  // reserving SPARK under session keys (use non-delegable
+  // MsgReserveInitiativeSpark from the main key instead). Default 200 SPARK.
+  // Governance only.
+  string max_session_spark_reward = 169 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+
+  // max_session_stake_amount is the Layer 1 protocol ceiling on DREAM staked
+  // in a single session-key-executed MsgStake. Zero disables staking under
+  // session keys, as max_session_spark_reward does for SPARK. Default 500
+  // DREAM. Governance only.
+  string max_session_stake_amount = 170 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+
+  // established_min_reviewed_initiatives is the minimum number of completed
+  // interims plus reviewed or externally-assigned initiatives required to
+  // reach TRUST_LEVEL_ESTABLISHED. Prevents unreviewed self-assigned
+  // Apprentice farms from promoting Sybils to ESTABLISHED. Zero disables the
+  // extra check. Default 2. Governance only.
+  uint32 established_min_reviewed_initiatives = 171;
+
+  // post_completion_audit_bps is the probability in basis points (0..10000)
+  // that an unchallenged SPARK-paying initiative is randomly selected at
+  // completion for an independent INTERIM_TYPE_AUDIT interim, seeded from the
+  // x/shield randomness beacon. Zero disables random audits. Governance only.
+  uint32 post_completion_audit_bps = 172;
+
+  // max_treasury_sponsorship_slots caps how many distinct group/treasury
+  // policies may sponsor one initiative independently of the individual
+  // sponsor cap (max_initiative_bounty_contributions), so 20 tiny individual
+  // sponsorships cannot block a council or committee from sponsoring. Default
+  // 10. Governance only.
+  uint32 max_treasury_sponsorship_slots = 173;
+
+  // block_reviewer_assignee_member_stake prevents a bonded reviewer from
+  // reviewing an initiative while holding an active STAKE_TARGET_MEMBER stake
+  // on its assignee (which earns member_stake_revenue_share on completion),
+  // and prevents opening a member stake on an assignee while holding an
+  // unsettled review on any of their live initiatives. Default false so early
+  // networks are not starved of reviewers; governance enables it as the
+  // reviewer roster matures. Governance only.
+  bool block_reviewer_assignee_member_stake = 174;
+
+  // block_reviewer_project_stake prevents a bonded reviewer from reviewing an
+  // initiative while holding an active STAKE_TARGET_PROJECT stake on its
+  // parent project (which earns project_completion_bonus_rate when the project
+  // completes), and prevents opening a project stake while holding an
+  // unsettled review on any live initiative under that project. Default false;
+  // governance enables it as the reviewer roster matures. Governance only.
+  bool block_reviewer_project_stake = 175;
 }
 
 // RepOperationalParams defines the operational parameters that can be updated
@@ -1266,16 +1417,16 @@ message RepOperationalParams {
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
   ];
-  string max_conviction_share_per_member = 42 [ // Max fraction of required conviction any single member can contribute (default 0.33)
+  string max_conviction_share_per_member = 42 [ // Max fraction of required conviction any single member can contribute (default 0.35)
     (cosmos_proto.scalar) = "cosmos.Dec",
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
   ];
-  string invitation_stake_burn_rate = 43 [ // Fraction of invitation stake burned on acceptance (default 0.10 = 10%)
-    (cosmos_proto.scalar) = "cosmos.Dec",
-    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
-    (gogoproto.nullable) = false
-  ];
+  // invitation_stake_burn_rate (43) was removed: it is governance only (see
+  // Params). Operations Committee members are inviters themselves, so the
+  // committee must not set the penalty its own members pay.
+  reserved 43;
+  reserved "invitation_stake_burn_rate";
   string max_reputation_gain_per_epoch = 44 [ // Max reputation any member can earn per tag per epoch (default 50)
     (cosmos_proto.scalar) = "cosmos.Dec",
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
@@ -1624,4 +1775,12 @@ message RepOperationalParams {
   ];
   uint32 max_initiative_bounty_contributions = 123;
   uint64 initiative_bounty_reclaim_delay = 124;
+
+  // Smallest SPARK amount one MsgSponsorInitiative may escrow; see
+  // Params.min_initiative_sponsorship.
+  string min_initiative_sponsorship = 125 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
 }

@@ -249,7 +249,15 @@ func (m *mockRepKeeper) CanActAs(ctx context.Context, signer, stored string) boo
 	return signer == stored
 }
 
-func (m *mockRepKeeper) SameMember(ctx context.Context, a, b string) bool { return a == b }
+func (m *mockRepKeeper) SameMember(ctx context.Context, a, b string) bool {
+	canon := func(addr string) string {
+		if c, ok := m.CanonicalOf[addr]; ok {
+			return c
+		}
+		return addr
+	}
+	return canon(a) == canon(b)
+}
 
 func (m *mockRepKeeper) RecentAddressesOf(ctx context.Context, member string) []string {
 	if canonical, ok := m.CanonicalOf[member]; ok {

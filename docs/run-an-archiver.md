@@ -148,7 +148,10 @@ sparkdreamd keys add archiver-worker
 
 Save the recovery phrase it prints into a file on the server, for
 example `~/archiver/session.key`, readable only by you
-(`chmod 600`). The new account needs no funds.
+(`chmod 600`). Send the new address a small amount once, 0.1 SPARK is
+plenty: an account exists on the chain only after it has received
+something, and the worker cannot sign before that. The amount is never
+spent, since the session pays the fees from your account.
 
 ```bash
 WORKER_KEY_ADDR=$(sparkdreamd keys show archiver-worker -a)

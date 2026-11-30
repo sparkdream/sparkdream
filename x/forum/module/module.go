@@ -90,7 +90,9 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 				return err
 			}
 			ctx.Logger().Info("forum v2: pruned stale category root index entries", "removed", removed)
-			return nil
+			// Also v1 -> v2: set the sentinel's idle-bond limits, new
+			// params that decode as unset on a running network.
+			return am.keeper.MigrateSentinelBondLimits(ctx)
 		}); err != nil {
 			return err
 		}

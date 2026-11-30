@@ -222,6 +222,7 @@ hide_post() {
         "$POST_ID" \
         "1" \
         "$REASON_TEXT" \
+        --gas 400000 \
         --from "$SENTINEL_KEY" \
         --chain-id $CHAIN_ID \
         --keyring-backend test \

@@ -28,5 +28,12 @@ func (k msgServer) UpdateParams(ctx context.Context, req *types.MsgUpdateParams)
 		return nil, err
 	}
 
+	// The curator's BondedRoleConfig in x/rep is a projection of these
+	// params; max_curator_bond and curator_inactivity_unbond_epochs can only
+	// change here.
+	if err := k.SyncCuratorBondedRoleConfig(ctx, req.Params); err != nil {
+		return nil, errorsmod.Wrap(err, "failed to sync curator bonded role config")
+	}
+
 	return &types.MsgUpdateParamsResponse{}, nil
 }

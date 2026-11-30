@@ -37,6 +37,13 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 				return err
 			}
 		}
+		// Accepted invitations whose stake is still locked, for the
+		// settlement sweep.
+		if elem.StakeHeld && elem.Status == types.InvitationStatus_INVITATION_STATUS_ACCEPTED {
+			if err := k.HeldInvitationStakes.Set(ctx, heldInvitationStakeKey(elem)); err != nil {
+				return err
+			}
+		}
 		// PENDING invitations by creation time, for the expiry sweep.
 		if elem.Status == types.InvitationStatus_INVITATION_STATUS_PENDING {
 			if err := k.addPendingInvitation(ctx, elem); err != nil {
@@ -105,6 +112,9 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 		if err := k.AddChallengeToStatusIndex(ctx, elem); err != nil {
 			return err
 		}
+		if err := k.ChallengesByInitiative.Set(ctx, collections.Join(elem.InitiativeId, elem.Id)); err != nil {
+			return err
+		}
 	}
 
 	if err := k.ChallengeSeq.Set(ctx, genState.ChallengeCount); err != nil {
@@ -163,7 +173,9 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 		return err
 	}
 	for _, elem := range genState.InitiativeReviewList {
-		if err := k.InitiativeReview.Set(ctx,
+		// Through the one writer, so the unsettled-by-reviewer index is
+		// rebuilt with the reviews.
+		if err := k.setInitiativeReview(ctx,
 			collections.Join3(elem.InitiativeId, elem.Round, elem.Reviewer), elem); err != nil {
 			return err
 		}
@@ -366,6 +378,11 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 			return err
 		}
 	}
+	for _, s := range genState.InitiativeSponsorshipList {
+		if err := k.InitiativeSponsorship.Set(ctx, s.InitiativeId, s); err != nil {
+			return err
+		}
+	}
 	for _, df := range genState.RoleRewardDayFundingList {
 		amount := df.AmountFunded
 		if amount.IsNil() {
@@ -468,6 +485,13 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 		return err
 	}
 
+	// Aliases first: the reconciliation and the reward-debt rebase below key
+	// member pools and content aggregates by canonical address, so the
+	// tombstones must be in the store before either runs.
+	if err := k.initMigrationGenesis(ctx, genState); err != nil {
+		return err
+	}
+
 	// Recompute every staked denominator from the imported stakes. The pool
 	// records are exported verbatim, so this both rebuilds SeasonalPoolTotalStaked
 	// (which is derived state and not exported at all) and heals member, tag and
@@ -492,7 +516,7 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 				"stakes", rebased)
 		}
 	}
-	return k.initMigrationGenesis(ctx, genState)
+	return nil
 }
 
 // ExportGenesis returns the module's exported genesis.
@@ -726,6 +750,13 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	}
 	err = k.InitiativeBounty.Walk(ctx, nil, func(_ uint64, b types.InitiativeBounty) (bool, error) {
 		genesis.InitiativeBountyList = append(genesis.InitiativeBountyList, b)
+		return false, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = k.InitiativeSponsorship.Walk(ctx, nil, func(_ uint64, s types.InitiativeSponsorship) (bool, error) {
+		genesis.InitiativeSponsorshipList = append(genesis.InitiativeSponsorshipList, s)
 		return false, nil
 	})
 	if err != nil {
