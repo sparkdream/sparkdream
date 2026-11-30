@@ -1253,6 +1253,8 @@
           "reward_multiplier": "0.500000000000000000"
         },
         "author_bond_slash_on_moderation": true,
+        "block_reviewer_assignee_member_stake": false,
+        "block_reviewer_project_stake": false,
         "budget_review_threshold": "5000000000",
         "challenge_response_deadline_epochs": "3",
         "challenger_reward_rate": "0.200000000000000000",

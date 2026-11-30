@@ -26,7 +26,7 @@ var goDirRoots = []string{"cmd/", "internal/", "tools/", "x/", "app/"}
 // Dockerfile-sdap imports a package of this module that
 // Dockerfile-sdap.dockerignore does not send to the build. The image then
 // fails to build with "package ... is not in std", which nothing else catches
-// before a release (v1.1.1: x/storage/types and tools/fileprofile).
+// before a release (it once missed x/storage/types and tools/fileprofile).
 func TestSdapBuildContextCoversDaemonImports(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	require.NoError(t, err)
