@@ -583,6 +583,80 @@ else
 fi
 
 # ========================================================================
+# TEST 8e: The scanner worker profile (flag + checkpoint) past 7 days
+# ========================================================================
+# The second NarrowSessionProfiles entry: a key naming only an approved
+# storage scanner's MsgFlagRemoved and the checkpoint is narrow.
+echo "--- TEST 8e: Scanner worker profile past 7 days ---"
+
+if ! $BINARY keys show session_temp4d --keyring-backend test > /dev/null 2>&1; then
+    $BINARY keys add session_temp4d --keyring-backend test > /dev/null 2>&1
+fi
+TEMP4D_ADDR=$($BINARY keys show session_temp4d -a --keyring-backend test)
+
+EXPIRATION=$(get_future_expiration 192)
+TX_RES=$($BINARY tx session create-session \
+    "$TEMP4D_ADDR" \
+    "/sparkdream.storage.v1.MsgFlagRemoved,/sparkdream.service.v1.MsgSubmitCheckpoint" \
+    "50000000${BOND_DENOM}" \
+    "$EXPIRATION" \
+    "100" \
+    --from session_granter \
+    --chain-id $CHAIN_ID \
+    --keyring-backend test \
+    --fees 50000${BOND_DENOM} \
+    --gas 300000 \
+    -y \
+    --output json 2>&1)
+
+if submit_tx_and_wait "$TX_RES" && check_tx_success "$TX_RESULT"; then
+    echo "  Scanner worker 8-day session created"
+    record_result "Scanner worker profile past 7 days" "PASS"
+    # The unfunded temp grantee cannot accept: free the pending slot.
+    revoke_pending_session "$TEMP4D_ADDR" || true
+else
+    echo "  TX failed: $(echo "$TX_RESULT" | jq -r '.raw_log // .txhash // "unknown"' 2>/dev/null)"
+    record_result "Scanner worker profile past 7 days" "FAIL"
+fi
+
+# ========================================================================
+# TEST 8f: Error - types of two profiles past 7 days
+# ========================================================================
+# The scanner's flag beside an operator message belongs to no one profile,
+# so the key keeps max_expiration.
+echo "--- TEST 8f: Error - two profiles past 7 days ---"
+
+EXPIRATION=$(get_future_expiration 192)
+TX_RES=$($BINARY tx session create-session \
+    "$TEMP4D_ADDR" \
+    "/sparkdream.storage.v1.MsgFlagRemoved,/sparkdream.storage.v1.MsgClaimRequest" \
+    "50000000${BOND_DENOM}" \
+    "$EXPIRATION" \
+    "100" \
+    --from session_granter \
+    --chain-id $CHAIN_ID \
+    --keyring-backend test \
+    --fees 50000${BOND_DENOM} \
+    --gas 300000 \
+    -y \
+    --output json 2>&1)
+
+if submit_tx_and_wait "$TX_RES" && check_tx_failure "$TX_RESULT"; then
+    RAW_LOG=$(echo "$TX_RESULT" | jq -r '.raw_log // ""')
+    if echo "$RAW_LOG" | grep -qi "exceeds.*max_expiration"; then
+        echo "  Correctly rejected: two profiles past 7 days"
+        record_result "Error: two profiles past 7 days" "PASS"
+    else
+        echo "  TX failed with unexpected error: $RAW_LOG"
+        record_result "Error: two profiles past 7 days" "FAIL"
+    fi
+else
+    echo "  Expected failure but TX succeeded"
+    record_result "Error: two profiles past 7 days" "FAIL"
+    revoke_pending_session "$TEMP4D_ADDR" || true
+fi
+
+# ========================================================================
 # TEST 9: Create session with zero spend limit (no fee delegation)
 # ========================================================================
 echo "--- TEST 9: Create session with zero spend limit ---"

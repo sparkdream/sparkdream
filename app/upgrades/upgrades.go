@@ -175,10 +175,23 @@ var All = []Upgrade{
 	// naming only the storage operator worker's five messages may live up
 	// to narrow_session_max_expiration (30 days) instead of max_expiration.
 	//
+	// Shipped and deployed with v1.1.2, so the entry is closed: later
+	// consensus changes go in the next one.
+	{
+		Name:    "forum-category-index",
+		Handler: RunMigrations,
+	},
+	// Content scanner session keys (sessiontypes.NarrowSessionProfiles,
+	// docs/x-session-spec.md §8.3), logic only, no migration: a session key
+	// naming only an approved storage scanner's MsgFlagRemoved and
+	// MsgSubmitCheckpoint, the two messages its worker signs, may live up to
+	// narrow_session_max_expiration (30 days) instead of max_expiration
+	// (7 days). A node on the old binary would refuse such a grant.
+	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.
 	{
-		Name:    "forum-category-index",
+		Name:    "scanner-session-profile",
 		Handler: RunMigrations,
 	},
 }

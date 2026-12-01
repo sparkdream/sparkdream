@@ -548,18 +548,24 @@ var NarrowSessionMsgTypes = map[string]bool{
 }
 
 // NarrowSessionProfiles are the message sets of unattended workers that
-// need more than NarrowSessionMaxMsgTypes types. A session key naming only
+// need more than NarrowSessionMaxMsgTypes types, or types that must not be
+// mixed freely with the daemon types of NarrowSessionMsgTypes (adding them
+// there would let one key pair them with a bridge's or a verifier's
+// messages). A session key naming only
 // types of one profile is narrow however many of them it names; types of
 // two profiles, or a profile type beside any other, are not. A profile
 // follows the rule of NarrowSessionMsgTypes: its messages move none of the
 // granter's SPARK and each power over other people's requests is capped
 // per window by the owning module. Adding a profile is a chain upgrade.
 //
-// The one profile is the storage operator worker (cmd/storageworker,
+// The profiles are the storage operator worker (cmd/storageworker,
 // x-storage-spec §10): the four operator messages of x/storage and the
-// checkpoint that says the worker runs.
+// checkpoint that says the worker runs; and the content scanner worker of
+// an approved storage scanner (cmd/contentscan with CS_STORAGE,
+// content-scanning.md): MsgFlagRemoved and the same checkpoint.
 var NarrowSessionProfiles = []map[string]bool{
 	narrowProfile(storagetypes.OperatorWorkerMsgTypeURLs(), "/sparkdream.service.v1.MsgSubmitCheckpoint"),
+	narrowProfile(storagetypes.ScannerWorkerMsgTypeURLs(), "/sparkdream.service.v1.MsgSubmitCheckpoint"),
 }
 
 func narrowProfile(msgTypes []string, more ...string) map[string]bool {

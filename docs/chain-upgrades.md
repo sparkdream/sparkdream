@@ -2,11 +2,18 @@
 
 How a release that changes the state machine reaches a running chain without
 a reset. The machinery is wired (handler registration, store loader, the
-Technical Council's `MsgForceUpgrade`). `upgrades.All` holds two entries.
+Technical Council's `MsgForceUpgrade`). `upgrades.All` holds three entries.
 
-The second, `forum-category-index`, is listed for the next release and no
-network has applied it yet. It carries x/forum v2: a reversed thread move no
-longer puts a root that was deleted while the move appeal was open back into
+The third, `scanner-session-profile`, is listed for the next release and no
+network has applied it yet. It has no migration: x/session lets a session
+key that names only an approved storage scanner's `MsgFlagRemoved` and
+`MsgSubmitCheckpoint` live up to `narrow_session_max_expiration`, 30 days,
+instead of 7 (the second `NarrowSessionProfiles` entry). A node on the old
+binary would refuse such a grant, so it ships with the upgrade.
+
+The second, `forum-category-index`, shipped with v1.1.2. It carries x/forum
+v2: a reversed thread move no longer puts a root that was deleted while the
+move appeal was open back into
 the per-category root index, and the migration removes the entries that
 left behind (a deleted thread that kept counting toward its category). It
 also carries x/commons v5, which gives the Technical and Ecosystem
@@ -61,7 +68,7 @@ that names only the storage operator worker's five messages live up to
 node on the old binary would refuse such a grant, so it ships with the
 upgrade.
 
-The same unapplied `forum-category-index` entry also carries the pre-upgrade
+The same `forum-category-index` entry also carries the pre-upgrade
 economic and governance hardening suite across eight modules:
 
 - **x/rep v2** sets the six new gov-only params (`spark_conviction_weight = 10`,

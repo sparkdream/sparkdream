@@ -40,6 +40,17 @@ func TestParams_NarrowSessionMaxExpiration(t *testing.T) {
 	} {
 		require.Equal(t, p.MaxExpiration, p.SessionMaxExpiration(append(worker[:1:1], other), false), other)
 	}
+	// The approved storage scanner's worker is its own profile: the flag
+	// and the checkpoint, or either alone, but never the flag beside an
+	// operator message (asserted above) or another daemon's type.
+	scanner := append(storagetypes.ScannerWorkerMsgTypeURLs(), checkpoint)
+	require.Len(t, scanner, 2)
+	require.Equal(t, p.NarrowSessionMaxExpiration, p.SessionMaxExpiration(scanner, false))
+	require.Equal(t, p.NarrowSessionMaxExpiration, p.SessionMaxExpiration(scanner[:1], false), "part of a profile")
+	require.Equal(t, p.MaxExpiration, p.SessionMaxExpiration(scanner, true), "allow_self_revoke")
+	require.Equal(t, p.MaxExpiration, p.SessionMaxExpiration(append(scanner[:1:1], "/sparkdream.federation.v1.MsgVerifyContent"), false))
+	require.Equal(t, p.MaxExpiration, p.SessionMaxExpiration(append(append([]string{}, worker...), scanner[0]), false), "two profiles")
+
 	// Every narrow type is in the default ceiling and delegable.
 	allowed := map[string]bool{}
 	for _, m := range types.DefaultAllowedMsgTypes {

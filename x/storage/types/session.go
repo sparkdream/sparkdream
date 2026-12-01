@@ -15,11 +15,19 @@ func OperatorWorkerMsgTypeURLs() []string {
 	}
 }
 
+// ScannerWorkerMsgTypeURLs are the x/storage messages an approved content
+// scanner's worker signs with its x/session key, beside the checkpoint every
+// scanner sends. x/session lets a key naming only these and that checkpoint
+// live as long as a daemon key (sessiontypes.NarrowSessionProfiles).
+func ScannerWorkerMsgTypeURLs() []string {
+	return []string{sdk.MsgTypeURL(&MsgFlagRemoved{})}
+}
+
 // DelegableMsgTypeURLs are the messages an operator or scanner worker signs
 // with an x/session key. None moves the signer's funds, and each closing
 // power among them is capped per window.
 func DelegableMsgTypeURLs() []string {
-	return append(OperatorWorkerMsgTypeURLs(), sdk.MsgTypeURL(&MsgFlagRemoved{}))
+	return append(OperatorWorkerMsgTypeURLs(), ScannerWorkerMsgTypeURLs()...)
 }
 
 // NonDelegableMsgTypeURLs are the messages that may never be in the x/session
