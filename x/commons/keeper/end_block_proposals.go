@@ -77,7 +77,18 @@ func (k Keeper) EndBlockProposals(ctx context.Context) error {
 
 		switch proposal.Status {
 		case types.ProposalStatus_PROPOSAL_STATUS_SUBMITTED:
-			accepted, err := k.checkThreshold(ctx, proposal)
+			eval, err := k.checkThreshold(ctx, proposal)
+			accepted := eval.met
+			// Voting closes here whatever the outcome: keep the vote as it
+			// was counted. Nothing to keep when it could not be tallied.
+			// An invalidated proposal keeps the count at its deadline:
+			// votes were refused since the policy change, but a renewal or
+			// config change behind it has already rewritten the members or
+			// the policy, so the count is against those (spec §3.5). It
+			// still stops the tally drifting with later changes.
+			if err == nil {
+				proposal.Result = k.proposalResult(ctx, eval)
+			}
 			switch {
 			case invalidated:
 				proposal.Status = types.ProposalStatus_PROPOSAL_STATUS_VETOED
@@ -124,9 +135,21 @@ func (k Keeper) EndBlockProposals(ctx context.Context) error {
 	return nil
 }
 
-// TallyProposal computes the tally result for a proposal without modifying state.
-// A secret ballot reports its anonymous counts at the snapshot's member weight.
+// TallyProposal returns a proposal's tally without modifying state. Once
+// voting has closed it is the result frozen on the proposal: the members
+// and weights of the group move afterwards, and a recount would no longer
+// say what decided the proposal. A proposal that closed before results were
+// kept, like one still open, is counted live.
 func (k Keeper) TallyProposal(ctx context.Context, proposal types.Proposal) (types.TallyResult, error) {
+	if proposal.Result != nil {
+		return proposal.Result.Tally, nil
+	}
+	return k.liveTally(ctx, proposal)
+}
+
+// liveTally counts a proposal's votes at the members' current weights.
+// A secret ballot reports its anonymous counts at the snapshot's member weight.
+func (k Keeper) liveTally(ctx context.Context, proposal types.Proposal) (types.TallyResult, error) {
 	if proposal.SecretBallot {
 		w, err := math.LegacyNewDecFromStr(proposal.BallotMemberWeight)
 		if err != nil {

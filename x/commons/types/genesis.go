@@ -71,6 +71,32 @@ func (gs GenesisState) Validate() error {
 		}
 		stakers[addr] = struct{}{}
 	}
+	tallyRecords := make(map[uint64]struct{}, len(gs.GovTallyRecords))
+	for _, record := range gs.GovTallyRecords {
+		if record.ProposalId == 0 {
+			return fmt.Errorf("gov tally record for proposal 0 (x/gov proposal ids start at 1)")
+		}
+		if _, ok := tallyRecords[record.ProposalId]; ok {
+			return fmt.Errorf("duplicate gov tally record for proposal %d", record.ProposalId)
+		}
+		tallyRecords[record.ProposalId] = struct{}{}
+		if record.BondedTokens.IsNil() || record.BondedTokens.IsNegative() {
+			return fmt.Errorf("gov tally record for proposal %d has invalid bonded tokens", record.ProposalId)
+		}
+		if record.Height < 0 {
+			return fmt.Errorf("gov tally record for proposal %d has a negative height", record.ProposalId)
+		}
+		indexes := make(map[uint32]struct{}, len(record.ReplacedParams))
+		for _, replaced := range record.ReplacedParams {
+			if replaced.Previous == nil || replaced.Previous.TypeUrl == "" {
+				return fmt.Errorf("gov tally record for proposal %d has an empty replaced params entry", record.ProposalId)
+			}
+			if _, ok := indexes[replaced.MessageIndex]; ok {
+				return fmt.Errorf("gov tally record for proposal %d lists message %d twice", record.ProposalId, replaced.MessageIndex)
+			}
+			indexes[replaced.MessageIndex] = struct{}{}
+		}
+	}
 
 	// founding_members is either empty (use the build's compiled-in
 	// founders) or a complete replacement, which must be able to bootstrap

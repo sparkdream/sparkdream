@@ -14,8 +14,12 @@ func TestMsgUpdateParams(t *testing.T) {
 	f := initFixture(t)
 	ms := keeper.NewMsgServerImpl(f.keeper)
 
+	// The prefix is global: put it back, or every test that runs after this
+	// one builds addresses the keeper's "cosmos" codec refuses.
 	config := sdk.GetConfig()
+	prevAcc, prevPub := config.GetBech32AccountAddrPrefix(), config.GetBech32AccountPubPrefix()
 	config.SetBech32PrefixForAccount("sprkdrm", "sprkdrmpub")
+	t.Cleanup(func() { config.SetBech32PrefixForAccount(prevAcc, prevPub) })
 
 	// 1. Setup Valid Params
 	// We must override the default empty address to pass Validate()

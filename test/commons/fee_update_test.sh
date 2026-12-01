@@ -66,6 +66,50 @@ get_proposal_id() {
     return 1
 }
 
+# Helper Function: check the x/gov tally record of a concluded proposal
+# (spec 3.8b). $1 = gov proposal id, $2 = the proposal_fee the proposal
+# replaced. The record holds what the votes were measured against and, for
+# each parameter update, the params the module held before it executed.
+check_gov_tally_record() {
+    local prop_id=$1 want_prev_fee=$2
+    local rec gov_params verdict
+    rec=$($BINARY query commons gov-tally-record "$prop_id" --output json 2>&1)
+    if ! echo "$rec" | jq -e '.record' >/dev/null 2>&1; then
+        echo "FAILURE: no tally record for gov proposal $prop_id: $rec"
+        return 1
+    fi
+    gov_params=$($BINARY query gov params --output json)
+    verdict=$(echo "$rec" | jq -r \
+        --arg id "$prop_id" --arg fee "$want_prev_fee" --arg gov "$GOV_ADDR" \
+        --arg quorum "$(echo "$gov_params" | jq -r '.params.quorum')" \
+        --arg threshold "$(echo "$gov_params" | jq -r '.params.threshold')" \
+        --arg veto "$(echo "$gov_params" | jq -r '.params.veto_threshold')" '
+        .record as $r
+        # autocli prints an Any as {"type": ..., "value": {...}}; gRPC/REST
+        # JSON prints it as {"@type": ..., <fields>}. Accept both.
+        | ($r.replaced_params[0].previous // {}) as $p
+        | (if $p | has("@type") then $p else (($p.value // {}) + {"@type": $p.type}) end) as $prev
+        | if ($r.proposal_id // "0") != $id then "proposal_id is \($r.proposal_id)"
+          elif (($r.height // "0") | tonumber) <= 0 then "height missing"
+          elif (($r.bonded_tokens // "0") | tonumber) <= 0 then "bonded_tokens is not positive"
+          elif $r.quorum != $quorum then "quorum \($r.quorum) != \($quorum)"
+          elif $r.threshold != $threshold then "threshold \($r.threshold) != \($threshold)"
+          elif $r.veto_threshold != $veto then "veto_threshold \($r.veto_threshold) != \($veto)"
+          elif (($r.replaced_params // []) | length) != 1 then "expected 1 replaced_params entry, got \(($r.replaced_params // []) | length)"
+          elif (($r.replaced_params[0].message_index // 0) | tonumber) != 0 then "message_index is not 0"
+          elif $prev["@type"] != "/sparkdream.commons.v1.MsgUpdateParams" then "previous is a \($prev["@type"])"
+          elif $prev.authority != $gov then "previous authority is not x/gov"
+          elif $prev.params.proposal_fee != $fee then "previous proposal_fee \($prev.params.proposal_fee) != \($fee)"
+          else "ok" end')
+    if [ "$verdict" == "ok" ]; then
+        echo "SUCCESS: tally record of gov proposal $prop_id holds the replaced fee ($want_prev_fee), bonded $(echo "$rec" | jq -r '.record.bonded_tokens')."
+        return 0
+    fi
+    echo "FAILURE: tally record of gov proposal $prop_id: $verdict"
+    echo "$rec" | jq -c '.record'
+    return 1
+}
+
 # --- 2. STEP 1: UPDATE FEE VIA GOVERNANCE ---
 echo "--- STEP 1: PROPOSING FEE INCREASE TO $NEW_FEE_STR ---"
 
@@ -112,6 +156,20 @@ if [ "$UPDATED_FEE" == "$NEW_FEE_STR" ]; then
 else
     echo "FAILURE: Fee did not update. Current: $UPDATED_FEE"
     exit 1
+fi
+
+# The proposal executed, so the chain no longer holds the old fee: the tally
+# record is where it is kept. A failure here is reported at the end: the fee
+# must still be reset below, or every later commons test pays the raised fee.
+TALLY_FAILED=0
+check_gov_tally_record "$GOV_PROP_ID" "$CURRENT_FEE" || TALLY_FAILED=1
+
+# A proposal that was never tallied has no record.
+if $BINARY query commons gov-tally-record 999999 --output json >/dev/null 2>&1; then
+    echo "FAILURE: gov-tally-record answered for a proposal that does not exist."
+    TALLY_FAILED=1
+else
+    echo "SUCCESS: no tally record for an unknown proposal (NotFound)."
 fi
 
 # --- 3. STEP 2: VERIFY ENFORCEMENT ---
@@ -212,3 +270,7 @@ if [ "$FINAL_FEE" == "$CURRENT_FEE" ]; then
 else
     echo "FAILURE: Fee did not reset. Current: $FINAL_FEE"
 fi
+
+# The reset proposal replaced the raised fee.
+check_gov_tally_record "$GOV_PROP_ID" "$NEW_FEE_STR" || exit 1
+[ "$TALLY_FAILED" -eq 0 ] || exit 1

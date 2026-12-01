@@ -491,20 +491,18 @@ func (k Keeper) refuseInvalidatedVote(ctx context.Context, proposal types.Propos
 // acceptIfThresholdMet accepts a proposal early once its threshold is met
 // (after a vote, open or anonymous).
 func (k Keeper) acceptIfThresholdMet(ctx sdk.Context, proposal types.Proposal) error {
-	accepted, err := k.checkThreshold(ctx, proposal)
-	if err != nil || !accepted {
+	eval, err := k.checkThreshold(ctx, proposal)
+	if err != nil || !eval.met {
 		return err
 	}
 	if err := k.dequeueProposal(ctx, proposal); err != nil {
 		return err
 	}
 	proposal.Status = types.ProposalStatus_PROPOSAL_STATUS_ACCEPTED
+	proposal.Result = k.proposalResult(ctx, eval)
 	// For early acceptance, set execution_time to now + min_execution_period
 	// instead of waiting for the full voting period to elapse.
-	decPolicy, policyErr := k.DecisionPolicies.Get(ctx, proposal.PolicyAddress)
-	if policyErr == nil {
-		proposal.ExecutionTime = ctx.BlockTime().Unix() + decPolicy.MinExecutionPeriod
-	}
+	proposal.ExecutionTime = ctx.BlockTime().Unix() + eval.policy.MinExecutionPeriod
 	if err := k.Proposals.Set(ctx, proposal.Id, proposal); err != nil {
 		return err
 	}
@@ -549,26 +547,51 @@ func (k Keeper) checkProposalPermissions(ctx context.Context, proposal types.Pro
 	return nil
 }
 
-// checkThreshold checks if a proposal has met its decision policy threshold.
+// thresholdEval is one evaluation of a proposal against its decision
+// policy: whether it passes, and the figures that decided it, which
+// proposalResult freezes onto the proposal when voting closes.
+type thresholdEval struct {
+	met    bool
+	policy types.DecisionPolicy
+	// strictMajority: the proposal changes membership.
+	strictMajority bool
+	// tally holds the weight counted per option (recused votes left out).
+	tally types.TallyResult
+	// body is the weight of the members entitled to vote. It is loaded only
+	// when the decision needs it; bodyWeight loads it otherwise.
+	body       math.LegacyDec
+	bodyLoaded bool
+	bodyWeight func() (math.LegacyDec, error)
+}
+
+// checkThreshold checks if a proposal has met its decision policy
+// threshold (eval.met) and returns the figures behind the answer.
 // An open proposal counts its member votes; a secret ballot counts its
 // anonymous tally at the snapshot's member weight, against the snapshot's
 // body (spec §11). A proposal that changes membership additionally needs a
 // strict majority of the body's total weight.
-func (k Keeper) checkThreshold(ctx context.Context, proposal types.Proposal) (bool, error) {
+func (k Keeper) checkThreshold(ctx context.Context, proposal types.Proposal) (thresholdEval, error) {
 	decPolicy, err := k.DecisionPolicies.Get(ctx, proposal.PolicyAddress)
 	if err != nil {
-		return false, err
+		return thresholdEval{}, err
 	}
+	eval := thresholdEval{policy: decPolicy, strictMajority: proposalChangesMembership(proposal)}
 
 	if proposal.SecretBallot {
 		yes, cast, body, err := k.secretBallotWeights(ctx, proposal)
 		if err != nil {
-			return false, err
+			return thresholdEval{}, err
 		}
+		// The secret branch of TallyProposal reads the same counts.
+		if eval.tally, err = k.liveTally(ctx, proposal); err != nil {
+			return thresholdEval{}, err
+		}
+		eval.body, eval.bodyLoaded = body, true
 		if cast.IsZero() || body.IsZero() {
-			return false, nil
+			return eval, nil
 		}
-		return thresholdMet(decPolicy, proposalChangesMembership(proposal), yes, body), nil
+		eval.met = thresholdMet(decPolicy, eval.strictMajority, yes, body)
+		return eval, nil
 	}
 
 	// A council's decision about its Supervisory Board seat is its own
@@ -577,7 +600,7 @@ func (k Keeper) checkThreshold(ctx context.Context, proposal types.Proposal) (bo
 	// approves their own project's budget/SPARK (MsgApproveProjectBudget).
 	recused, err := k.boardSeatRecusal(ctx, proposal)
 	if err != nil {
-		return false, err
+		return thresholdEval{}, err
 	}
 	// The member list is read once: here when the proposal carries an
 	// approval (the recusal exempts a one-member body), and below for a
@@ -599,11 +622,11 @@ func (k Keeper) checkThreshold(ctx context.Context, proposal types.Proposal) (bo
 	var creatorRecusals []string
 	if hasProjectApproval(proposal.Messages) {
 		if err := loadMembers(); err != nil {
-			return false, err
+			return thresholdEval{}, err
 		}
 		creatorRecusals, err = k.projectCreatorRecusals(ctx, proposal, allMembers)
 		if err != nil {
-			return false, err
+			return thresholdEval{}, err
 		}
 	}
 	isRecused := func(addr string) bool {
@@ -612,11 +635,29 @@ func (k Keeper) checkThreshold(ctx context.Context, proposal types.Proposal) (bo
 		}
 		return slices.Contains(creatorRecusals, addr)
 	}
+	// The summed weight of every current member entitled to vote.
+	eval.bodyWeight = func() (math.LegacyDec, error) {
+		if err := loadMembers(); err != nil {
+			return math.LegacyDec{}, err
+		}
+		voting := allMembers
+		if recused != "" || len(creatorRecusals) > 0 {
+			voting = allMembers[:0:0]
+			for _, m := range allMembers {
+				if !isRecused(m.Address) {
+					voting = append(voting, m)
+				}
+			}
+		}
+		return totalMemberWeight(voting), nil
+	}
 
 	// Tally regular (council member) votes
-	var yesWeight, totalWeight math.LegacyDec
-	yesWeight = math.LegacyZeroDec()
-	totalWeight = math.LegacyZeroDec()
+	yesWeight := math.LegacyZeroDec()
+	noWeight := math.LegacyZeroDec()
+	abstainWeight := math.LegacyZeroDec()
+	vetoWeight := math.LegacyZeroDec()
+	totalWeight := math.LegacyZeroDec()
 
 	rng := collections.NewPrefixedPairRange[uint64, string](proposal.Id)
 	err = k.Votes.Walk(ctx, rng, func(_ collections.Pair[uint64, string], vote types.Vote) (bool, error) {
@@ -635,44 +676,79 @@ func (k Keeper) checkThreshold(ctx context.Context, proposal types.Proposal) (bo
 		}
 
 		totalWeight = totalWeight.Add(weight)
-		if vote.Option == types.VoteOption_VOTE_OPTION_YES {
+		switch vote.Option {
+		case types.VoteOption_VOTE_OPTION_YES:
 			yesWeight = yesWeight.Add(weight)
+		case types.VoteOption_VOTE_OPTION_NO:
+			noWeight = noWeight.Add(weight)
+		case types.VoteOption_VOTE_OPTION_ABSTAIN:
+			abstainWeight = abstainWeight.Add(weight)
+		case types.VoteOption_VOTE_OPTION_NO_WITH_VETO:
+			vetoWeight = vetoWeight.Add(weight)
 		}
 		return false, nil
 	})
 	if err != nil {
-		return false, err
+		return thresholdEval{}, err
+	}
+	eval.tally = types.TallyResult{
+		YesWeight:        yesWeight.String(),
+		NoWeight:         noWeight.String(),
+		AbstainWeight:    abstainWeight.String(),
+		NoWithVetoWeight: vetoWeight.String(),
 	}
 
 	if totalWeight.IsZero() {
-		return false, nil
+		return eval, nil
 	}
-
-	changesMembership := proposalChangesMembership(proposal)
 
 	// groupWeight is the summed weight of every current member. Needed for a
 	// percentage policy, and for the strict-majority rule on membership
 	// changes under either policy type.
 	groupWeight := math.LegacyZeroDec()
-	if decPolicy.PolicyType == "percentage" || changesMembership {
-		if err := loadMembers(); err != nil {
-			return false, err
+	if decPolicy.PolicyType == "percentage" || eval.strictMajority {
+		groupWeight, err = eval.bodyWeight()
+		if err != nil {
+			return thresholdEval{}, err
 		}
-		voting := allMembers
-		if recused != "" || len(creatorRecusals) > 0 {
-			voting = allMembers[:0:0]
-			for _, m := range allMembers {
-				if !isRecused(m.Address) {
-					voting = append(voting, m)
-				}
-			}
-		}
-		groupWeight = totalMemberWeight(voting)
+		eval.body, eval.bodyLoaded = groupWeight, true
 		if groupWeight.IsZero() {
-			return false, nil
+			return eval, nil
 		}
 	}
-	return thresholdMet(decPolicy, changesMembership, yesWeight, groupWeight), nil
+	eval.met = thresholdMet(decPolicy, eval.strictMajority, yesWeight, groupWeight)
+	return eval, nil
+}
+
+// proposalResult freezes an evaluation as the proposal's result
+// (ProposalResult). The body weight is loaded here when the decision did not
+// need it (an absolute threshold, or nobody voted); a failure to load it
+// leaves the field empty and never fails the transition.
+func (k Keeper) proposalResult(ctx context.Context, eval thresholdEval) *types.ProposalResult {
+	result := &types.ProposalResult{
+		Tally:          eval.tally,
+		PolicyType:     eval.policy.PolicyType,
+		Threshold:      eval.policy.Threshold,
+		StrictMajority: eval.strictMajority,
+		DecidedAt:      sdk.UnwrapSDKContext(ctx).BlockTime().Unix(),
+	}
+	// A zero-value tally (no votes walked) still reads as zeros.
+	if result.Tally.YesWeight == "" {
+		zero := math.LegacyZeroDec().String()
+		result.Tally = types.TallyResult{YesWeight: zero, NoWeight: zero, AbstainWeight: zero, NoWithVetoWeight: zero}
+	}
+	body, loaded := eval.body, eval.bodyLoaded
+	if !loaded && eval.bodyWeight != nil {
+		if w, err := eval.bodyWeight(); err == nil {
+			body, loaded = w, true
+		} else {
+			sdk.UnwrapSDKContext(ctx).Logger().Error("proposalResult: body weight not loaded", "err", err)
+		}
+	}
+	if loaded && !body.IsNil() {
+		result.BodyWeight = body.String()
+	}
+	return result
 }
 
 // thresholdMet applies a decision policy to a yes weight. groupWeight is

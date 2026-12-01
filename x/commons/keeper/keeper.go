@@ -120,6 +120,11 @@ type Keeper struct {
 	// from x/staking.
 	TreasuryStakers collections.KeySet[string]
 
+	// GovTallyRecords keeps, per x/gov proposal, what its votes were measured
+	// against and the params it replaced (gov_tally_record.go). Written by
+	// the x/gov tally in app/gov_tally_record.go, never by a message.
+	GovTallyRecords collections.Map[uint64, types.GovTallyRecord]
+
 	// GroupsByParent indexes direct child groups by their parent policy address:
 	// (parent_policy_address, child_group_name) -> empty.
 	GroupsByParent collections.KeySet[collections.Pair[string, string]]
@@ -279,6 +284,7 @@ func NewKeeper(
 			collections.StringValue,
 		),
 		TreasuryStakers: collections.NewKeySet(sb, types.TreasuryStakersKey, "treasuryStakers", collections.StringKey),
+		GovTallyRecords: collections.NewMap(sb, types.GovTallyRecordsKey, "govTallyRecords", collections.Uint64Key, codec.CollValue[types.GovTallyRecord](cdc)),
 		GroupsByParent: collections.NewKeySet(
 			sb, types.GroupsByParentKey, "groupsByParent",
 			collections.PairKeyCodec(collections.StringKey, collections.StringKey),

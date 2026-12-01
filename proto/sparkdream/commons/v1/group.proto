@@ -144,6 +144,35 @@ message Proposal {
   // threshold is computed against them.
   uint64 ballot_member_count = 15;
   string ballot_member_weight = 16;
+  // result is the vote as it was counted when voting closed. Set once, when
+  // the proposal leaves SUBMITTED, and never changed: the group's members
+  // and their weights move afterwards, so a tally recomputed later no
+  // longer says what decided the proposal. Unset while voting is open, and
+  // on proposals that closed before the chain kept results.
+  ProposalResult result = 17;
+}
+
+// ProposalResult is the outcome of a proposal's vote, frozen at the moment
+// voting closed (early acceptance, or the voting deadline).
+message ProposalResult {
+  // tally is the weight counted for each option: every vote at the weight
+  // its member held at that moment. The vote of a recused member is left
+  // out, as it was from the decision.
+  TallyResult tally = 1 [(gogoproto.nullable) = false];
+  // body_weight is the summed weight of the members entitled to vote on
+  // this proposal (recused members left out): what a percentage threshold
+  // is a share of, and the measure of turnout. For a secret ballot it is
+  // the weight of the voter snapshot.
+  string body_weight = 2;
+  // policy_type and threshold are the decision policy that applied
+  // ("percentage" or "threshold").
+  string policy_type = 3;
+  string threshold = 4;
+  // strict_majority is set when the proposal changed membership and so also
+  // needed more than half of body_weight in favour.
+  bool strict_majority = 5;
+  // decided_at is the block time voting closed (unix seconds).
+  int64 decided_at = 6;
 }
 
 // TallyResult contains the vote tally for a proposal.

@@ -270,6 +270,16 @@ message Proposal {
   bytes voter_root = 14;                 // root of the voter snapshot (secret ballots)
   uint64 ballot_member_count = 15;       // group member count at submit (secret ballots)
   string ballot_member_weight = 16;      // the members' equal weight at submit (secret ballots)
+  ProposalResult result = 17;            // the vote as counted when voting closed (see below)
+}
+
+message ProposalResult {
+  TallyResult tally = 1;                 // weight per option; recused votes left out
+  string body_weight = 2;                // weight of the members entitled to vote
+  string policy_type = 3;                // decision policy that applied
+  string threshold = 4;
+  bool strict_majority = 5;              // membership change: also needed > half of body_weight
+  int64 decided_at = 6;                  // block time voting closed
 }
 
 message Vote {
@@ -286,6 +296,30 @@ message AnonVoteTally {
   uint64 no_with_veto_count = 4;
 }
 ```
+
+**The result is frozen when voting closes.** A proposal's tally is counted
+from its votes at the members' weights, and both move afterwards: members
+leave or are replaced at a renewal, a golden-share seat is re-derived, the
+decision policy is rewritten. A tally recounted later no longer says what
+decided the proposal (a council renewed since reads as if nobody had voted).
+So the transition out of `SUBMITTED` (the vote that meets the threshold, or
+the EndBlocker at the voting deadline, whatever the outcome) writes
+`result` from the same evaluation that decided the proposal
+(`checkThreshold`), and nothing changes it afterwards. `GetProposal` and
+`GetProposalVotes` report `result.tally` as the `tally` of a closed proposal.
+The frozen tally counts what the decision counted, so the vote of a recused
+member (§6.2a, §6.3) is not in it, although the vote itself stays listed.
+`body_weight` is recorded under either policy type; for a secret ballot it
+is the weight of the voter snapshot. A proposal that closed before results
+were kept has no `result` and is still counted live.
+
+A proposal invalidated by a policy change (it closes `VETOED` at its
+deadline) also keeps the count at its deadline. Votes are refused from the
+policy change on, so after a veto that is the vote as it stood. After a
+renewal or config change it is counted against the members and policy that
+change installed (a member rotated out counts for nothing, and
+`policy_type`/`threshold` are the new ones): the policy change, not the
+tally, decided such a proposal.
 
 Status enum:
 
@@ -425,6 +459,7 @@ Notable design choices (post-migration):
 | `PollOpenCounts` | `creator → PollOpenCount{creator, utc_day, count}` | Polls the creator opened on its current UTC day: the per-creator opening rate limit (§11.4); one record per creator, reset on a new day, never decremented |
 | `TreasuryWindDowns` | `(due_time, policy_address) → heir` | Deleted groups whose staked treasury is still being unbonded and swept (§7.2) |
 | `TreasuryStakers` | `policy_address` | Live groups that have delegated from their treasury: the addresses the stake cap and the x/gov tally read (§7.2) |
+| `GovTallyRecords` | `gov_proposal_id → GovTallyRecord` | What each concluded x/gov proposal was measured against (§3.8b) |
 | `ProposalSeq`, `CouncilSeq`, `CategorySeq`, `PollSeq` | sequences | Auto-increment ID generators (poll IDs start at 1) |
 
 The pre-migration `RecurringSpends*` collections (`RecurringSpends`,
@@ -481,6 +516,79 @@ message VoterTreeLeaf {
   bytes hash = 2;
 }
 ```
+
+### 3.8b. x/gov tally records
+
+x/gov keeps a concluded proposal's messages and its final vote counts. It
+does not keep what they were measured against: the stake bonded when voting
+ended, the thresholds in force, or the params a parameter update replaced.
+All three move afterwards, so without a record a client can only compare an
+old proposal with today's chain: a unanimous vote reads as a falling turnout
+as stake is bonded later, and a passed parameter update shows no change at
+all, because the chain already holds its values.
+
+The chain's x/gov tally ([app/gov_tally_record.go](../app/gov_tally_record.go),
+wrapped around the treasury-excluding tally of §7.2) writes one
+`GovTallyRecord` per proposal in the block that ends its voting period,
+before any of the proposal's messages run:
+
+| Field | Meaning |
+|---|---|
+| `proposal_id` | The x/gov proposal |
+| `height` | The block the proposal was tallied in |
+| `bonded_tokens` | Total bonded stake at the tally, the stake quorum is a share of. Includes group treasury stake, which has no voting power (§7.2) |
+| `quorum`, `threshold`, `veto_threshold` | The x/gov tallying params in force; `threshold` is the expedited one for a proposal that concluded as expedited, the regular one for an expedited proposal that failed and was converted |
+| `replaced_params` | One `ReplacedParams{message_index, previous}` per parameter update in the proposal |
+
+`previous` is a message of the same type as the parameter update (the
+module's `MsgUpdateParams`), carrying the same authority and the params the
+module held just before the proposal could execute. A client compares it
+with the proposal's own message field by field; executing it would put the
+earlier params back. An update routed through x/guardian's `MsgExec` is
+recorded under the index of the `MsgExec`, as the inner message's type, with
+the inner message's authority (often empty: guardian sets it on execution);
+to execute it, wrap it in a `MsgExec` again. The previous params are
+recorded whether or not the proposal passes.
+
+The previous params are read through the module's own `Query/Params`, found
+by convention from the message's package (`<pkg>.MsgUpdateParams` →
+`<pkg>.Query/Params`) and checked against the proto descriptors: the query's
+`params` field must have the type the message carries. There is no list of
+modules to maintain, and a new module is covered as it is added. A module
+that departs from the convention is left out of `replaced_params`: today
+`cosmos.consensus.v1.MsgUpdateParams`, whose block/evidence/validator/abci
+params are top-level fields with no `params` message. A module whose Params
+query fails or panics costs only its own entry; the rest of the record is
+kept.
+
+Rules:
+
+- **Recording never decides a vote.** It runs after the tally, only when the
+  tally succeeded, in its own cached context behind a recover. On any error
+  or panic nothing is written, the failure is logged, and the tally's answer
+  is returned as it would be without a record. The tally only counts (and
+  deletes) votes, so the record still reads the stake, thresholds and params
+  in place before it.
+- **Fixed once the proposal concludes.** No message writes, changes or
+  removes a record, and a concluded proposal's record never changes.
+- **A converted expedited proposal keeps its second tally.** x/gov turns an
+  expedited proposal that fails into a regular one and tallies it again at
+  the regular deadline, against the regular threshold and the stake and
+  params of that later block. The first tally decided nothing, so the
+  regular tally replaces its record: an expedited tally writes through
+  `SetGovTallyRecord`, which keeps the first record of a proposal, and a
+  tally of a proposal that is not expedited (always its last) through
+  `ReplaceGovTallyRecord`. Between the two deadlines the record is that of
+  the expedited round.
+- **Only the closing tally records.** x/gov also runs the tally to answer
+  its `TallyResult` query while voting is open; a tally before the voting
+  end time writes nothing.
+- **No backfill.** A proposal tallied before the chain kept records has
+  none (`Query/GovTallyRecord` answers `NotFound`); a client falls back to
+  the state of the tally height where a node still holds it.
+
+Records are never pruned: one small record per x/gov proposal, a few
+kilobytes when it carries a parameter update.
 
 ### 3.9. Params
 
@@ -1293,7 +1401,7 @@ A proposal message, for the Commons Operations Committee:
 | `GetGroup` | `q commons get-group [name]` | The full `Group` record |
 | `ListGroups` | `q commons list-group` | Paginated `Group` list |
 | `GetCouncilMembers` | `q commons get-council-members [name]` | Members for a council |
-| `GetProposal` | `q commons get-proposal [id]` | `Proposal` + its `votes` + `tally` (computed) + `anon_tally` (`AnonVoteTally` of anonymous votes; zeros when none) |
+| `GetProposal` | `q commons get-proposal [id]` | `Proposal` + its `votes` + `tally` (live while voting is open, the frozen `result.tally` afterwards, §3.5) + `anon_tally` (`AnonVoteTally` of anonymous votes; zeros when none) |
 | `ListProposals` | `q commons list-proposals` | Paginated proposals, filterable by council |
 | `GetProposalVotes` | `q commons get-proposal-votes [id]` | All member votes cast on a proposal, plus `tally` and `anon_tally` |
 | `GetProposalVoterTree` | `q commons get-proposal-voter-tree [id]` | A secret-ballot proposal's voter snapshot (`VoterTree{root, depth, leaves, member_count, member_weight}`) while voting is open; `NotFound` afterwards |
@@ -1302,6 +1410,7 @@ A proposal message, for the Commons Operations Committee:
 | `GetPollVotes` | `q commons get-poll-votes [id]` | The open votes on a poll (a secret poll has none, only tallies) |
 | `GetPollVoterTree` | `q commons get-poll-voter-tree [id]` | A secret poll's voter snapshot while it is open |
 | `TreasuryStake` | `q commons treasury-stake` | SPARK all group treasuries have staked (`treasury_staked`), `total_bonded`, the cap (`cap_bps`) and the `headroom` a treasury could still delegate (§7.2) |
+| `GovTallyRecord` | `q commons gov-tally-record [proposal-id]` | What an x/gov proposal was measured against when it was tallied and the params it replaced (§3.8b); `NotFound` for a proposal tallied before records were kept |
 | `GetCategory` | `q commons get-category [id]` | Single shared content category |
 | `ListCategory` | `q commons list-category` | Paginated categories |
 | `GetRecurringSpend` | `q commons get-recurring-spend [id]` | Single recurring spend schedule, projected from `session.Grants`. Returns `NotFound` for cancelled/declined schedules (the grant is deleted on terminal transitions — audit trail in events). COMPLETED schedules are retained and queryable |
@@ -1695,6 +1804,7 @@ message GenesisState {
   repeated PollOpenCount poll_open_counts = 25;         // (creator, utc_day, count), one per creator
   repeated TreasuryWindDown treasury_wind_downs = 26;   // deleted groups whose stake is still unwinding (§7.2)
   repeated string treasury_stakers = 27;                // live groups that have delegated from their treasury (§7.2)
+  repeated GovTallyRecord gov_tally_records = 28;       // tally records of concluded x/gov proposals (§3.8b)
 }
 
 message TreasuryWindDown {
@@ -1743,7 +1853,10 @@ imported group. It also rejects duplicate anonymous tallies and counters,
 a `treasury_wind_downs` entry with a malformed address or a policy
 listed twice (the queue round-trips through genesis), and a
 `treasury_stakers` entry that is malformed, listed twice or also winding
-down.
+down, and a `gov_tally_records` entry (§3.8b; exported because it is history
+no other state can rebuild) that names proposal 0 or repeats a proposal,
+has no valid `bonded_tokens` or a negative `height`, or holds an empty
+`replaced_params` entry or two for the same message.
 A launch genesis (empty `group_map`) has nothing to cross-check: the
 bootstrap builds the groups.
 

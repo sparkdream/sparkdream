@@ -7,6 +7,7 @@ import "cosmos/base/query/v1beta1/pagination.proto";
 import "gogoproto/gogo.proto";
 import "google/api/annotations.proto";
 import "sparkdream/commons/v1/category.proto";
+import "sparkdream/commons/v1/gov_tally_record.proto";
 import "sparkdream/commons/v1/group.proto";
 import "sparkdream/commons/v1/params.proto";
 import "sparkdream/commons/v1/policy_permissions.proto";
@@ -130,6 +131,13 @@ service Query {
   // together and how much more the treasury stake cap lets them delegate.
   rpc TreasuryStake(QueryTreasuryStakeRequest) returns (QueryTreasuryStakeResponse) {
     option (google.api.http).get = "/sparkdream/commons/v1/treasury_stake";
+  }
+
+  // GovTallyRecord returns what an x/gov proposal's votes were measured
+  // against when it was tallied, and the module params it replaced. x/gov
+  // keeps neither. NotFound for a proposal tallied before the record existed.
+  rpc GovTallyRecord(QueryGovTallyRecordRequest) returns (QueryGovTallyRecordResponse) {
+    option (google.api.http).get = "/sparkdream/commons/v1/gov_tally_record/{proposal_id}";
   }
 }
 
@@ -400,4 +408,15 @@ message QueryTreasuryStakeResponse {
     (gogoproto.customtype) = "cosmossdk.io/math.Int",
     (gogoproto.nullable) = false
   ];
+}
+
+// QueryGovTallyRecordRequest is the request type for Query/GovTallyRecord.
+message QueryGovTallyRecordRequest {
+  // proposal_id is the x/gov proposal ID.
+  uint64 proposal_id = 1;
+}
+
+// QueryGovTallyRecordResponse is the response type for Query/GovTallyRecord.
+message QueryGovTallyRecordResponse {
+  GovTallyRecord record = 1 [(gogoproto.nullable) = false];
 }

@@ -11,7 +11,21 @@ key that names only an approved storage scanner's `MsgFlagRemoved` and
 instead of 7 (the second `NarrowSessionProfiles` entry). A node on the old
 binary would refuse such a grant, so it ships with the upgrade.
 
-The second, `forum-category-index`, shipped with v1.1.2. It carries x/forum
+The same entry carries the x/gov tally records
+([x-commons-spec.md](x-commons-spec.md) §3.8b), also without a migration:
+from the upgrade height on, the tally that ends an x/gov proposal's voting
+period writes a `GovTallyRecord` to a new prefix in the commons store.
+Proposals tallied before the upgrade have no record.
+
+It also carries the frozen results of x/commons group proposals
+([x-commons-spec.md](x-commons-spec.md) §3.5), again without a migration: a
+proposal that leaves `SUBMITTED` after the upgrade stores the vote as it was
+counted in a new `result` field, and the proposal queries report it. A
+proposal that closed earlier has no `result` and its tally is still recounted
+against the group's current members.
+
+The second, `forum-category-index`, shipped with v1.1.2 and was applied by
+the testnet at block 313,760. It carries x/forum
 v2: a reversed thread move no longer puts a root that was deleted while the
 move appeal was open back into
 the per-category root index, and the migration removes the entries that

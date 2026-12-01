@@ -1,0 +1,58 @@
+syntax = "proto3";
+package sparkdream.commons.v1;
+
+import "gogoproto/gogo.proto";
+import "google/protobuf/any.proto";
+
+option go_package = "sparkdream/x/commons/types";
+
+// GovTallyRecord is what an x/gov proposal was measured against when its
+// voting period ended. x/gov keeps a concluded proposal's messages and vote
+// counts but not the bonded stake, the thresholds or the module params of
+// that moment, and all three move afterwards: without this record a client
+// can only compare an old proposal with today's chain. Written in the block
+// that tallies the proposal, before any of its messages run, and never
+// changed once the proposal has concluded. An expedited proposal that fails
+// is tallied a second time as a regular one: its record is that of the
+// second tally.
+message GovTallyRecord {
+  // proposal_id is the x/gov proposal ID.
+  uint64 proposal_id = 1;
+  // height is the block the proposal was tallied in.
+  int64 height = 2;
+  // bonded_tokens is the chain's total bonded stake at the tally: the stake
+  // quorum is a share of. It includes group treasury stake, which has no
+  // voting power.
+  string bonded_tokens = 3 [
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+  // quorum is the x/gov quorum in force at the tally (a decimal share of
+  // bonded_tokens).
+  string quorum = 4;
+  // threshold is the pass threshold that applied to this proposal: the
+  // expedited threshold for an expedited proposal.
+  string threshold = 5;
+  // veto_threshold is the x/gov veto threshold in force at the tally.
+  string veto_threshold = 6;
+  // replaced_params holds, for each parameter update the proposal carries,
+  // the params the module held just before the proposal could execute.
+  // Recorded whether or not the proposal went on to pass. A parameter update
+  // whose module does not answer a standard Query/Params is left out.
+  repeated ReplacedParams replaced_params = 7 [(gogoproto.nullable) = false];
+}
+
+// ReplacedParams is the earlier value of one module's params, kept in the
+// shape of the message that replaced it so that the two compare field by
+// field.
+message ReplacedParams {
+  // message_index is the position in the proposal's messages of the
+  // parameter update, or of the x/guardian MsgExec that carries it.
+  uint32 message_index = 1;
+  // previous is a message of the same type as the parameter update (its
+  // MsgUpdateParams), carrying the same authority and the params the module
+  // held before. Executing it would put the earlier params back; an update
+  // that went through x/guardian's MsgExec is recorded unwrapped and must be
+  // wrapped in a MsgExec again to execute.
+  google.protobuf.Any previous = 2;
+}

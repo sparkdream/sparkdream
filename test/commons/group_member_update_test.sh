@@ -185,6 +185,38 @@ else
     exit 1
 fi
 
+# --- 2b. THE VOTE IS FROZEN ON THE CLOSED PROPOSAL ---
+# A proposal that left SUBMITTED carries `result` (spec 3.5): the tally as it
+# was counted, the body it was measured against and the policy that applied.
+# The query's `tally` is that frozen tally, not a recount. This proposal
+# changes membership, so it also needed a strict majority.
+echo "--- VERIFYING FROZEN PROPOSAL RESULT ---"
+PROP_JSON=$($BINARY query commons get-proposal $PROPOSAL_ID --output json)
+RESULT_OK=$(echo "$PROP_JSON" | jq -r '
+    (.proposal.result // null) as $r
+    | if $r == null then "no result on the proposal"
+      elif (($r.tally.yes_weight // "0") | tonumber) <= 0 then "yes_weight is not positive"
+      elif (($r.body_weight // "0") | tonumber) < (($r.tally.yes_weight // "0") | tonumber) then "body_weight below yes_weight"
+      elif ($r.policy_type // "") == "" or ($r.threshold // "") == "" then "decision policy missing"
+      elif ($r.strict_majority // false) != true then "strict_majority not set on a membership change"
+      elif (($r.decided_at // "0") | tonumber) <= 0 then "decided_at missing"
+      elif .tally != $r.tally then "query tally differs from the frozen result"
+      else "ok" end')
+if [ "$RESULT_OK" == "ok" ]; then
+    echo "[ OK ] Result frozen: $(echo "$PROP_JSON" | jq -c '.proposal.result')"
+else
+    echo "[FAIL] Frozen result check: $RESULT_OK"
+    echo "$PROP_JSON" | jq -c '{result: .proposal.result, tally: .tally}'
+    exit 1
+fi
+VOTES_TALLY_MATCH=$($BINARY query commons get-proposal-votes $PROPOSAL_ID --output json | jq --argjson want "$(echo "$PROP_JSON" | jq -c '.proposal.result.tally')" '.tally == $want')
+if [ "$VOTES_TALLY_MATCH" == "true" ]; then
+    echo "[ OK ] get-proposal-votes reports the frozen tally."
+else
+    echo "[FAIL] get-proposal-votes tally differs from the frozen result."
+    exit 1
+fi
+
 # --- 3. VERIFY ADDITION ---
 echo "--- VERIFYING MEMBER ADDITION ---"
 

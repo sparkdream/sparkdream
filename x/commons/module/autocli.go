@@ -135,6 +135,12 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Use:       "treasury-stake",
 					Short:     "Show the SPARK group treasuries have staked and the room left under the treasury stake cap",
 				},
+				{
+					RpcMethod:      "GovTallyRecord",
+					Use:            "gov-tally-record [proposal-id]",
+					Short:          "Show what an x/gov proposal's votes were measured against when it was tallied, and the params it replaced",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "proposal_id"}},
+				},
 			},
 		},
 		Tx: &autocliv1.ServiceCommandDescriptor{

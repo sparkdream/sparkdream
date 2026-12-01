@@ -214,11 +214,18 @@ func New(
 				appOpts, // supply app options
 				logger,  // supply logger
 				// x/gov tally that gives group treasury stake no voting
-				// power (gov_tally.go). The keepers are read at tally time.
-				NewTreasuryExcludingTally(
-					func() TreasuryAddressSource { return app.CommonsKeeper },
-					func() TallyStakingKeeper { return app.StakingKeeper },
-					addresscodec.NewBech32Codec(sdk.GetConfig().GetBech32AccountAddrPrefix()),
+				// power (gov_tally.go), wrapped so that each concluded
+				// proposal leaves a record of what it was measured against
+				// (gov_tally_record.go). The keepers are read at tally time.
+				NewRecordingTally(
+					NewTreasuryExcludingTally(
+						func() TreasuryAddressSource { return app.CommonsKeeper },
+						func() TallyStakingKeeper { return app.StakingKeeper },
+						addresscodec.NewBech32Codec(sdk.GetConfig().GetBech32AccountAddrPrefix()),
+					),
+					func() GovTallyRecordStore { return app.CommonsKeeper },
+					func() TotalBondedSource { return app.StakingKeeper },
+					func() *baseapp.GRPCQueryRouter { return app.GRPCQueryRouter() },
 				),
 				// here alternative options can be supplied to the DI container.
 				// those options can be used f.e to override the default behavior of some modules.

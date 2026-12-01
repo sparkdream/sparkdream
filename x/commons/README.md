@@ -72,6 +72,10 @@ Decision policies support two modes:
 - **Percentage** — YES votes as a fraction of total weight must meet or exceed threshold (e.g., 51%)
 - **Threshold** — absolute YES vote weight must meet or exceed a fixed value
 
+**Frozen results.** When a proposal leaves `SUBMITTED` (the vote that meets the threshold, or the EndBlocker at the voting deadline, whatever the outcome), the vote is stored on it as `result` (`ProposalResult`): the weight counted per option with recused votes left out, the `body_weight` of the members entitled to vote, the decision policy that applied, whether a strict majority was also required, and the time voting closed. Members, weights and policies move afterwards, so the proposal queries report this result for a closed proposal instead of recounting. A proposal that closed before results were kept has no `result` and is counted live.
+
+**x/gov tally records.** x/gov keeps a concluded proposal's messages and vote counts, but not the bonded stake, the thresholds or the module params of that moment. The chain's x/gov tally writes one `GovTallyRecord` per proposal in the block that ends its voting period, before the proposal executes; each parameter update's earlier params are kept as a `MsgUpdateParams` of the same type, so a client compares the two field by field. Recording is best-effort and never decides or halts a tally. Read with `q commons gov-tally-record [proposal-id]`.
+
 ### Anonymous Governance
 
 Through `x/shield`, members can:
@@ -137,6 +141,7 @@ When a group has `futarchy_enabled=true`:
 | `PollSeq` | — | `uint64` | Auto-increment poll ID sequence (from 1) |
 | `TreasuryWindDowns` | `{due_time, policy_address}` | `string` (heir) | Deleted groups whose staked treasury is still being unbonded and swept |
 | `TreasuryStakers` | `{policy_address}` | `—` | Live groups that have delegated from their treasury |
+| `GovTallyRecords` | `{gov_proposal_id}` | `GovTallyRecord` | What each concluded x/gov proposal was measured against: bonded stake, thresholds, the params it replaced. Written by the x/gov tally that concludes the proposal, never by a message |
 
 ### Group Fields
 
@@ -249,14 +254,15 @@ Cancelled and declined schedules return `NotFound` from `QueryGetRecurringSpend(
 | `GetCouncilMembers` | List members of a council |
 | `GetPolicyPermissions` | Allowed messages for a policy |
 | `ListPolicyPermissions` | Paginated list of all permission sets |
-| `GetProposal` | Single proposal by ID (includes votes, tally, and `anon_tally` of anonymous votes) |
+| `GetProposal` | Single proposal by ID (includes votes, tally, and `anon_tally` of anonymous votes). The tally is live while voting is open; once the proposal leaves `SUBMITTED` it is the frozen `result.tally` |
 | `ListProposals` | Paginated proposals with optional council filter |
-| `GetProposalVotes` | Votes for a proposal with tally and `anon_tally` |
+| `GetProposalVotes` | Votes for a proposal with tally (frozen once voting has closed) and `anon_tally` |
 | `GetProposalVoterTree` | A secret ballot's voter snapshot (for building the shield proof) |
 | `GetPoll` / `ListPolls` | Polls with their tallies (filter by group and status) |
 | `GetPollVotes` | Open votes on a poll |
 | `GetPollVoterTree` | A secret poll's voter snapshot |
 | `TreasuryStake` | SPARK all group treasuries have staked, total bonded stake, the stake cap and the room left under it |
+| `GovTallyRecord` | What an x/gov proposal was measured against when it was tallied (bonded stake, quorum, threshold, veto threshold) and the params each of its parameter updates replaced; `NotFound` for a proposal tallied before records were kept |
 
 ## Parameters
 
@@ -356,6 +362,7 @@ sparkdreamd q commons get-council-members "Technical Council"
 sparkdreamd q commons get-proposal [proposal-id]
 sparkdreamd q commons list-proposals
 sparkdreamd q commons get-proposal-votes [proposal-id]
+sparkdreamd q commons gov-tally-record [gov-proposal-id]
 sparkdreamd q commons get-policy-permissions [policy_address]
 sparkdreamd q commons params
 ```

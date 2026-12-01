@@ -92,6 +92,10 @@ var (
 	// their treasury (the addresses the stake cap and the x/gov tally read).
 	TreasuryStakersKey = collections.NewPrefix("treasuryStakers/value/")
 
+	// GovTallyRecords: x/gov proposal_id -> GovTallyRecord. What each
+	// concluded x/gov proposal was measured against (gov_tally_record.go).
+	GovTallyRecordsKey = collections.NewPrefix("govTallyRecords/value/")
+
 	// GroupsByParent: (parent_policy_address, child_group_name) -> empty.
 	// Derived index of direct child groups for O(children) parent/child
 	// membership checks without scanning the full Groups table.

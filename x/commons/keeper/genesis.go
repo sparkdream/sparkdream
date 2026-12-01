@@ -164,6 +164,11 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 			return err
 		}
 	}
+	for _, record := range genState.GovTallyRecords {
+		if err := k.GovTallyRecords.Set(ctx, record.ProposalId, record); err != nil {
+			return err
+		}
+	}
 
 	// 12. Anonymous vote tallies and the per-(council, UTC day) anonymous
 	// proposal counters (a reset would grant a second daily allowance).
@@ -376,6 +381,12 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	}
 	if err := k.TreasuryStakers.Walk(ctx, nil, func(addr string) (bool, error) {
 		genesis.TreasuryStakers = append(genesis.TreasuryStakers, addr)
+		return false, nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := k.GovTallyRecords.Walk(ctx, nil, func(_ uint64, record types.GovTallyRecord) (bool, error) {
+		genesis.GovTallyRecords = append(genesis.GovTallyRecords, record)
 		return false, nil
 	}); err != nil {
 		return nil, err

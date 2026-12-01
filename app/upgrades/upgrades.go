@@ -175,8 +175,8 @@ var All = []Upgrade{
 	// naming only the storage operator worker's five messages may live up
 	// to narrow_session_max_expiration (30 days) instead of max_expiration.
 	//
-	// Shipped and deployed with v1.1.2, so the entry is closed: later
-	// consensus changes go in the next one.
+	// Applied by the testnet at block 313,760 (v1.1.2), so the entry is
+	// closed: later consensus changes go in the next one.
 	{
 		Name:    "forum-category-index",
 		Handler: RunMigrations,
@@ -187,6 +187,21 @@ var All = []Upgrade{
 	// MsgSubmitCheckpoint, the two messages its worker signs, may live up to
 	// narrow_session_max_expiration (30 days) instead of max_expiration
 	// (7 days). A node on the old binary would refuse such a grant.
+	//
+	// x/gov tally records (app/gov_tally_record.go, docs/x-commons-spec.md
+	// "x/gov tally records"), logic only, no migration: the tally that ends
+	// a proposal's voting period now writes what the proposal was measured
+	// against (bonded stake, thresholds, the params each parameter update
+	// replaced) to a new prefix in the commons store, read through
+	// Query/GovTallyRecord. Proposals tallied before the upgrade have no
+	// record.
+	//
+	// Group proposal results (docs/x-commons-spec.md §3.5), logic only, no
+	// migration: a commons proposal that leaves SUBMITTED now carries the
+	// vote as it was counted (a new field on the proposal record, unset on
+	// proposals that closed before the upgrade), and the proposal queries
+	// report that instead of recounting the votes against the group's
+	// current members.
 	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.

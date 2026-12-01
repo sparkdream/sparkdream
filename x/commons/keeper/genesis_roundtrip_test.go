@@ -5,10 +5,13 @@ import (
 	"time"
 
 	"cosmossdk.io/collections"
+	"cosmossdk.io/math"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"sparkdream/x/commons/keeper"
 	"sparkdream/x/commons/types"
@@ -53,6 +56,15 @@ func TestGenesis_ProductionRoundTrip(t *testing.T) {
 	// CMN-107: the per-creator poll-opening bucket rides along too.
 	pollBucket := types.PollOpenCount{Creator: "cosmos1pollcreator", UtcDay: day, Count: 3}
 	require.NoError(t, k.PollOpenCounts.Set(ctx, pollBucket.Creator, pollBucket))
+	// x/gov tally records are history no other state can rebuild.
+	tallyRecord := types.GovTallyRecord{
+		ProposalId: 9, Height: 120, BondedTokens: math.NewInt(1_200_000),
+		Quorum: "0.334", Threshold: "0.5", VetoThreshold: "0.334",
+		ReplacedParams: []types.ReplacedParams{{MessageIndex: 1, Previous: &codectypes.Any{
+			TypeUrl: "/sparkdream.commons.v1.MsgUpdateParams", Value: []byte{0x12, 0x00},
+		}}},
+	}
+	require.NoError(t, k.SetGovTallyRecord(ctx, tallyRecord))
 
 	out, err := k.ExportGenesis(ctx)
 	require.NoError(t, err)
@@ -129,6 +141,20 @@ func TestGenesis_ProductionRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, pollBucket, gotBucket)
 	require.Equal(t, []types.PollOpenCount{pollBucket}, out2.PollOpenCounts)
+	require.Equal(t, []types.GovTallyRecord{tallyRecord}, out2.GovTallyRecords)
+	res, err := keeper.NewQueryServerImpl(k2).GovTallyRecord(ctx2, &types.QueryGovTallyRecordRequest{ProposalId: 9})
+	require.NoError(t, err)
+	require.Equal(t, tallyRecord, res.Record)
+	_, err = keeper.NewQueryServerImpl(k2).GovTallyRecord(ctx2, &types.QueryGovTallyRecordRequest{ProposalId: 10})
+	require.Equal(t, codes.NotFound, status.Code(err))
+
+	// Validation refuses a repeated proposal and an empty entry.
+	dup := *out2
+	dup.GovTallyRecords = append(dup.GovTallyRecords, tallyRecord)
+	require.ErrorContains(t, dup.Validate(), "duplicate gov tally record")
+	empty := *out2
+	empty.GovTallyRecords = []types.GovTallyRecord{{ProposalId: 1, BondedTokens: math.ZeroInt(), ReplacedParams: []types.ReplacedParams{{}}}}
+	require.ErrorContains(t, empty.Validate(), "empty replaced params entry")
 }
 
 // CMN-15: an export of records stored with an empty Index (as every group
