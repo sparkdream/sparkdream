@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 
 	commontypes "sparkdream/x/common/types"
 	reptypes "sparkdream/x/rep/types"
@@ -19,64 +18,37 @@ import (
 // processRetroRewardsPhase distributes retroactive rewards to top nominations.
 // This runs as a transition phase before the existing snapshot phase.
 //
-// SEA-04: the phase is batched. Each block refreshes the final conviction of
-// up to batchSize of this season's nominations (walking the season index and
-// each nomination's own stakes by prefix) and stores it on the nomination.
-// The block that exhausts the season's nominations pays out from the stored
-// convictions, so the payout reads each nomination once and no stakes.
+// Each nomination already carries its counted supporters (kept in step by
+// Nominate, WithdrawNomination and the zeroing hook), so the phase is one
+// block: it reads the season's nominations once and pays out.
 //
 // SEA-01: nominations already marked Rewarded are never paid again, and
 // MsgAbortSeasonTransition is refused once this phase has paid out.
-func (k Keeper) processRetroRewardsPhase(ctx context.Context, state *types.SeasonTransitionState, batchSize int) (bool, error) {
+func (k Keeper) processRetroRewardsPhase(ctx context.Context, state *types.SeasonTransitionState, _ int) (bool, error) {
 	season, err := k.Season.Get(ctx)
 	if err != nil {
 		return false, err
 	}
-
-	var after uint64
-	if state.LastProcessed != "" {
-		after, err = strconv.ParseUint(state.LastProcessed, 10, 64)
-		if err != nil {
-			return false, fmt.Errorf("invalid retro cursor %q: %w", state.LastProcessed, err)
-		}
-	}
-
-	processed := 0
-	var lastID uint64
-	err = k.walkSeasonNominations(ctx, season.Number, after, func(nom types.Nomination) (bool, error) {
-		if processed >= batchSize {
-			return true, nil
-		}
-		conviction, err := k.CalculateNominationConviction(ctx, nom)
-		if err != nil {
-			return true, err
-		}
-		nom.Conviction = conviction
-		if err := k.SetNomination(ctx, nom); err != nil {
-			return true, err
-		}
-		lastID = nom.Id
-		processed++
-		return false, nil
-	})
-	if err != nil {
-		return false, err
-	}
-	state.ProcessedCount += commontypes.Saturate[uint64](processed)
-	if processed >= batchSize {
-		// More may remain; resume after lastID next block.
-		state.LastProcessed = strconv.FormatUint(lastID, 10)
-		return false, nil
-	}
-
 	if err := k.payRetroRewards(ctx, season); err != nil {
 		return false, err
 	}
+	// The phase's item count was taken when it began; no second walk.
+	state.ProcessedCount = state.TotalCount
 	return true, nil
 }
 
+// retroPayee is the member a nomination's reward goes to: the content's
+// author. A nomination with no recorded author (stored before the author
+// field existed) pays its nominator.
+func retroPayee(nom types.Nomination) string {
+	if nom.Author != "" {
+		return nom.Author
+	}
+	return nom.Nominator
+}
+
 // payRetroRewards pays the season's retro-PGF budget across the top
-// nominations by the convictions stored in the batched pass.
+// nominations by counted supporters, to each nomination's author.
 func (k Keeper) payRetroRewards(ctx context.Context, season types.Season) error {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 
@@ -85,111 +57,110 @@ func (k Keeper) payRetroRewards(ctx context.Context, season types.Season) error 
 		return err
 	}
 
-	// Collect this season's unpaid nominations
-	type nominationWithConviction struct {
-		nomination types.Nomination
-		conviction math.LegacyDec
-	}
-	// Order: conviction descending, ties by id for a stable order.
-	less := func(a, b nominationWithConviction) bool {
-		if !a.conviction.Equal(b.conviction) {
-			return a.conviction.GT(b.conviction)
+	// Order: counted supporters descending, ties by id for a stable order.
+	less := func(a, b types.Nomination) bool {
+		if a.SupporterCount != b.SupporterCount {
+			return a.SupporterCount > b.SupporterCount
 		}
-		return a.nomination.Id < b.nomination.Id
+		return a.Id < b.Id
 	}
 
 	// Keep only the top max_recipients eligible nominations while walking,
 	// so the memory and sort cost of this block is bounded by the cap
-	// rather than by every nomination of the season (members × max
-	// nominations). Each insert is a binary search plus a bounded shift.
-	minConviction := params.RetroRewardMinConviction
+	// rather than by every nomination of the season. Each insert is a
+	// binary search plus a bounded shift.
+	minSupporters := uint64(params.RetroRewardMinSupporters)
+	if minSupporters == 0 {
+		// A nomination nobody's support counts for is never rewarded.
+		minSupporters = 1
+	}
 	maxRecipients := commontypes.Saturate[int](params.RetroRewardMaxRecipients)
-	eligible := make([]nominationWithConviction, 0, maxRecipients)
+	eligible := make([]types.Nomination, 0, maxRecipients)
 	err = k.walkSeasonNominations(ctx, season.Number, 0, func(nom types.Nomination) (bool, error) {
 		if nom.Rewarded {
 			return false, nil // SEA-01: paid in an earlier (aborted) run
 		}
-		if maxRecipients == 0 || !nom.Conviction.GTE(minConviction) {
+		if maxRecipients == 0 || nom.SupporterCount < minSupporters {
 			return false, nil
 		}
-		cand := nominationWithConviction{nomination: nom, conviction: nom.Conviction}
-		if len(eligible) == maxRecipients && !less(cand, eligible[len(eligible)-1]) {
+		if len(eligible) == maxRecipients && !less(nom, eligible[len(eligible)-1]) {
 			return false, nil
 		}
-		pos := sort.Search(len(eligible), func(i int) bool { return less(cand, eligible[i]) })
+		pos := sort.Search(len(eligible), func(i int) bool { return less(nom, eligible[i]) })
 		if len(eligible) < maxRecipients {
-			eligible = append(eligible, nominationWithConviction{})
+			eligible = append(eligible, types.Nomination{})
 		}
 		copy(eligible[pos+1:], eligible[pos:len(eligible)-1])
-		eligible[pos] = cand
+		eligible[pos] = nom
 		return false, nil
 	})
 	if err != nil {
 		return err
 	}
 
-	// Calculate total conviction for proportional distribution
-	totalConviction := math.LegacyZeroDec()
+	// Total counted supporters for proportional distribution
+	var totalSupporters uint64
 	for _, n := range eligible {
-		totalConviction = totalConviction.Add(n.conviction)
+		totalSupporters += n.SupporterCount
 	}
 
 	// Calculate activity-based retro PGF budget:
 	// budget = ratio * season_initiative_minting, clamped to [effectiveMin, max].
 	// When retro_reward_min_stakers_for_full_floor > 0, scale the budget floor
-	// linearly by the distinct external stakers on this season's qualifying
-	// nominations, so a small Sybil ring cannot sweep 10,000 DREAM in a quiet
-	// season. External means outside the qualifying nominations themselves:
-	// a staker who is the nominator (the member the reward is paid to) or the
-	// recorded content author of any qualifying nomination is not counted.
-	// The stake rule already keeps a member off their own nomination; without
-	// this, members who nominate each other's content and stake on each
-	// other's nominations would count as each other's outside support.
+	// linearly by the distinct outside supporters of this season's qualifying
+	// nominations, so a small ring cannot sweep 10,000 DREAM in a quiet
+	// season. Outside means: the support counts, and the supporter is not
+	// the author of any qualifying nomination. Without the second part,
+	// authors who support each other's content in a circle would count as
+	// each other's outside support.
 	// SEA-12: the base is DREAM minted for completed initiatives only, not
 	// every season mint (staking, referral and jury rewards, or an earlier
 	// retro payout).
 	effectiveMin := params.RetroRewardBudgetMin
 	if params.RetroRewardMinStakersForFullFloor > 0 && effectiveMin.IsPositive() {
 		// Prefix-bounded scan over only this season's top eligible nominations
-		// (len(eligible) <= max_recipients), O(1) canonical dedup, and immediate
-		// early exit once threshold is reached. StakeNomination allows at most
-		// one stake per canonical member per nomination and the parties are at
-		// most 2 * max_recipients members, so this reads at most
-		// max_recipients * (threshold + 2 * max_recipients) entries regardless
-		// of history size. The threshold is governance-set (Validate caps it
-		// at MaxRetroRewardMinStakersForFullFloor); it is never used to size
-		// an allocation.
+		// (len(eligible) <= max_recipients), canonical dedup, and immediate
+		// early exit once threshold is reached. A member supports a
+		// nomination at most once and the authors are at most
+		// max_recipients members, so this reads at most
+		// max_recipients * (threshold + max_recipients) counted entries
+		// plus the uncounted ones regardless of history size. The threshold
+		// is governance-set (Validate caps it at
+		// MaxRetroRewardMinStakersForFullFloor); it is never used to size an
+		// allocation.
 		threshold := params.RetroRewardMinStakersForFullFloor
-		parties := make(map[string]struct{}, 2*len(eligible))
+		authors := make(map[string]struct{}, len(eligible))
 		for _, n := range eligible {
-			parties[k.canonical(ctx, n.nomination.Nominator)] = struct{}{}
-			if n.nomination.Author != "" {
-				parties[k.canonical(ctx, n.nomination.Author)] = struct{}{}
+			// The member paid: the author, or the nominator of a nomination
+			// stored without one.
+			if payee := retroPayee(n); payee != "" {
+				authors[k.canonical(ctx, payee)] = struct{}{}
 			}
 		}
-		distinctStakers := make(map[string]struct{})
+		distinct := make(map[string]struct{})
 		for _, n := range eligible {
-			if commontypes.Saturate[uint32](len(distinctStakers)) >= threshold {
+			if commontypes.Saturate[uint32](len(distinct)) >= threshold {
 				break
 			}
-			if err := k.NominationStake.Walk(ctx, nominationStakeRange(n.nomination.Id), func(_ string, s types.NominationStake) (bool, error) {
-				if !s.Amount.IsPositive() {
+			if err := k.walkNominationSupport(ctx, n.Id, func(sup types.NominationSupport) (bool, error) {
+				counts, err := k.supportCounts(ctx, sup)
+				if err != nil {
+					return true, err
+				}
+				if !counts {
 					return false, nil
 				}
-				staker := k.canonical(ctx, s.Staker)
-				if _, isParty := parties[staker]; isParty {
+				supporter := k.canonical(ctx, sup.Supporter)
+				if _, isAuthor := authors[supporter]; isAuthor {
 					return false, nil
 				}
-				distinctStakers[staker] = struct{}{}
-				if commontypes.Saturate[uint32](len(distinctStakers)) >= threshold {
-					return true, nil
-				}
-				return false, nil
+				distinct[supporter] = struct{}{}
+				return commontypes.Saturate[uint32](len(distinct)) >= threshold, nil
 			}); err != nil {
 				return err
 			}
 		}
-		if count := commontypes.Saturate[uint32](len(distinctStakers)); count < threshold {
+		if count := commontypes.Saturate[uint32](len(distinct)); count < threshold {
 			effectiveMin = effectiveMin.MulRaw(int64(count)).QuoRaw(int64(threshold))
 		}
 	}
@@ -215,32 +186,56 @@ func (k Keeper) payRetroRewards(ctx context.Context, season types.Season) error 
 	}
 
 	// Distribute rewards. One member receives at most
-	// retro_reward_max_recipient_share of the budget across all of their
-	// nominations; what the cap withholds is paid to nobody and never
-	// minted, so a quiet season's budget floor cannot go to one nominator.
+	// retro_reward_max_recipient_share of the budget across all the
+	// nominations of their content; what the cap withholds is paid to
+	// nobody and never minted, so a quiet season's budget floor cannot go
+	// to one author.
 	recipientCap, capped := retroRecipientCap(params, budget)
 	type paidRecipient struct {
 		addr string
 		paid math.LegacyDec
 	}
 	var paid []paidRecipient // at most max_recipients entries
-	if totalConviction.IsPositive() && len(eligible) > 0 {
-		for _, n := range eligible {
-			// reward_i = budget * (conviction_i / total_conviction)
-			share := n.conviction.Quo(totalConviction)
+	if totalSupporters > 0 && len(eligible) > 0 {
+		total := math.LegacyNewDec(commontypes.Saturate[int64](totalSupporters))
+		for _, nom := range eligible {
+			payee := retroPayee(nom)
+			// reward_i = budget * (supporters_i / total_supporters)
+			share := math.LegacyNewDec(commontypes.Saturate[int64](nom.SupporterCount)).Quo(total)
 			reward := budget.Mul(share)
+
+			// The reward is the author's for work this season. An author who
+			// is no longer an active member (zeroed, or inactive) is not
+			// paid, and the share is not redirected to anyone.
+			if !k.isActiveMemberAddr(ctx, payee) {
+				nom.RewardAmount = math.LegacyZeroDec()
+				nom.Rewarded = false
+				nom.Payee = payee
+				if err := k.SetNomination(ctx, nom); err != nil {
+					return err
+				}
+				sdkCtx.EventManager().EmitEvent(sdk.NewEvent("retro_reward_withheld",
+					sdk.NewAttribute("season", fmt.Sprintf("%d", season.Number)),
+					sdk.NewAttribute("nomination_id", fmt.Sprintf("%d", nom.Id)),
+					sdk.NewAttribute("recipient", payee),
+					sdk.NewAttribute("reason", "author is not an active member"),
+					sdk.NewAttribute("withheld_amount", reward.String()),
+				))
+				continue
+			}
+
 			if capped {
-				// eligible is ordered by conviction, so a member's
+				// eligible is ordered by supporters, so a member's
 				// strongest nominations are paid first.
 				idx := -1
 				for i := range paid {
-					if k.sameMember(ctx, paid[i].addr, n.nomination.Nominator) {
+					if k.sameMember(ctx, paid[i].addr, payee) {
 						idx = i
 						break
 					}
 				}
 				if idx < 0 {
-					paid = append(paid, paidRecipient{addr: n.nomination.Nominator, paid: math.LegacyZeroDec()})
+					paid = append(paid, paidRecipient{addr: payee, paid: math.LegacyZeroDec()})
 					idx = len(paid) - 1
 				}
 				if left := recipientCap.Sub(paid[idx].paid); reward.GT(left) {
@@ -249,9 +244,8 @@ func (k Keeper) payRetroRewards(ctx context.Context, season types.Season) error 
 				paid[idx].paid = paid[idx].paid.Add(reward)
 			}
 
-			nom := n.nomination
 			nom.RewardAmount = reward
-			nom.Conviction = n.conviction
+			nom.Payee = payee
 			if !reward.TruncateInt().IsPositive() {
 				// A deliberate zero (the share truncates to nothing) is not
 				// a failure and is never retried (SEA-21).
@@ -275,6 +269,20 @@ func (k Keeper) payRetroRewards(ctx context.Context, season types.Season) error 
 	return nil
 }
 
+// isActiveMemberAddr reports whether a stored address belongs to an active
+// member. Without x/rep nothing can be paid, so it reads as false.
+func (k Keeper) isActiveMemberAddr(ctx context.Context, addr string) bool {
+	if k.late.repKeeper == nil {
+		return false
+	}
+	bz, err := k.addressCodec.StringToBytes(addr)
+	if err != nil {
+		return false
+	}
+	member, err := k.late.repKeeper.GetMember(ctx, bz)
+	return err == nil && member.Address != "" && member.Status == reptypes.MemberStatus_MEMBER_STATUS_ACTIVE
+}
+
 // retroRecipientCap is the most one member may receive from a season's retro
 // PGF budget. ok is false when there is no cap (share unset or zero).
 func retroRecipientCap(params types.Params, budget math.LegacyDec) (limit math.LegacyDec, ok bool) {
@@ -293,7 +301,10 @@ const MaxRetroPayoutAttempts = 10
 // maxRetroRetriesPerBlock bounds the retries processed in one block.
 const maxRetroRetriesPerBlock = 10
 
-// attemptRetroPayout pays nom.RewardAmount (truncated) to the nominator.
+// attemptRetroPayout pays nom.RewardAmount (truncated) to the member it was
+// awarded to: nom.Payee, the content's author. A nomination awarded before
+// the x/season v3 migration has no payee and is paid to its nominator, as
+// it was awarded.
 //
 // SEA-21: the payment runs in its own cache context and commits only on
 // success, so a mint that fails after a treasury draw never leaves a
@@ -304,12 +315,16 @@ const maxRetroRetriesPerBlock = 10
 func (k Keeper) attemptRetroPayout(ctx context.Context, nom types.Nomination) error {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	rewardInt := nom.RewardAmount.TruncateInt()
+	payee := nom.Payee
+	if payee == "" {
+		payee = nom.Nominator
+	}
 
 	var treasuryPaid, minted math.Int
 	var payErr error
 	if k.late.repKeeper == nil {
 		payErr = errors.New("rep keeper not wired")
-	} else if addr, err := k.addressCodec.StringToBytes(nom.Nominator); err != nil {
+	} else if addr, err := k.addressCodec.StringToBytes(payee); err != nil {
 		payErr = err
 	} else {
 		cacheCtx, write := sdkCtx.CacheContext()
@@ -327,7 +342,7 @@ func (k Keeper) attemptRetroPayout(ctx context.Context, nom types.Nomination) er
 			return err
 		}
 		sdkCtx.Logger().Error("failed to pay DREAM for retro reward",
-			"nomination_id", nom.Id, "nominator", nom.Nominator,
+			"nomination_id", nom.Id, "recipient", payee,
 			"amount", rewardInt.String(), "attempt", nom.PayoutAttempts, "error", payErr)
 		evType := "retro_reward_mint_failed"
 		if abandoned {
@@ -336,7 +351,7 @@ func (k Keeper) attemptRetroPayout(ctx context.Context, nom types.Nomination) er
 		sdkCtx.EventManager().EmitEvent(sdk.NewEvent(evType,
 			sdk.NewAttribute("season", fmt.Sprintf("%d", nom.Season)),
 			sdk.NewAttribute("nomination_id", fmt.Sprintf("%d", nom.Id)),
-			sdk.NewAttribute("recipient", nom.Nominator),
+			sdk.NewAttribute("recipient", payee),
 			sdk.NewAttribute("content_ref", nom.ContentRef),
 			sdk.NewAttribute("reward_amount", nom.RewardAmount.String()),
 			sdk.NewAttribute("attempt", fmt.Sprintf("%d", nom.PayoutAttempts)),
@@ -352,9 +367,9 @@ func (k Keeper) attemptRetroPayout(ctx context.Context, nom types.Nomination) er
 	record := types.RetroRewardRecord{
 		Season:             nom.Season,
 		NominationId:       nom.Id,
-		Recipient:          nom.Nominator,
+		Recipient:          payee,
 		ContentRef:         nom.ContentRef,
-		Conviction:         nom.Conviction,
+		SupporterCount:     nom.SupporterCount,
 		RewardAmount:       nom.RewardAmount,
 		DistributedAtBlock: sdkCtx.BlockHeight(),
 	}
@@ -366,12 +381,12 @@ func (k Keeper) attemptRetroPayout(ctx context.Context, nom types.Nomination) er
 			"retro_reward_distributed",
 			sdk.NewAttribute("season", fmt.Sprintf("%d", nom.Season)),
 			sdk.NewAttribute("nomination_id", fmt.Sprintf("%d", nom.Id)),
-			sdk.NewAttribute("recipient", nom.Nominator),
+			sdk.NewAttribute("recipient", payee),
 			sdk.NewAttribute("content_ref", nom.ContentRef),
 			sdk.NewAttribute("reward_amount", nom.RewardAmount.String()),
 			sdk.NewAttribute("treasury_paid", treasuryPaid.String()),
 			sdk.NewAttribute("minted", minted.String()),
-			sdk.NewAttribute("conviction", nom.Conviction.String()),
+			sdk.NewAttribute("supporter_count", fmt.Sprintf("%d", nom.SupporterCount)),
 			sdk.NewAttribute("attempt", fmt.Sprintf("%d", nom.PayoutAttempts+1)),
 		),
 	)
@@ -414,114 +429,6 @@ func (k Keeper) retryRetroPayouts(ctx context.Context) {
 		}
 		write()
 	}
-}
-
-// processReturnNominationStakesPhase returns all nomination stakes to stakers.
-// Uses a cursor (state.LastProcessed) to stream stakes without loading all into memory.
-//
-// Stakes on nominations from earlier seasons (strays left by an unlock that
-// failed in an earlier transition) are returned too, so nothing stays
-// locked past one extra season (SEA-13).
-//
-// SEA-17: an unlock failure is never reported as a return. When x/rep says
-// the lock is already gone (the staker was zeroed or no longer exists, so
-// the DREAM was burned with them) the record is deleted; any other error
-// keeps the record for the next transition and emits
-// nomination_stake_return_failed.
-func (k Keeper) processReturnNominationStakesPhase(ctx context.Context, state *types.SeasonTransitionState, batchSize int) (bool, error) {
-	sdkCtx := sdk.UnwrapSDKContext(ctx)
-
-	season, err := k.Season.Get(ctx)
-	if err != nil {
-		return false, err
-	}
-
-	processed := 0
-	var lastKey string
-
-	err = k.NominationStake.Walk(ctx, cursorAfter(state.LastProcessed), func(key string, stake types.NominationStake) (bool, error) {
-		lastKey = key
-		// Check if this stake belongs to a nomination in this or an earlier season
-		nom, nomErr := k.Nomination.Get(ctx, stake.NominationId)
-		if nomErr != nil {
-			// Nomination not found — clean up orphaned stake
-			if err := k.NominationStake.Remove(ctx, key); err != nil {
-				sdk.UnwrapSDKContext(ctx).Logger().Error("processReturnNominationStakesPhase: NominationStake.Remove failed", "err", err)
-			}
-			return false, nil
-		}
-		if nom.Season > season.Number {
-			return false, nil
-		}
-
-		// Return the stake
-		returned := true
-		var failReason string
-		if k.late.repKeeper != nil {
-			addr, addrErr := k.addressCodec.StringToBytes(stake.Staker)
-			if addrErr == nil {
-				amountInt := stake.Amount.TruncateInt()
-				if amountInt.IsPositive() {
-					if uErr := k.late.repKeeper.UnlockDREAM(ctx, addr, amountInt); uErr != nil {
-						returned = false
-						failReason = uErr.Error()
-						if lockGone(uErr) {
-							// Nothing left to return; drop the stale record.
-							if err := k.NominationStake.Remove(ctx, key); err != nil {
-								sdk.UnwrapSDKContext(ctx).Logger().Error("processReturnNominationStakesPhase: NominationStake.Remove failed", "err", err)
-							}
-						}
-					}
-				}
-			}
-		}
-
-		if returned {
-			if err := k.NominationStake.Remove(ctx, key); err != nil {
-				sdk.UnwrapSDKContext(ctx).Logger().Error("processReturnNominationStakesPhase: NominationStake.Remove failed", "err", err)
-			}
-			sdkCtx.EventManager().EmitEvent(
-				sdk.NewEvent(
-					"nomination_stake_returned",
-					sdk.NewAttribute("nomination_id", fmt.Sprintf("%d", stake.NominationId)),
-					sdk.NewAttribute("staker", stake.Staker),
-					sdk.NewAttribute("amount", stake.Amount.String()),
-				),
-			)
-		} else {
-			sdkCtx.Logger().Error("failed to return nomination stake",
-				"nomination_id", stake.NominationId, "staker", stake.Staker, "error", failReason)
-			sdkCtx.EventManager().EmitEvent(
-				sdk.NewEvent(
-					"nomination_stake_return_failed",
-					sdk.NewAttribute("nomination_id", fmt.Sprintf("%d", stake.NominationId)),
-					sdk.NewAttribute("staker", stake.Staker),
-					sdk.NewAttribute("amount", stake.Amount.String()),
-					sdk.NewAttribute("reason", failReason),
-				),
-			)
-		}
-
-		processed++
-		state.ProcessedCount++
-
-		// Stop after processing batchSize stakes
-		if processed >= batchSize {
-			return true, nil // stop iteration
-		}
-		return false, nil
-	})
-	if err != nil {
-		return false, err
-	}
-
-	// Update cursor for next batch
-	if lastKey != "" {
-		state.LastProcessed = lastKey
-	}
-
-	// If we processed fewer than batchSize, we've exhausted the iterator
-	return processed < batchSize, nil
 }
 
 // lockGone reports whether an UnlockDREAM error means the locked DREAM no

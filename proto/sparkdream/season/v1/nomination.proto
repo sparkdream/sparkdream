@@ -5,24 +5,21 @@ import "gogoproto/gogo.proto";
 
 option go_package = "sparkdream/x/season/types";
 
-// Nomination represents a retroactive public goods funding nomination.
-// Members nominate completed contributions and the community stakes DREAM
-// conviction on nominations. Top-conviction nominations receive bonus DREAM.
+// Nomination is a piece of content put forward for retroactive public goods
+// funding. Members nominate with one message; each member who nominates the
+// same content adds one voice to it. The nominations with the most counted
+// supporters share the season's budget, paid to the content's author.
 message Nomination {
   uint64 id = 1;
-  string nominator = 2; // address of the nominator
+  string nominator = 2; // the member who opened the nomination
   string content_ref = 3; // e.g. "blog/post/42", "forum/post/7", "collect/collection/3", "rep/initiative/5", "rep/jury/addr"
   string rationale = 4;
   int64 created_at_block = 5;
   uint64 season = 6;
-  string total_staked = 7 [
-    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
-    (gogoproto.nullable) = false
-  ];
-  string conviction = 8 [
-    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
-    (gogoproto.nullable) = false
-  ];
+  // 7, 8: the DREAM staked on the nomination and its conviction, removed
+  // when nominations became one member, one voice.
+  reserved 7, 8;
+  reserved "total_staked", "conviction";
   string reward_amount = 9 [
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
@@ -34,13 +31,50 @@ message Nomination {
   uint32 payout_attempts = 11;
   // Set once the payout retries are exhausted; never paid after that.
   bool payout_abandoned = 12;
-  // Content author resolved at Nominate (SEA-30). StakeNomination refuses
-  // stakes by this member, so the ban holds even when the content is later
-  // hidden and can no longer be resolved.
+  // Content author resolved at Nominate (SEA-30): the member the reward is
+  // paid to. Stored so the payee and the support rules hold even when the
+  // content is later hidden and can no longer be resolved.
   string author = 13;
+  // supporter_count is the number of supporters that count: every
+  // supporter except the author and members whose own content the author
+  // supports in the same season. It ranks the nomination and sets its share
+  // of the budget.
+  uint64 supporter_count = 14;
+  // total_supporters is every member supporting the nomination, counted or
+  // not.
+  uint64 total_supporters = 15;
+  // payee is the member the reward was awarded to, set at the payout: the
+  // author. Empty on a nomination awarded before the x/season v3 migration,
+  // whose reward is owed to the nominator.
+  string payee = 16;
 }
 
-// NominationStake represents a DREAM stake on a nomination.
+// NominationSupport is one member's support of one nomination.
+message NominationSupport {
+  uint64 nomination_id = 1;
+  string supporter = 2;
+  // author is the nomination's content author, copied so the per-author
+  // rules need no second read.
+  string author = 3;
+  uint64 season = 4;
+  int64 created_at_block = 5;
+  // self is true when the supporter is the content's author. An author may
+  // nominate their own content, but that support never counts.
+  bool self = 6;
+}
+
+// NominationXpGrant counts the XP grants a member received for nominations
+// in a season (genesis export of the per-season limit).
+message NominationXpGrant {
+  uint64 season = 1;
+  string member = 2;
+  uint64 grants = 3;
+}
+
+// NominationStake is a DREAM stake on a nomination from before nominations
+// became one member, one voice. The x/season v3 migration returns every
+// stake and empties the collection; the type remains so that migration can
+// read them.
 message NominationStake {
   uint64 nomination_id = 1;
   string staker = 2;
@@ -55,15 +89,16 @@ message NominationStake {
 message RetroRewardRecord {
   uint64 season = 1;
   uint64 nomination_id = 2;
-  string recipient = 3; // nominator address
+  string recipient = 3; // the content's author (the nominator for records written before the x/season v3 migration)
   string content_ref = 4;
-  string conviction = 5 [
-    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
-    (gogoproto.nullable) = false
-  ];
+  // 5: the nomination's conviction, removed with the DREAM stake.
+  reserved 5;
+  reserved "conviction";
   string reward_amount = 6 [
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
   ];
   int64 distributed_at_block = 7;
+  // Counted supporters of the nomination at the payout.
+  uint64 supporter_count = 8;
 }

@@ -223,7 +223,9 @@ func (k Keeper) runTransitionBatch(ctx context.Context, state types.SeasonTransi
 		phaseComplete, processErr = k.processRetroRewardsPhase(ctx, &state, int(batchSize))
 
 	case types.TransitionPhase_TRANSITION_PHASE_RETURN_NOMINATION_STAKES:
-		phaseComplete, processErr = k.processReturnNominationStakesPhase(ctx, &state, int(batchSize))
+		// No longer part of the sequence: nominations lock no DREAM. A
+		// transition that was in this phase when the chain upgraded moves on.
+		phaseComplete = true
 
 	case types.TransitionPhase_TRANSITION_PHASE_SNAPSHOT:
 		phaseComplete, processErr = k.processSnapshotPhase(ctx, &state, int(batchSize))
@@ -271,12 +273,13 @@ func (k Keeper) runTransitionBatch(ctx context.Context, state types.SeasonTransi
 }
 
 // nextTransitionPhase returns the next phase in the transition sequence.
-// Phases run: RETRO_REWARDS(8) -> RETURN_NOMINATION_STAKES(9) -> SNAPSHOT(1) -> ... -> COMPLETE(7)
+// Phases run: RETRO_REWARDS(8) -> SNAPSHOT(1) -> ... -> COMPLETE(7).
+// RETURN_NOMINATION_STAKES(9) is retired (nominations lock no DREAM); a
+// transition found in it continues at SNAPSHOT.
 func (k Keeper) nextTransitionPhase(current types.TransitionPhase) types.TransitionPhase {
 	switch current {
-	case types.TransitionPhase_TRANSITION_PHASE_RETRO_REWARDS:
-		return types.TransitionPhase_TRANSITION_PHASE_RETURN_NOMINATION_STAKES
-	case types.TransitionPhase_TRANSITION_PHASE_RETURN_NOMINATION_STAKES:
+	case types.TransitionPhase_TRANSITION_PHASE_RETRO_REWARDS,
+		types.TransitionPhase_TRANSITION_PHASE_RETURN_NOMINATION_STAKES:
 		return types.TransitionPhase_TRANSITION_PHASE_SNAPSHOT
 	default:
 		return current + 1

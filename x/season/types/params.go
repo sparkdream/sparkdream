@@ -73,19 +73,28 @@ var (
 	DefaultInviteCleanupBatchSize       uint32 = 50
 
 	// Nomination / Retroactive Public Goods Funding defaults
-	DefaultNominationWindowEpochs             uint64 = 14
-	DefaultMaxNominationsPerMember            uint64 = 5
-	DefaultRetroRewardMaxRecipients           uint64 = 20
-	DefaultRetroRewardBudgetRatio                    = math.LegacyNewDecWithPrec(25, 2)         // 0.25
-	DefaultRetroRewardBudgetMin                      = math.NewInt(10_000_000_000)              // 10,000 DREAM in micro-DREAM
-	DefaultRetroRewardBudgetMax                      = math.NewInt(75_000_000_000)              // 75,000 DREAM in micro-DREAM
-	DefaultRetroRewardMinConviction                  = math.LegacyMustNewDecFromStr("50000000") // 50 DREAM of conviction in micro-DREAM
-	DefaultNominationConvictionHalfLifeEpochs uint64 = 3
-	DefaultNominationRationaleMaxLength       uint32 = 500
-	DefaultNominationMinTrustLevel            uint32 = 2
-	DefaultNominationStakeMinTrustLevel       uint32 = 1
-	DefaultNominationMinStake                        = math.LegacyMustNewDecFromStr("10000000") // 10 DREAM in micro-DREAM
+	DefaultNominationWindowEpochs       uint64 = 14
+	DefaultMaxNominationsPerMember      uint64 = 5
+	DefaultRetroRewardMaxRecipients     uint64 = 20
+	DefaultRetroRewardBudgetRatio              = math.LegacyNewDecWithPrec(25, 2) // 0.25
+	DefaultRetroRewardBudgetMin                = math.NewInt(10_000_000_000)      // 10,000 DREAM in micro-DREAM
+	DefaultRetroRewardBudgetMax                = math.NewInt(75_000_000_000)      // 75,000 DREAM in micro-DREAM
+	DefaultNominationRationaleMaxLength uint32 = 500
+	// PROVISIONAL: nominating costs nothing, so the trust level and the
+	// support rules are what keep it to accountable members.
+	DefaultNominationMinTrustLevel uint32 = 1
+	// LegacyNominationMinTrustLevel is the default before nominations
+	// became one member, one voice (ESTABLISHED). The x/season v3 migration
+	// moves a network still on it to DefaultNominationMinTrustLevel.
+	LegacyNominationMinTrustLevel uint32 = 2
+	// DefaultXpNomination is the XP for a nomination that counts.
+	DefaultXpNomination uint64 = 5
 )
+
+// MaxRetroRewardMinSupporters is the compiled ceiling of
+// retro_reward_min_supporters, so a parameter change cannot put retro
+// funding out of reach of every nomination.
+const MaxRetroRewardMinSupporters uint32 = 100
 
 // MaxRetroRewardMinStakersForFullFloor is the compiled ceiling of
 // retro_reward_min_stakers_for_full_floor. The retro payout counts distinct
@@ -103,75 +112,73 @@ var DefaultRetroRewardMaxRecipientShare = math.LegacyNewDecWithPrec(2, 1)
 // NewParams creates a new Params instance.
 func NewParams() Params {
 	return Params{
-		EpochBlocks:                        DefaultEpochBlocks,
-		SeasonDurationEpochs:               DefaultSeasonDurationEpochs,
-		SeasonTransitionEpochs:             DefaultSeasonTransitionEpochs,
-		XpVoteCast:                         DefaultXpVoteCast,
-		XpProposalCreated:                  DefaultXpProposalCreated,
-		XpForumReplyReceived:               DefaultXpForumReplyReceived,
-		XpForumMarkedHelpful:               DefaultXpForumMarkedHelpful,
-		XpInviteeFirstInitiative:           DefaultXpInviteeFirstInitiative,
-		XpInviteeEstablished:               DefaultXpInviteeEstablished,
-		MaxVoteXpPerEpoch:                  DefaultMaxVoteXpPerEpoch,
-		MaxForumXpPerEpoch:                 DefaultMaxForumXpPerEpoch,
-		MaxXpPerEpoch:                      DefaultMaxXpPerEpoch,
-		LevelThresholds:                    DefaultLevelThresholds,
-		BaselineReputation:                 DefaultBaselineReputation,
-		MinGuildMembers:                    DefaultMinGuildMembers,
-		MaxGuildMembers:                    DefaultMaxGuildMembers,
-		MaxGuildOfficers:                   DefaultMaxGuildOfficers,
-		GuildCreationCost:                  DefaultGuildCreationCost,
-		GuildHopCooldownEpochs:             DefaultGuildHopCooldownEpochs,
-		MaxGuildsPerSeason:                 DefaultMaxGuildsPerSeason,
-		MinGuildAgeEpochs:                  DefaultMinGuildAgeEpochs,
-		MaxPendingInvites:                  DefaultMaxPendingInvites,
-		DisplayNameMinLength:               DefaultDisplayNameMinLength,
-		DisplayNameMaxLength:               DefaultDisplayNameMaxLength,
-		DisplayNameChangeCooldownEpochs:    DefaultDisplayNameChangeCooldown,
-		UsernameMinLength:                  DefaultUsernameMinLength,
-		UsernameMaxLength:                  DefaultUsernameMaxLength,
-		UsernameChangeCooldownEpochs:       DefaultUsernameChangeCooldown,
-		UsernameCostDream:                  DefaultUsernameCostDream,
-		MaxTransitionEpochs:                DefaultMaxTransitionEpochs,
-		TransitionBatchSize:                DefaultTransitionBatchSize,
-		MaxSeasonExtensions:                DefaultMaxSeasonExtensions,
-		MaxExtensionEpochs:                 DefaultMaxExtensionEpochs,
-		GuildDescriptionMaxLength:          DefaultGuildDescriptionMaxLength,
-		GuildInviteTtlEpochs:               DefaultGuildInviteTtlEpochs,
-		MaxQuestObjectives:                 DefaultMaxQuestObjectives,
-		MaxQuestXpReward:                   DefaultMaxQuestXpReward,
-		MaxActiveQuestsPerMember:           DefaultMaxActiveQuestsPerMember,
-		MaxObjectiveDescriptionLength:      DefaultMaxObjectiveDescLength,
-		SnapshotRetentionSeasons:           DefaultSnapshotRetentionSeasons,
-		EpochTrackerRetentionEpochs:        DefaultEpochTrackerRetentionEpochs,
-		VoteXpRecordRetentionSeasons:       DefaultVoteXpRecordRetentionSeasons,
-		ForumCooldownRetentionEpochs:       DefaultForumCooldownRetentionEpochs,
-		ForumXpMinAccountAgeEpochs:         DefaultForumXpMinAccountAgeEpochs,
-		ForumXpReciprocalCooldownEpochs:    DefaultForumXpReciprocalCooldown,
-		ForumXpSelfReplyCooldownEpochs:     DefaultForumXpSelfReplyCooldown,
-		TransitionGracePeriod:              DefaultTransitionGracePeriod,
-		TransitionMaxRetries:               DefaultTransitionMaxRetries,
-		DisplayNameReportStakeDream:        DefaultDisplayNameReportStake,
-		DisplayNameAppealStakeDream:        DefaultDisplayNameAppealStake,
-		DisplayNameAppealPeriodBlocks:      DefaultDisplayNameAppealPeriod,
-		MaxDisplayableTitles:               DefaultMaxDisplayableTitles,
-		MaxArchivedTitles:                  DefaultMaxArchivedTitles,
-		InviteCleanupIntervalBlocks:        DefaultInviteCleanupInterval,
-		InviteCleanupBatchSize:             DefaultInviteCleanupBatchSize,
-		NominationWindowEpochs:             DefaultNominationWindowEpochs,
-		MaxNominationsPerMember:            DefaultMaxNominationsPerMember,
-		RetroRewardMaxRecipients:           DefaultRetroRewardMaxRecipients,
-		RetroRewardBudgetRatio:             DefaultRetroRewardBudgetRatio,
-		RetroRewardBudgetMin:               DefaultRetroRewardBudgetMin,
-		RetroRewardBudgetMax:               DefaultRetroRewardBudgetMax,
-		RetroRewardMaxRecipientShare:       DefaultRetroRewardMaxRecipientShare,
-		RetroRewardMinStakersForFullFloor:  DefaultRetroRewardMinStakersForFullFloor,
-		RetroRewardMinConviction:           DefaultRetroRewardMinConviction,
-		NominationConvictionHalfLifeEpochs: DefaultNominationConvictionHalfLifeEpochs,
-		NominationRationaleMaxLength:       DefaultNominationRationaleMaxLength,
-		NominationMinTrustLevel:            DefaultNominationMinTrustLevel,
-		NominationStakeMinTrustLevel:       DefaultNominationStakeMinTrustLevel,
-		NominationMinStake:                 DefaultNominationMinStake,
+		EpochBlocks:                       DefaultEpochBlocks,
+		SeasonDurationEpochs:              DefaultSeasonDurationEpochs,
+		SeasonTransitionEpochs:            DefaultSeasonTransitionEpochs,
+		XpVoteCast:                        DefaultXpVoteCast,
+		XpProposalCreated:                 DefaultXpProposalCreated,
+		XpForumReplyReceived:              DefaultXpForumReplyReceived,
+		XpForumMarkedHelpful:              DefaultXpForumMarkedHelpful,
+		XpInviteeFirstInitiative:          DefaultXpInviteeFirstInitiative,
+		XpInviteeEstablished:              DefaultXpInviteeEstablished,
+		MaxVoteXpPerEpoch:                 DefaultMaxVoteXpPerEpoch,
+		MaxForumXpPerEpoch:                DefaultMaxForumXpPerEpoch,
+		MaxXpPerEpoch:                     DefaultMaxXpPerEpoch,
+		LevelThresholds:                   DefaultLevelThresholds,
+		BaselineReputation:                DefaultBaselineReputation,
+		MinGuildMembers:                   DefaultMinGuildMembers,
+		MaxGuildMembers:                   DefaultMaxGuildMembers,
+		MaxGuildOfficers:                  DefaultMaxGuildOfficers,
+		GuildCreationCost:                 DefaultGuildCreationCost,
+		GuildHopCooldownEpochs:            DefaultGuildHopCooldownEpochs,
+		MaxGuildsPerSeason:                DefaultMaxGuildsPerSeason,
+		MinGuildAgeEpochs:                 DefaultMinGuildAgeEpochs,
+		MaxPendingInvites:                 DefaultMaxPendingInvites,
+		DisplayNameMinLength:              DefaultDisplayNameMinLength,
+		DisplayNameMaxLength:              DefaultDisplayNameMaxLength,
+		DisplayNameChangeCooldownEpochs:   DefaultDisplayNameChangeCooldown,
+		UsernameMinLength:                 DefaultUsernameMinLength,
+		UsernameMaxLength:                 DefaultUsernameMaxLength,
+		UsernameChangeCooldownEpochs:      DefaultUsernameChangeCooldown,
+		UsernameCostDream:                 DefaultUsernameCostDream,
+		MaxTransitionEpochs:               DefaultMaxTransitionEpochs,
+		TransitionBatchSize:               DefaultTransitionBatchSize,
+		MaxSeasonExtensions:               DefaultMaxSeasonExtensions,
+		MaxExtensionEpochs:                DefaultMaxExtensionEpochs,
+		GuildDescriptionMaxLength:         DefaultGuildDescriptionMaxLength,
+		GuildInviteTtlEpochs:              DefaultGuildInviteTtlEpochs,
+		MaxQuestObjectives:                DefaultMaxQuestObjectives,
+		MaxQuestXpReward:                  DefaultMaxQuestXpReward,
+		MaxActiveQuestsPerMember:          DefaultMaxActiveQuestsPerMember,
+		MaxObjectiveDescriptionLength:     DefaultMaxObjectiveDescLength,
+		SnapshotRetentionSeasons:          DefaultSnapshotRetentionSeasons,
+		EpochTrackerRetentionEpochs:       DefaultEpochTrackerRetentionEpochs,
+		VoteXpRecordRetentionSeasons:      DefaultVoteXpRecordRetentionSeasons,
+		ForumCooldownRetentionEpochs:      DefaultForumCooldownRetentionEpochs,
+		ForumXpMinAccountAgeEpochs:        DefaultForumXpMinAccountAgeEpochs,
+		ForumXpReciprocalCooldownEpochs:   DefaultForumXpReciprocalCooldown,
+		ForumXpSelfReplyCooldownEpochs:    DefaultForumXpSelfReplyCooldown,
+		TransitionGracePeriod:             DefaultTransitionGracePeriod,
+		TransitionMaxRetries:              DefaultTransitionMaxRetries,
+		DisplayNameReportStakeDream:       DefaultDisplayNameReportStake,
+		DisplayNameAppealStakeDream:       DefaultDisplayNameAppealStake,
+		DisplayNameAppealPeriodBlocks:     DefaultDisplayNameAppealPeriod,
+		MaxDisplayableTitles:              DefaultMaxDisplayableTitles,
+		MaxArchivedTitles:                 DefaultMaxArchivedTitles,
+		InviteCleanupIntervalBlocks:       DefaultInviteCleanupInterval,
+		InviteCleanupBatchSize:            DefaultInviteCleanupBatchSize,
+		NominationWindowEpochs:            DefaultNominationWindowEpochs,
+		MaxNominationsPerMember:           DefaultMaxNominationsPerMember,
+		RetroRewardMaxRecipients:          DefaultRetroRewardMaxRecipients,
+		RetroRewardBudgetRatio:            DefaultRetroRewardBudgetRatio,
+		RetroRewardBudgetMin:              DefaultRetroRewardBudgetMin,
+		RetroRewardBudgetMax:              DefaultRetroRewardBudgetMax,
+		RetroRewardMaxRecipientShare:      DefaultRetroRewardMaxRecipientShare,
+		RetroRewardMinStakersForFullFloor: DefaultRetroRewardMinStakersForFullFloor,
+		RetroRewardMinSupporters:          DefaultRetroRewardMinSupporters,
+		XpNomination:                      DefaultXpNomination,
+		NominationRationaleMaxLength:      DefaultNominationRationaleMaxLength,
+		NominationMinTrustLevel:           DefaultNominationMinTrustLevel,
 	}
 }
 
@@ -309,14 +316,8 @@ func (p Params) Validate() error {
 		return fmt.Errorf("retro_reward_min_stakers_for_full_floor (%d) cannot exceed %d",
 			p.RetroRewardMinStakersForFullFloor, MaxRetroRewardMinStakersForFullFloor)
 	}
-	if p.RetroRewardMinConviction.IsNegative() {
-		return fmt.Errorf("retro_reward_min_conviction must be non-negative")
-	}
-	if p.NominationConvictionHalfLifeEpochs == 0 {
-		return fmt.Errorf("nomination_conviction_half_life_epochs must be positive")
-	}
-	if p.NominationMinStake.IsNegative() {
-		return fmt.Errorf("nomination_min_stake must be non-negative")
+	if p.RetroRewardMinSupporters == 0 || p.RetroRewardMinSupporters > MaxRetroRewardMinSupporters {
+		return fmt.Errorf("retro_reward_min_supporters must be between 1 and %d", MaxRetroRewardMinSupporters)
 	}
 	return nil
 }
@@ -324,62 +325,60 @@ func (p Params) Validate() error {
 // DefaultSeasonOperationalParams returns default operational parameters.
 func DefaultSeasonOperationalParams() SeasonOperationalParams {
 	return SeasonOperationalParams{
-		SeasonTransitionEpochs:             DefaultSeasonTransitionEpochs,
-		XpVoteCast:                         DefaultXpVoteCast,
-		XpProposalCreated:                  DefaultXpProposalCreated,
-		XpForumReplyReceived:               DefaultXpForumReplyReceived,
-		XpForumMarkedHelpful:               DefaultXpForumMarkedHelpful,
-		XpInviteeFirstInitiative:           DefaultXpInviteeFirstInitiative,
-		XpInviteeEstablished:               DefaultXpInviteeEstablished,
-		MaxVoteXpPerEpoch:                  DefaultMaxVoteXpPerEpoch,
-		MaxForumXpPerEpoch:                 DefaultMaxForumXpPerEpoch,
-		MaxXpPerEpoch:                      DefaultMaxXpPerEpoch,
-		MinGuildMembers:                    DefaultMinGuildMembers,
-		MaxGuildOfficers:                   DefaultMaxGuildOfficers,
-		GuildCreationCost:                  DefaultGuildCreationCost,
-		GuildHopCooldownEpochs:             DefaultGuildHopCooldownEpochs,
-		MaxGuildsPerSeason:                 DefaultMaxGuildsPerSeason,
-		MinGuildAgeEpochs:                  DefaultMinGuildAgeEpochs,
-		MaxPendingInvites:                  DefaultMaxPendingInvites,
-		DisplayNameMinLength:               DefaultDisplayNameMinLength,
-		DisplayNameMaxLength:               DefaultDisplayNameMaxLength,
-		DisplayNameChangeCooldownEpochs:    DefaultDisplayNameChangeCooldown,
-		TransitionBatchSize:                DefaultTransitionBatchSize,
-		MaxSeasonExtensions:                DefaultMaxSeasonExtensions,
-		MaxExtensionEpochs:                 DefaultMaxExtensionEpochs,
-		GuildDescriptionMaxLength:          DefaultGuildDescriptionMaxLength,
-		GuildInviteTtlEpochs:               DefaultGuildInviteTtlEpochs,
-		MaxQuestObjectives:                 DefaultMaxQuestObjectives,
-		ForumXpMinAccountAgeEpochs:         DefaultForumXpMinAccountAgeEpochs,
-		ForumXpReciprocalCooldownEpochs:    DefaultForumXpReciprocalCooldown,
-		ForumXpSelfReplyCooldownEpochs:     DefaultForumXpSelfReplyCooldown,
-		TransitionGracePeriod:              DefaultTransitionGracePeriod,
-		MaxQuestXpReward:                   DefaultMaxQuestXpReward,
-		UsernameMinLength:                  DefaultUsernameMinLength,
-		UsernameMaxLength:                  DefaultUsernameMaxLength,
-		UsernameChangeCooldownEpochs:       DefaultUsernameChangeCooldown,
-		UsernameCostDream:                  DefaultUsernameCostDream,
-		MaxActiveQuestsPerMember:           DefaultMaxActiveQuestsPerMember,
-		DisplayNameReportStakeDream:        DefaultDisplayNameReportStake,
-		MaxDisplayableTitles:               DefaultMaxDisplayableTitles,
-		InviteCleanupIntervalBlocks:        DefaultInviteCleanupInterval,
-		InviteCleanupBatchSize:             DefaultInviteCleanupBatchSize,
-		MaxObjectiveDescriptionLength:      DefaultMaxObjectiveDescLength,
-		DisplayNameAppealStakeDream:        DefaultDisplayNameAppealStake,
-		DisplayNameAppealPeriodBlocks:      DefaultDisplayNameAppealPeriod,
-		MaxArchivedTitles:                  DefaultMaxArchivedTitles,
-		NominationWindowEpochs:             DefaultNominationWindowEpochs,
-		MaxNominationsPerMember:            DefaultMaxNominationsPerMember,
-		RetroRewardMaxRecipients:           DefaultRetroRewardMaxRecipients,
-		RetroRewardBudgetRatio:             DefaultRetroRewardBudgetRatio,
-		RetroRewardBudgetMin:               DefaultRetroRewardBudgetMin,
-		RetroRewardBudgetMax:               DefaultRetroRewardBudgetMax,
-		RetroRewardMinConviction:           DefaultRetroRewardMinConviction,
-		NominationConvictionHalfLifeEpochs: DefaultNominationConvictionHalfLifeEpochs,
-		NominationRationaleMaxLength:       DefaultNominationRationaleMaxLength,
-		NominationMinTrustLevel:            DefaultNominationMinTrustLevel,
-		NominationStakeMinTrustLevel:       DefaultNominationStakeMinTrustLevel,
-		NominationMinStake:                 DefaultNominationMinStake,
+		SeasonTransitionEpochs:          DefaultSeasonTransitionEpochs,
+		XpVoteCast:                      DefaultXpVoteCast,
+		XpProposalCreated:               DefaultXpProposalCreated,
+		XpForumReplyReceived:            DefaultXpForumReplyReceived,
+		XpForumMarkedHelpful:            DefaultXpForumMarkedHelpful,
+		XpInviteeFirstInitiative:        DefaultXpInviteeFirstInitiative,
+		XpInviteeEstablished:            DefaultXpInviteeEstablished,
+		MaxVoteXpPerEpoch:               DefaultMaxVoteXpPerEpoch,
+		MaxForumXpPerEpoch:              DefaultMaxForumXpPerEpoch,
+		MaxXpPerEpoch:                   DefaultMaxXpPerEpoch,
+		MinGuildMembers:                 DefaultMinGuildMembers,
+		MaxGuildOfficers:                DefaultMaxGuildOfficers,
+		GuildCreationCost:               DefaultGuildCreationCost,
+		GuildHopCooldownEpochs:          DefaultGuildHopCooldownEpochs,
+		MaxGuildsPerSeason:              DefaultMaxGuildsPerSeason,
+		MinGuildAgeEpochs:               DefaultMinGuildAgeEpochs,
+		MaxPendingInvites:               DefaultMaxPendingInvites,
+		DisplayNameMinLength:            DefaultDisplayNameMinLength,
+		DisplayNameMaxLength:            DefaultDisplayNameMaxLength,
+		DisplayNameChangeCooldownEpochs: DefaultDisplayNameChangeCooldown,
+		TransitionBatchSize:             DefaultTransitionBatchSize,
+		MaxSeasonExtensions:             DefaultMaxSeasonExtensions,
+		MaxExtensionEpochs:              DefaultMaxExtensionEpochs,
+		GuildDescriptionMaxLength:       DefaultGuildDescriptionMaxLength,
+		GuildInviteTtlEpochs:            DefaultGuildInviteTtlEpochs,
+		MaxQuestObjectives:              DefaultMaxQuestObjectives,
+		ForumXpMinAccountAgeEpochs:      DefaultForumXpMinAccountAgeEpochs,
+		ForumXpReciprocalCooldownEpochs: DefaultForumXpReciprocalCooldown,
+		ForumXpSelfReplyCooldownEpochs:  DefaultForumXpSelfReplyCooldown,
+		TransitionGracePeriod:           DefaultTransitionGracePeriod,
+		MaxQuestXpReward:                DefaultMaxQuestXpReward,
+		UsernameMinLength:               DefaultUsernameMinLength,
+		UsernameMaxLength:               DefaultUsernameMaxLength,
+		UsernameChangeCooldownEpochs:    DefaultUsernameChangeCooldown,
+		UsernameCostDream:               DefaultUsernameCostDream,
+		MaxActiveQuestsPerMember:        DefaultMaxActiveQuestsPerMember,
+		DisplayNameReportStakeDream:     DefaultDisplayNameReportStake,
+		MaxDisplayableTitles:            DefaultMaxDisplayableTitles,
+		InviteCleanupIntervalBlocks:     DefaultInviteCleanupInterval,
+		InviteCleanupBatchSize:          DefaultInviteCleanupBatchSize,
+		MaxObjectiveDescriptionLength:   DefaultMaxObjectiveDescLength,
+		DisplayNameAppealStakeDream:     DefaultDisplayNameAppealStake,
+		DisplayNameAppealPeriodBlocks:   DefaultDisplayNameAppealPeriod,
+		MaxArchivedTitles:               DefaultMaxArchivedTitles,
+		NominationWindowEpochs:          DefaultNominationWindowEpochs,
+		MaxNominationsPerMember:         DefaultMaxNominationsPerMember,
+		RetroRewardMaxRecipients:        DefaultRetroRewardMaxRecipients,
+		RetroRewardBudgetRatio:          DefaultRetroRewardBudgetRatio,
+		RetroRewardBudgetMin:            DefaultRetroRewardBudgetMin,
+		RetroRewardBudgetMax:            DefaultRetroRewardBudgetMax,
+		RetroRewardMinSupporters:        DefaultRetroRewardMinSupporters,
+		XpNomination:                    DefaultXpNomination,
+		NominationRationaleMaxLength:    DefaultNominationRationaleMaxLength,
+		NominationMinTrustLevel:         DefaultNominationMinTrustLevel,
 	}
 }
 
@@ -436,14 +435,8 @@ func (op SeasonOperationalParams) Validate() error {
 	if op.RetroRewardBudgetMax.LT(op.RetroRewardBudgetMin) {
 		return fmt.Errorf("retro_reward_budget_max must be >= retro_reward_budget_min")
 	}
-	if op.RetroRewardMinConviction.IsNegative() {
-		return fmt.Errorf("retro_reward_min_conviction must be non-negative")
-	}
-	if op.NominationConvictionHalfLifeEpochs == 0 {
-		return fmt.Errorf("nomination_conviction_half_life_epochs must be positive")
-	}
-	if op.NominationMinStake.IsNegative() {
-		return fmt.Errorf("nomination_min_stake must be non-negative")
+	if op.RetroRewardMinSupporters == 0 || op.RetroRewardMinSupporters > MaxRetroRewardMinSupporters {
+		return fmt.Errorf("retro_reward_min_supporters must be between 1 and %d", MaxRetroRewardMinSupporters)
 	}
 	return nil
 }
@@ -503,74 +496,70 @@ func (p Params) ApplyOperationalParams(op SeasonOperationalParams) Params {
 	p.RetroRewardBudgetRatio = op.RetroRewardBudgetRatio
 	p.RetroRewardBudgetMin = op.RetroRewardBudgetMin
 	p.RetroRewardBudgetMax = op.RetroRewardBudgetMax
-	p.RetroRewardMinConviction = op.RetroRewardMinConviction
-	p.NominationConvictionHalfLifeEpochs = op.NominationConvictionHalfLifeEpochs
+	p.RetroRewardMinSupporters = op.RetroRewardMinSupporters
+	p.XpNomination = op.XpNomination
 	p.NominationRationaleMaxLength = op.NominationRationaleMaxLength
 	p.NominationMinTrustLevel = op.NominationMinTrustLevel
-	p.NominationStakeMinTrustLevel = op.NominationStakeMinTrustLevel
-	p.NominationMinStake = op.NominationMinStake
 	return p
 }
 
 // ExtractOperationalParams extracts the operational fields from Params into SeasonOperationalParams.
 func (p Params) ExtractOperationalParams() SeasonOperationalParams {
 	return SeasonOperationalParams{
-		SeasonTransitionEpochs:             p.SeasonTransitionEpochs,
-		XpVoteCast:                         p.XpVoteCast,
-		XpProposalCreated:                  p.XpProposalCreated,
-		XpForumReplyReceived:               p.XpForumReplyReceived,
-		XpForumMarkedHelpful:               p.XpForumMarkedHelpful,
-		XpInviteeFirstInitiative:           p.XpInviteeFirstInitiative,
-		XpInviteeEstablished:               p.XpInviteeEstablished,
-		MaxVoteXpPerEpoch:                  p.MaxVoteXpPerEpoch,
-		MaxForumXpPerEpoch:                 p.MaxForumXpPerEpoch,
-		MaxXpPerEpoch:                      p.MaxXpPerEpoch,
-		MinGuildMembers:                    p.MinGuildMembers,
-		MaxGuildOfficers:                   p.MaxGuildOfficers,
-		GuildCreationCost:                  p.GuildCreationCost,
-		GuildHopCooldownEpochs:             p.GuildHopCooldownEpochs,
-		MaxGuildsPerSeason:                 p.MaxGuildsPerSeason,
-		MinGuildAgeEpochs:                  p.MinGuildAgeEpochs,
-		MaxPendingInvites:                  p.MaxPendingInvites,
-		DisplayNameMinLength:               p.DisplayNameMinLength,
-		DisplayNameMaxLength:               p.DisplayNameMaxLength,
-		DisplayNameChangeCooldownEpochs:    p.DisplayNameChangeCooldownEpochs,
-		TransitionBatchSize:                p.TransitionBatchSize,
-		MaxSeasonExtensions:                p.MaxSeasonExtensions,
-		MaxExtensionEpochs:                 p.MaxExtensionEpochs,
-		GuildDescriptionMaxLength:          p.GuildDescriptionMaxLength,
-		GuildInviteTtlEpochs:               p.GuildInviteTtlEpochs,
-		MaxQuestObjectives:                 p.MaxQuestObjectives,
-		ForumXpMinAccountAgeEpochs:         p.ForumXpMinAccountAgeEpochs,
-		ForumXpReciprocalCooldownEpochs:    p.ForumXpReciprocalCooldownEpochs,
-		ForumXpSelfReplyCooldownEpochs:     p.ForumXpSelfReplyCooldownEpochs,
-		TransitionGracePeriod:              p.TransitionGracePeriod,
-		MaxQuestXpReward:                   p.MaxQuestXpReward,
-		UsernameMinLength:                  p.UsernameMinLength,
-		UsernameMaxLength:                  p.UsernameMaxLength,
-		UsernameChangeCooldownEpochs:       p.UsernameChangeCooldownEpochs,
-		UsernameCostDream:                  p.UsernameCostDream,
-		MaxActiveQuestsPerMember:           p.MaxActiveQuestsPerMember,
-		DisplayNameReportStakeDream:        p.DisplayNameReportStakeDream,
-		MaxDisplayableTitles:               p.MaxDisplayableTitles,
-		InviteCleanupIntervalBlocks:        p.InviteCleanupIntervalBlocks,
-		InviteCleanupBatchSize:             p.InviteCleanupBatchSize,
-		MaxObjectiveDescriptionLength:      p.MaxObjectiveDescriptionLength,
-		DisplayNameAppealStakeDream:        p.DisplayNameAppealStakeDream,
-		DisplayNameAppealPeriodBlocks:      p.DisplayNameAppealPeriodBlocks,
-		MaxArchivedTitles:                  p.MaxArchivedTitles,
-		NominationWindowEpochs:             p.NominationWindowEpochs,
-		MaxNominationsPerMember:            p.MaxNominationsPerMember,
-		RetroRewardMaxRecipients:           p.RetroRewardMaxRecipients,
-		RetroRewardBudgetRatio:             p.RetroRewardBudgetRatio,
-		RetroRewardBudgetMin:               p.RetroRewardBudgetMin,
-		RetroRewardBudgetMax:               p.RetroRewardBudgetMax,
-		RetroRewardMinConviction:           p.RetroRewardMinConviction,
-		NominationConvictionHalfLifeEpochs: p.NominationConvictionHalfLifeEpochs,
-		NominationRationaleMaxLength:       p.NominationRationaleMaxLength,
-		NominationMinTrustLevel:            p.NominationMinTrustLevel,
-		NominationStakeMinTrustLevel:       p.NominationStakeMinTrustLevel,
-		NominationMinStake:                 p.NominationMinStake,
+		SeasonTransitionEpochs:          p.SeasonTransitionEpochs,
+		XpVoteCast:                      p.XpVoteCast,
+		XpProposalCreated:               p.XpProposalCreated,
+		XpForumReplyReceived:            p.XpForumReplyReceived,
+		XpForumMarkedHelpful:            p.XpForumMarkedHelpful,
+		XpInviteeFirstInitiative:        p.XpInviteeFirstInitiative,
+		XpInviteeEstablished:            p.XpInviteeEstablished,
+		MaxVoteXpPerEpoch:               p.MaxVoteXpPerEpoch,
+		MaxForumXpPerEpoch:              p.MaxForumXpPerEpoch,
+		MaxXpPerEpoch:                   p.MaxXpPerEpoch,
+		MinGuildMembers:                 p.MinGuildMembers,
+		MaxGuildOfficers:                p.MaxGuildOfficers,
+		GuildCreationCost:               p.GuildCreationCost,
+		GuildHopCooldownEpochs:          p.GuildHopCooldownEpochs,
+		MaxGuildsPerSeason:              p.MaxGuildsPerSeason,
+		MinGuildAgeEpochs:               p.MinGuildAgeEpochs,
+		MaxPendingInvites:               p.MaxPendingInvites,
+		DisplayNameMinLength:            p.DisplayNameMinLength,
+		DisplayNameMaxLength:            p.DisplayNameMaxLength,
+		DisplayNameChangeCooldownEpochs: p.DisplayNameChangeCooldownEpochs,
+		TransitionBatchSize:             p.TransitionBatchSize,
+		MaxSeasonExtensions:             p.MaxSeasonExtensions,
+		MaxExtensionEpochs:              p.MaxExtensionEpochs,
+		GuildDescriptionMaxLength:       p.GuildDescriptionMaxLength,
+		GuildInviteTtlEpochs:            p.GuildInviteTtlEpochs,
+		MaxQuestObjectives:              p.MaxQuestObjectives,
+		ForumXpMinAccountAgeEpochs:      p.ForumXpMinAccountAgeEpochs,
+		ForumXpReciprocalCooldownEpochs: p.ForumXpReciprocalCooldownEpochs,
+		ForumXpSelfReplyCooldownEpochs:  p.ForumXpSelfReplyCooldownEpochs,
+		TransitionGracePeriod:           p.TransitionGracePeriod,
+		MaxQuestXpReward:                p.MaxQuestXpReward,
+		UsernameMinLength:               p.UsernameMinLength,
+		UsernameMaxLength:               p.UsernameMaxLength,
+		UsernameChangeCooldownEpochs:    p.UsernameChangeCooldownEpochs,
+		UsernameCostDream:               p.UsernameCostDream,
+		MaxActiveQuestsPerMember:        p.MaxActiveQuestsPerMember,
+		DisplayNameReportStakeDream:     p.DisplayNameReportStakeDream,
+		MaxDisplayableTitles:            p.MaxDisplayableTitles,
+		InviteCleanupIntervalBlocks:     p.InviteCleanupIntervalBlocks,
+		InviteCleanupBatchSize:          p.InviteCleanupBatchSize,
+		MaxObjectiveDescriptionLength:   p.MaxObjectiveDescriptionLength,
+		DisplayNameAppealStakeDream:     p.DisplayNameAppealStakeDream,
+		DisplayNameAppealPeriodBlocks:   p.DisplayNameAppealPeriodBlocks,
+		MaxArchivedTitles:               p.MaxArchivedTitles,
+		NominationWindowEpochs:          p.NominationWindowEpochs,
+		MaxNominationsPerMember:         p.MaxNominationsPerMember,
+		RetroRewardMaxRecipients:        p.RetroRewardMaxRecipients,
+		RetroRewardBudgetRatio:          p.RetroRewardBudgetRatio,
+		RetroRewardBudgetMin:            p.RetroRewardBudgetMin,
+		RetroRewardBudgetMax:            p.RetroRewardBudgetMax,
+		RetroRewardMinSupporters:        p.RetroRewardMinSupporters,
+		XpNomination:                    p.XpNomination,
+		NominationRationaleMaxLength:    p.NominationRationaleMaxLength,
+		NominationMinTrustLevel:         p.NominationMinTrustLevel,
 	}
 }
 

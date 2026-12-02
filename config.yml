@@ -123,11 +123,9 @@ genesis:
         display_name_appeal_period_blocks: "20"  # ~20 seconds (short for testing; default 100800)
         # Nomination params - TESTING values
         nomination_window_epochs: "5"  # e2e only (default 14): the default window (1400 blocks) is longer than the 1000-block e2e season, so season 1 would open in NOMINATION at block 1 and test/_season_horizon.sh could not extend it
-        nomination_min_stake: "1"  # 1 udream minimum stake for testing
         retro_reward_budget_ratio: "0.250000000000000000"  # 25% of initiative minting
         retro_reward_budget_min: "1000000000"  # 1000 DREAM in micro-DREAM for testing
         retro_reward_budget_max: "75000000000"  # 75,000 DREAM in micro-DREAM
-        retro_reward_min_conviction: "1"  # minimal conviction required for testing
         guild_hop_cooldown_epochs: "1"  # 1 epoch (~100 blocks) for testing (default 30)
       member_profile_map:
       # Alice - High level founder with multiple achievements and titles

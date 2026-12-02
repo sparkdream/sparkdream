@@ -37,8 +37,6 @@ func TestQueryListNominations(t *testing.T) {
 			ContentRef:   "blog/post/10",
 			Rationale:    "First nomination",
 			Season:       1,
-			TotalStaked:  math.LegacyZeroDec(),
-			Conviction:   math.LegacyZeroDec(),
 			RewardAmount: math.LegacyZeroDec(),
 			Rewarded:     false,
 		}
@@ -48,8 +46,6 @@ func TestQueryListNominations(t *testing.T) {
 			ContentRef:   "forum/post/20",
 			Rationale:    "Second nomination",
 			Season:       1,
-			TotalStaked:  math.LegacyNewDec(50),
-			Conviction:   math.LegacyNewDec(25),
 			RewardAmount: math.LegacyZeroDec(),
 			Rewarded:     false,
 		}
@@ -59,8 +55,6 @@ func TestQueryListNominations(t *testing.T) {
 			ContentRef:   "collect/collection/5",
 			Rationale:    "Third nomination",
 			Season:       2,
-			TotalStaked:  math.LegacyNewDec(200),
-			Conviction:   math.LegacyNewDec(100),
 			RewardAmount: math.LegacyNewDec(500),
 			Rewarded:     true,
 		}

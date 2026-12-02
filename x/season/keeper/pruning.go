@@ -27,10 +27,17 @@ const historyPruneBudget = 50
 // (moderated_at is a block height).
 const closedModerationRetentionBlocks = int64(90 * 24 * 60 * 10)
 
+// nominationSupportPruneBudget bounds the support records deleted per block
+// while old nominations are pruned.
+const nominationSupportPruneBudget = 200
+
 // pruneOldNominations walks NominationsBySeason from the oldest season and
-// deletes nominations of seasons at or past the retention that carry no
-// stake, at most budget index entries per block, resuming at a persisted
-// cursor ("season:id") and wrapping at the retention boundary.
+// deletes nominations of seasons at or past the retention, with their
+// support records, at most budget index entries and
+// nominationSupportPruneBudget support records per block, resuming at a
+// persisted cursor ("season:id") and wrapping at the retention boundary. A
+// nomination with more support than the block's budget is finished on a
+// later block.
 func (k Keeper) pruneOldNominations(ctx context.Context, current, retention uint64, budget int) error {
 	if retention == 0 || current <= retention {
 		return nil
@@ -49,33 +56,50 @@ func (k Keeper) pruneOldNominations(ctx context.Context, current, retention uint
 			rng = rng.StartExclusive(collections.Join(sn, in))
 		}
 	}
-	var drop []collections.Pair[uint64, uint64]
-	seen := 0
-	var last collections.Pair[uint64, uint64]
+	var seenKeys []collections.Pair[uint64, uint64]
 	if err := k.NominationsBySeason.Walk(ctx, rng, func(key collections.Pair[uint64, uint64]) (bool, error) {
-		seen++
-		last = key
-		staked := false
-		if err := k.NominationStake.Walk(ctx, nominationStakeRange(key.K2()), func(string, types.NominationStake) (bool, error) {
-			staked = true
-			return true, nil
-		}); err != nil {
-			return true, err
-		}
+		seenKeys = append(seenKeys, key)
+		return len(seenKeys) >= budget, nil
+	}); err != nil {
+		return err
+	}
+	supportBudget := nominationSupportPruneBudget
+	done := 0 // keys fully handled, so the cursor may move past them
+	for _, key := range seenKeys {
 		// A nomination whose payout is still being retried is kept until
 		// the retry pays or abandons it (SEA-21).
 		owed, err := k.RetroPayoutRetry.Has(ctx, key)
 		if err != nil {
-			return true, err
+			return err
 		}
-		if !staked && !owed {
-			drop = append(drop, key)
+		if owed {
+			done++
+			continue
 		}
-		return seen >= budget, nil
-	}); err != nil {
-		return err
-	}
-	for _, key := range drop {
+		var sups []types.NominationSupport
+		if err := k.walkNominationSupport(ctx, key.K2(), func(sup types.NominationSupport) (bool, error) {
+			sups = append(sups, sup)
+			return len(sups) >= supportBudget, nil
+		}); err != nil {
+			return err
+		}
+		for _, sup := range sups {
+			if err := k.dropPrunedSupport(ctx, sup); err != nil {
+				return err
+			}
+		}
+		exhausted := len(sups) >= supportBudget
+		supportBudget -= len(sups)
+		if exhausted {
+			// Out of budget: this nomination may hold more support, so it
+			// is looked at again next block. Its totals follow the records
+			// already dropped, so the store stays consistent (and exports)
+			// between the two blocks.
+			if err := k.shrinkPrunedNomination(ctx, key.K2(), commontypes.Saturate[uint64](len(sups))); err != nil {
+				return err
+			}
+			break
+		}
 		if nom, err := k.Nomination.Get(ctx, key.K2()); err == nil {
 			if err := k.unindexNomination(ctx, nom); err != nil {
 				return err
@@ -87,11 +111,83 @@ func (k Keeper) pruneOldNominations(ctx context.Context, current, retention uint
 		if err := k.NominationsBySeason.Remove(ctx, key); err != nil {
 			return err
 		}
+		done++
 	}
-	if seen < budget {
+	if done == len(seenKeys) && len(seenKeys) < budget {
 		return k.PruneCursor.Remove(ctx, "nomination")
 	}
+	if done == 0 {
+		// Nothing finished: keep the cursor where it is.
+		return nil
+	}
+	last := seenKeys[done-1]
 	return k.PruneCursor.Set(ctx, "nomination", strconv.FormatUint(last.K1(), 10)+":"+strconv.FormatUint(last.K2(), 10))
+}
+
+// shrinkPrunedNomination takes dropped support records off a nomination that
+// a partial prune leaves in the store until the next block. supporter_count
+// of a settled nomination is history, so it is only kept within the total.
+func (k Keeper) shrinkPrunedNomination(ctx context.Context, id, dropped uint64) error {
+	nom, err := k.Nomination.Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, collections.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if dropped > nom.TotalSupporters {
+		dropped = nom.TotalSupporters
+	}
+	nom.TotalSupporters -= dropped
+	if nom.SupporterCount > nom.TotalSupporters {
+		nom.SupporterCount = nom.TotalSupporters
+	}
+	return k.SetNomination(ctx, nom)
+}
+
+// dropPrunedSupport deletes one support record of a nomination that is
+// being pruned, with its pair entry and its place in the member's count.
+// Only settled seasons are pruned, whose counts are history: the pair entry
+// going changes no other nomination (see nominationsOpen).
+func (k Keeper) dropPrunedSupport(ctx context.Context, sup types.NominationSupport) error {
+	if err := commontypes.RemoveIndexed(ctx, k.NominationSupport, collections.Join(sup.NominationId, sup.Supporter)); err != nil {
+		return err
+	}
+	if err := k.bumpNominationsHeld(ctx, sup.Season, sup.Supporter, -1); err != nil {
+		return err
+	}
+	if sup.Self || sup.Author == "" {
+		return nil
+	}
+	err := k.NominationSupportPair.Remove(ctx, collections.Join3(sup.Season, sup.Supporter, sup.Author))
+	if errors.Is(err, collections.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// pruneOldNominationXpGrants deletes the per-season XP grant counters of
+// seasons past the retention, at most budget per block. The keys sort by
+// season, so the walk stops at the first one still kept.
+func (k Keeper) pruneOldNominationXpGrants(ctx context.Context, current, retention uint64, budget int) error {
+	if retention == 0 || current <= retention {
+		return nil
+	}
+	rng := new(collections.Range[collections.Pair[uint64, string]]).
+		EndExclusive(collections.Join(current-retention+1, ""))
+	var drop []collections.Pair[uint64, string]
+	if err := k.NominationXpGrants.Walk(ctx, rng, func(key collections.Pair[uint64, string], _ uint64) (bool, error) {
+		drop = append(drop, key)
+		return len(drop) >= budget, nil
+	}); err != nil {
+		return err
+	}
+	for _, key := range drop {
+		if err := k.NominationXpGrants.Remove(ctx, key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // rollingPrune examines up to budget entries of m after the stored cursor
@@ -209,9 +305,10 @@ func (k Keeper) pruneHistory(ctx context.Context) {
 			return ok && s+uint64(params.SnapshotRetentionSeasons) <= season.Number
 		}))
 
-	// Nominations of seasons past the same retention, once no stake is left
-	// on them (a stake still locks DREAM until its owner unstakes).
+	// Nominations of seasons past the same retention, with their support
+	// records and XP grant counters.
 	logErr("nomination", k.pruneOldNominations(ctx, season.Number, uint64(params.SnapshotRetentionSeasons), historyPruneBudget))
+	logErr("nominationXpGrants", k.pruneOldNominationXpGrants(ctx, season.Number, uint64(params.SnapshotRetentionSeasons), historyPruneBudget))
 
 	// Closed display-name moderation records (not active, no appeal stake
 	// outstanding) past closedModerationRetentionBlocks. A record that

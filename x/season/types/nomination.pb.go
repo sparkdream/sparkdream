@@ -24,9 +24,10 @@ var _ = math.Inf
 // proto package needs to be updated.
 const _ = proto.GoGoProtoPackageIsVersion3 // please upgrade the proto package
 
-// Nomination represents a retroactive public goods funding nomination.
-// Members nominate completed contributions and the community stakes DREAM
-// conviction on nominations. Top-conviction nominations receive bonus DREAM.
+// Nomination is a piece of content put forward for retroactive public goods
+// funding. Members nominate with one message; each member who nominates the
+// same content adds one voice to it. The nominations with the most counted
+// supporters share the season's budget, paid to the content's author.
 type Nomination struct {
 	Id             uint64                      `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	Nominator      string                      `protobuf:"bytes,2,opt,name=nominator,proto3" json:"nominator,omitempty"`
@@ -34,8 +35,6 @@ type Nomination struct {
 	Rationale      string                      `protobuf:"bytes,4,opt,name=rationale,proto3" json:"rationale,omitempty"`
 	CreatedAtBlock int64                       `protobuf:"varint,5,opt,name=created_at_block,json=createdAtBlock,proto3" json:"created_at_block,omitempty"`
 	Season         uint64                      `protobuf:"varint,6,opt,name=season,proto3" json:"season,omitempty"`
-	TotalStaked    cosmossdk_io_math.LegacyDec `protobuf:"bytes,7,opt,name=total_staked,json=totalStaked,proto3,customtype=cosmossdk.io/math.LegacyDec" json:"total_staked"`
-	Conviction     cosmossdk_io_math.LegacyDec `protobuf:"bytes,8,opt,name=conviction,proto3,customtype=cosmossdk.io/math.LegacyDec" json:"conviction"`
 	RewardAmount   cosmossdk_io_math.LegacyDec `protobuf:"bytes,9,opt,name=reward_amount,json=rewardAmount,proto3,customtype=cosmossdk.io/math.LegacyDec" json:"reward_amount"`
 	Rewarded       bool                        `protobuf:"varint,10,opt,name=rewarded,proto3" json:"rewarded,omitempty"`
 	// Failed payout attempts of a positive reward (SEA-21). A nomination with
@@ -44,10 +43,22 @@ type Nomination struct {
 	PayoutAttempts uint32 `protobuf:"varint,11,opt,name=payout_attempts,json=payoutAttempts,proto3" json:"payout_attempts,omitempty"`
 	// Set once the payout retries are exhausted; never paid after that.
 	PayoutAbandoned bool `protobuf:"varint,12,opt,name=payout_abandoned,json=payoutAbandoned,proto3" json:"payout_abandoned,omitempty"`
-	// Content author resolved at Nominate (SEA-30). StakeNomination refuses
-	// stakes by this member, so the ban holds even when the content is later
-	// hidden and can no longer be resolved.
+	// Content author resolved at Nominate (SEA-30): the member the reward is
+	// paid to. Stored so the payee and the support rules hold even when the
+	// content is later hidden and can no longer be resolved.
 	Author string `protobuf:"bytes,13,opt,name=author,proto3" json:"author,omitempty"`
+	// supporter_count is the number of supporters that count: every
+	// supporter except the author and members whose own content the author
+	// supports in the same season. It ranks the nomination and sets its share
+	// of the budget.
+	SupporterCount uint64 `protobuf:"varint,14,opt,name=supporter_count,json=supporterCount,proto3" json:"supporter_count,omitempty"`
+	// total_supporters is every member supporting the nomination, counted or
+	// not.
+	TotalSupporters uint64 `protobuf:"varint,15,opt,name=total_supporters,json=totalSupporters,proto3" json:"total_supporters,omitempty"`
+	// payee is the member the reward was awarded to, set at the payout: the
+	// author. Empty on a nomination awarded before the x/season v3 migration,
+	// whose reward is owed to the nominator.
+	Payee string `protobuf:"bytes,16,opt,name=payee,proto3" json:"payee,omitempty"`
 }
 
 func (m *Nomination) Reset()         { *m = Nomination{} }
@@ -153,7 +164,182 @@ func (m *Nomination) GetAuthor() string {
 	return ""
 }
 
-// NominationStake represents a DREAM stake on a nomination.
+func (m *Nomination) GetSupporterCount() uint64 {
+	if m != nil {
+		return m.SupporterCount
+	}
+	return 0
+}
+
+func (m *Nomination) GetTotalSupporters() uint64 {
+	if m != nil {
+		return m.TotalSupporters
+	}
+	return 0
+}
+
+func (m *Nomination) GetPayee() string {
+	if m != nil {
+		return m.Payee
+	}
+	return ""
+}
+
+// NominationSupport is one member's support of one nomination.
+type NominationSupport struct {
+	NominationId uint64 `protobuf:"varint,1,opt,name=nomination_id,json=nominationId,proto3" json:"nomination_id,omitempty"`
+	Supporter    string `protobuf:"bytes,2,opt,name=supporter,proto3" json:"supporter,omitempty"`
+	// author is the nomination's content author, copied so the per-author
+	// rules need no second read.
+	Author         string `protobuf:"bytes,3,opt,name=author,proto3" json:"author,omitempty"`
+	Season         uint64 `protobuf:"varint,4,opt,name=season,proto3" json:"season,omitempty"`
+	CreatedAtBlock int64  `protobuf:"varint,5,opt,name=created_at_block,json=createdAtBlock,proto3" json:"created_at_block,omitempty"`
+	// self is true when the supporter is the content's author. An author may
+	// nominate their own content, but that support never counts.
+	Self bool `protobuf:"varint,6,opt,name=self,proto3" json:"self,omitempty"`
+}
+
+func (m *NominationSupport) Reset()         { *m = NominationSupport{} }
+func (m *NominationSupport) String() string { return proto.CompactTextString(m) }
+func (*NominationSupport) ProtoMessage()    {}
+func (*NominationSupport) Descriptor() ([]byte, []int) {
+	return fileDescriptor_4a133d4f1f479fab, []int{1}
+}
+func (m *NominationSupport) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *NominationSupport) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_NominationSupport.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *NominationSupport) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_NominationSupport.Merge(m, src)
+}
+func (m *NominationSupport) XXX_Size() int {
+	return m.Size()
+}
+func (m *NominationSupport) XXX_DiscardUnknown() {
+	xxx_messageInfo_NominationSupport.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_NominationSupport proto.InternalMessageInfo
+
+func (m *NominationSupport) GetNominationId() uint64 {
+	if m != nil {
+		return m.NominationId
+	}
+	return 0
+}
+
+func (m *NominationSupport) GetSupporter() string {
+	if m != nil {
+		return m.Supporter
+	}
+	return ""
+}
+
+func (m *NominationSupport) GetAuthor() string {
+	if m != nil {
+		return m.Author
+	}
+	return ""
+}
+
+func (m *NominationSupport) GetSeason() uint64 {
+	if m != nil {
+		return m.Season
+	}
+	return 0
+}
+
+func (m *NominationSupport) GetCreatedAtBlock() int64 {
+	if m != nil {
+		return m.CreatedAtBlock
+	}
+	return 0
+}
+
+func (m *NominationSupport) GetSelf() bool {
+	if m != nil {
+		return m.Self
+	}
+	return false
+}
+
+// NominationXpGrant counts the XP grants a member received for nominations
+// in a season (genesis export of the per-season limit).
+type NominationXpGrant struct {
+	Season uint64 `protobuf:"varint,1,opt,name=season,proto3" json:"season,omitempty"`
+	Member string `protobuf:"bytes,2,opt,name=member,proto3" json:"member,omitempty"`
+	Grants uint64 `protobuf:"varint,3,opt,name=grants,proto3" json:"grants,omitempty"`
+}
+
+func (m *NominationXpGrant) Reset()         { *m = NominationXpGrant{} }
+func (m *NominationXpGrant) String() string { return proto.CompactTextString(m) }
+func (*NominationXpGrant) ProtoMessage()    {}
+func (*NominationXpGrant) Descriptor() ([]byte, []int) {
+	return fileDescriptor_4a133d4f1f479fab, []int{2}
+}
+func (m *NominationXpGrant) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *NominationXpGrant) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_NominationXpGrant.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *NominationXpGrant) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_NominationXpGrant.Merge(m, src)
+}
+func (m *NominationXpGrant) XXX_Size() int {
+	return m.Size()
+}
+func (m *NominationXpGrant) XXX_DiscardUnknown() {
+	xxx_messageInfo_NominationXpGrant.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_NominationXpGrant proto.InternalMessageInfo
+
+func (m *NominationXpGrant) GetSeason() uint64 {
+	if m != nil {
+		return m.Season
+	}
+	return 0
+}
+
+func (m *NominationXpGrant) GetMember() string {
+	if m != nil {
+		return m.Member
+	}
+	return ""
+}
+
+func (m *NominationXpGrant) GetGrants() uint64 {
+	if m != nil {
+		return m.Grants
+	}
+	return 0
+}
+
+// NominationStake is a DREAM stake on a nomination from before nominations
+// became one member, one voice. The x/season v3 migration returns every
+// stake and empties the collection; the type remains so that migration can
+// read them.
 type NominationStake struct {
 	NominationId  uint64                      `protobuf:"varint,1,opt,name=nomination_id,json=nominationId,proto3" json:"nomination_id,omitempty"`
 	Staker        string                      `protobuf:"bytes,2,opt,name=staker,proto3" json:"staker,omitempty"`
@@ -165,7 +351,7 @@ func (m *NominationStake) Reset()         { *m = NominationStake{} }
 func (m *NominationStake) String() string { return proto.CompactTextString(m) }
 func (*NominationStake) ProtoMessage()    {}
 func (*NominationStake) Descriptor() ([]byte, []int) {
-	return fileDescriptor_4a133d4f1f479fab, []int{1}
+	return fileDescriptor_4a133d4f1f479fab, []int{3}
 }
 func (m *NominationStake) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -221,16 +407,17 @@ type RetroRewardRecord struct {
 	NominationId       uint64                      `protobuf:"varint,2,opt,name=nomination_id,json=nominationId,proto3" json:"nomination_id,omitempty"`
 	Recipient          string                      `protobuf:"bytes,3,opt,name=recipient,proto3" json:"recipient,omitempty"`
 	ContentRef         string                      `protobuf:"bytes,4,opt,name=content_ref,json=contentRef,proto3" json:"content_ref,omitempty"`
-	Conviction         cosmossdk_io_math.LegacyDec `protobuf:"bytes,5,opt,name=conviction,proto3,customtype=cosmossdk.io/math.LegacyDec" json:"conviction"`
 	RewardAmount       cosmossdk_io_math.LegacyDec `protobuf:"bytes,6,opt,name=reward_amount,json=rewardAmount,proto3,customtype=cosmossdk.io/math.LegacyDec" json:"reward_amount"`
 	DistributedAtBlock int64                       `protobuf:"varint,7,opt,name=distributed_at_block,json=distributedAtBlock,proto3" json:"distributed_at_block,omitempty"`
+	// Counted supporters of the nomination at the payout.
+	SupporterCount uint64 `protobuf:"varint,8,opt,name=supporter_count,json=supporterCount,proto3" json:"supporter_count,omitempty"`
 }
 
 func (m *RetroRewardRecord) Reset()         { *m = RetroRewardRecord{} }
 func (m *RetroRewardRecord) String() string { return proto.CompactTextString(m) }
 func (*RetroRewardRecord) ProtoMessage()    {}
 func (*RetroRewardRecord) Descriptor() ([]byte, []int) {
-	return fileDescriptor_4a133d4f1f479fab, []int{2}
+	return fileDescriptor_4a133d4f1f479fab, []int{4}
 }
 func (m *RetroRewardRecord) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -294,8 +481,17 @@ func (m *RetroRewardRecord) GetDistributedAtBlock() int64 {
 	return 0
 }
 
+func (m *RetroRewardRecord) GetSupporterCount() uint64 {
+	if m != nil {
+		return m.SupporterCount
+	}
+	return 0
+}
+
 func init() {
 	proto.RegisterType((*Nomination)(nil), "sparkdream.season.v1.Nomination")
+	proto.RegisterType((*NominationSupport)(nil), "sparkdream.season.v1.NominationSupport")
+	proto.RegisterType((*NominationXpGrant)(nil), "sparkdream.season.v1.NominationXpGrant")
 	proto.RegisterType((*NominationStake)(nil), "sparkdream.season.v1.NominationStake")
 	proto.RegisterType((*RetroRewardRecord)(nil), "sparkdream.season.v1.RetroRewardRecord")
 }
@@ -305,42 +501,50 @@ func init() {
 }
 
 var fileDescriptor_4a133d4f1f479fab = []byte{
-	// 559 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xac, 0x54, 0xcd, 0x6e, 0x13, 0x3d,
-	0x14, 0x8d, 0xd3, 0x34, 0x6d, 0x6e, 0xfe, 0xfa, 0x59, 0xd1, 0x27, 0x53, 0xd0, 0x24, 0x4a, 0x05,
-	0x0c, 0x9b, 0x84, 0xaa, 0x4b, 0x56, 0x09, 0x08, 0x81, 0x84, 0x58, 0x98, 0x1d, 0x9b, 0x91, 0x33,
-	0x76, 0xd3, 0x51, 0x32, 0xe3, 0x91, 0xc7, 0x09, 0xe4, 0x2d, 0x58, 0xf3, 0x1a, 0xbc, 0x44, 0x97,
-	0x59, 0x22, 0x16, 0x15, 0x4a, 0x5e, 0x04, 0x8d, 0xc7, 0xc9, 0x24, 0x94, 0x45, 0x84, 0xd8, 0xcd,
-	0x3d, 0xbe, 0xe7, 0xcc, 0xf5, 0xf1, 0xb1, 0xe1, 0x71, 0x12, 0x33, 0x35, 0xe1, 0x4a, 0xb0, 0xb0,
-	0x9f, 0x08, 0x96, 0xc8, 0xa8, 0x3f, 0xbf, 0xec, 0x47, 0x32, 0x0c, 0x22, 0xa6, 0x03, 0x19, 0xf5,
-	0x62, 0x25, 0xb5, 0xc4, 0xad, 0xbc, 0xad, 0x97, 0xb5, 0xf5, 0xe6, 0x97, 0xe7, 0xad, 0xb1, 0x1c,
-	0x4b, 0xd3, 0xd0, 0x4f, 0xbf, 0xb2, 0xde, 0xee, 0xd7, 0x12, 0xc0, 0xfb, 0xad, 0x00, 0x6e, 0x40,
-	0x31, 0xe0, 0x04, 0x75, 0x90, 0x5b, 0xa2, 0xc5, 0x80, 0xe3, 0x47, 0x50, 0xb1, 0xf2, 0x52, 0x91,
-	0x62, 0x07, 0xb9, 0x15, 0x9a, 0x03, 0xb8, 0x0d, 0x55, 0x5f, 0x46, 0x5a, 0x44, 0xda, 0x53, 0xe2,
-	0x9a, 0x1c, 0x99, 0x75, 0xb0, 0x10, 0x15, 0xd7, 0x29, 0x5d, 0x19, 0x61, 0x36, 0x15, 0xa4, 0x94,
-	0xd1, 0xb7, 0x00, 0x76, 0xe1, 0xcc, 0x57, 0x82, 0x69, 0xc1, 0x3d, 0xa6, 0xbd, 0xd1, 0x54, 0xfa,
-	0x13, 0x72, 0xdc, 0x41, 0xee, 0x11, 0x6d, 0x58, 0x7c, 0xa0, 0x87, 0x29, 0x8a, 0xff, 0x87, 0x72,
-	0xb6, 0x11, 0x52, 0x36, 0xa3, 0xd9, 0x0a, 0xbf, 0x86, 0x9a, 0x96, 0x9a, 0x4d, 0xbd, 0x44, 0xb3,
-	0x89, 0xe0, 0xe4, 0x24, 0xfd, 0xc5, 0xf0, 0xe2, 0xf6, 0xae, 0x5d, 0xf8, 0x71, 0xd7, 0x7e, 0xe8,
-	0xcb, 0x24, 0x94, 0x49, 0xc2, 0x27, 0xbd, 0x40, 0xf6, 0x43, 0xa6, 0x6f, 0x7a, 0xef, 0xc4, 0x98,
-	0xf9, 0x8b, 0x57, 0xc2, 0xa7, 0x55, 0x43, 0xfc, 0x60, 0x78, 0xf8, 0x25, 0xa4, 0x53, 0xcf, 0x03,
-	0x3f, 0x1d, 0x8d, 0x9c, 0x1e, 0xae, 0xb2, 0x43, 0xc3, 0x6f, 0xa0, 0xae, 0xc4, 0x27, 0xa6, 0xb8,
-	0xc7, 0x42, 0x39, 0x8b, 0x34, 0xa9, 0x1c, 0xae, 0x53, 0xcb, 0x98, 0x03, 0x43, 0xc4, 0xe7, 0x70,
-	0x9a, 0xd5, 0x82, 0x13, 0xe8, 0x20, 0xf7, 0x94, 0x6e, 0x6b, 0xfc, 0x14, 0x9a, 0x31, 0x5b, 0xc8,
-	0x99, 0xf6, 0x98, 0xd6, 0x22, 0x8c, 0x75, 0x42, 0xaa, 0x1d, 0xe4, 0xd6, 0x69, 0x23, 0x83, 0x07,
-	0x16, 0xc5, 0xcf, 0xe0, 0x6c, 0xd3, 0x38, 0x62, 0x11, 0x97, 0x91, 0xe0, 0xa4, 0x66, 0xc4, 0xac,
-	0xc0, 0x60, 0x03, 0xa7, 0xf6, 0xb2, 0x99, 0xbe, 0x91, 0x8a, 0xd4, 0xcd, 0x19, 0xd9, 0xaa, 0xfb,
-	0x0d, 0x41, 0x33, 0x0f, 0x87, 0xf1, 0x0a, 0x5f, 0x40, 0x3d, 0x0f, 0x9c, 0xb7, 0x0d, 0x4b, 0x2d,
-	0x07, 0xdf, 0x1a, 0x41, 0x73, 0x22, 0x9b, 0xcc, 0xd8, 0x0a, 0xbf, 0x80, 0xb2, 0xf5, 0xe6, 0xe8,
-	0x70, 0x6f, 0x2c, 0x05, 0x3f, 0x81, 0x66, 0x76, 0xcc, 0x79, 0x5a, 0x4a, 0x26, 0x2d, 0xf5, 0x0c,
-	0xb6, 0x61, 0xe9, 0x2e, 0x8b, 0xf0, 0x1f, 0x15, 0x5a, 0x49, 0x6a, 0x3c, 0xa3, 0xc2, 0x97, 0x8a,
-	0xef, 0x44, 0x08, 0xed, 0x45, 0xe8, 0xde, 0x7e, 0x8a, 0x7f, 0xd8, 0x4f, 0x9a, 0x63, 0xe1, 0x07,
-	0x71, 0x20, 0x36, 0xa3, 0xd3, 0x1c, 0xf8, 0xfd, 0x1a, 0x94, 0xee, 0x5d, 0x83, 0xfd, 0x78, 0x1d,
-	0xff, 0xa3, 0x78, 0x95, 0xff, 0x36, 0x5e, 0xcf, 0xa1, 0xc5, 0x83, 0x44, 0xab, 0x60, 0x34, 0xdb,
-	0xbb, 0x7b, 0x27, 0xc6, 0x4d, 0xbc, 0xb3, 0x66, 0x2d, 0x1d, 0x5e, 0xdd, 0xae, 0x1c, 0xb4, 0x5c,
-	0x39, 0xe8, 0xe7, 0xca, 0x41, 0x5f, 0xd6, 0x4e, 0x61, 0xb9, 0x76, 0x0a, 0xdf, 0xd7, 0x4e, 0xe1,
-	0xe3, 0x83, 0x9d, 0x27, 0xe9, 0xf3, 0xe6, 0x51, 0xd2, 0x8b, 0x58, 0x24, 0xa3, 0xb2, 0x79, 0x61,
-	0xae, 0x7e, 0x05, 0x00, 0x00, 0xff, 0xff, 0x82, 0x63, 0xe2, 0x17, 0xb6, 0x04, 0x00, 0x00,
+	// 681 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x9c, 0x54, 0xcd, 0x6e, 0xd3, 0x4c,
+	0x14, 0x8d, 0x13, 0xd7, 0x75, 0xa6, 0xf9, 0x71, 0x47, 0x51, 0xe5, 0xaf, 0x1f, 0x4a, 0xa3, 0x54,
+	0x40, 0xba, 0x49, 0xa8, 0xba, 0x64, 0x95, 0x82, 0x04, 0x54, 0x88, 0xc5, 0xb0, 0x41, 0xb0, 0xb0,
+	0x26, 0xf6, 0x6d, 0x6a, 0x25, 0xf6, 0x58, 0x33, 0x93, 0x42, 0xde, 0x82, 0x17, 0xe0, 0x29, 0x78,
+	0x05, 0x84, 0xba, 0xec, 0x12, 0xb1, 0xa8, 0x50, 0xfb, 0x22, 0xc8, 0xe3, 0x89, 0xed, 0xd0, 0x22,
+	0x55, 0xec, 0x7c, 0x8f, 0xef, 0xef, 0xb9, 0x67, 0x2e, 0x7a, 0x28, 0x12, 0xca, 0x67, 0x01, 0x07,
+	0x1a, 0x8d, 0x04, 0x50, 0xc1, 0xe2, 0xd1, 0xf9, 0xe1, 0x28, 0x66, 0x51, 0x18, 0x53, 0x19, 0xb2,
+	0x78, 0x98, 0x70, 0x26, 0x19, 0xee, 0x14, 0x6e, 0xc3, 0xcc, 0x6d, 0x78, 0x7e, 0xb8, 0xdb, 0x99,
+	0xb2, 0x29, 0x53, 0x0e, 0xa3, 0xf4, 0x2b, 0xf3, 0xed, 0x7f, 0x31, 0x11, 0x7a, 0x93, 0x27, 0xc0,
+	0x2d, 0x54, 0x0d, 0x03, 0xd7, 0xe8, 0x19, 0x03, 0x93, 0x54, 0xc3, 0x00, 0x3f, 0x40, 0x75, 0x9d,
+	0x9e, 0x71, 0xb7, 0xda, 0x33, 0x06, 0x75, 0x52, 0x00, 0x78, 0x0f, 0x6d, 0xf9, 0x2c, 0x96, 0x10,
+	0x4b, 0x8f, 0xc3, 0xa9, 0x5b, 0x53, 0xff, 0x91, 0x86, 0x08, 0x9c, 0xa6, 0xe1, 0x5c, 0x25, 0xa6,
+	0x73, 0x70, 0xcd, 0x2c, 0x3c, 0x07, 0xf0, 0x00, 0x39, 0x3e, 0x07, 0x2a, 0x21, 0xf0, 0xa8, 0xf4,
+	0x26, 0x73, 0xe6, 0xcf, 0xdc, 0x8d, 0x9e, 0x31, 0xa8, 0x91, 0x96, 0xc6, 0xc7, 0xf2, 0x38, 0x45,
+	0xf1, 0x0e, 0xb2, 0xb2, 0x41, 0x5c, 0x4b, 0xb5, 0xa6, 0x2d, 0xfc, 0x12, 0x35, 0x39, 0x7c, 0xa4,
+	0x3c, 0xf0, 0x68, 0xc4, 0x16, 0xb1, 0x74, 0xeb, 0x69, 0x8d, 0xe3, 0xfd, 0x8b, 0xab, 0xbd, 0xca,
+	0xcf, 0xab, 0xbd, 0xff, 0x7d, 0x26, 0x22, 0x26, 0x44, 0x30, 0x1b, 0x86, 0x6c, 0x14, 0x51, 0x79,
+	0x36, 0x7c, 0x0d, 0x53, 0xea, 0x2f, 0x9f, 0x83, 0x4f, 0x1a, 0x59, 0xe4, 0x58, 0x05, 0xe2, 0x5d,
+	0x64, 0x67, 0x36, 0x04, 0x2e, 0xea, 0x19, 0x03, 0x9b, 0xe4, 0x36, 0x7e, 0x8c, 0xda, 0x09, 0x5d,
+	0xb2, 0x85, 0xf4, 0xa8, 0x94, 0x10, 0x25, 0x52, 0xb8, 0x5b, 0x3d, 0x63, 0xd0, 0x24, 0xad, 0x0c,
+	0x1e, 0x6b, 0x14, 0x1f, 0x20, 0x67, 0xe5, 0x38, 0xa1, 0x71, 0xc0, 0x62, 0x08, 0xdc, 0x86, 0x4a,
+	0xa6, 0x13, 0x8c, 0x57, 0x70, 0x3a, 0x11, 0x5d, 0xc8, 0x33, 0xc6, 0xdd, 0xa6, 0xa2, 0x45, 0x5b,
+	0x69, 0x2d, 0xb1, 0x48, 0x12, 0xc6, 0x25, 0x70, 0xcf, 0x57, 0x33, 0xb5, 0xd4, 0xc8, 0xad, 0x1c,
+	0x7e, 0xa6, 0x1a, 0x3e, 0x40, 0x8e, 0x64, 0x92, 0xce, 0xbd, 0x1c, 0x17, 0x6e, 0x5b, 0x79, 0xb6,
+	0x15, 0xfe, 0x36, 0x87, 0x71, 0x07, 0x6d, 0x24, 0x74, 0x09, 0xe0, 0x3a, 0xaa, 0x54, 0x66, 0x9c,
+	0x98, 0xf6, 0xa6, 0x63, 0x9f, 0x98, 0xb6, 0xed, 0xd4, 0x49, 0x43, 0xa7, 0x92, 0x74, 0x06, 0x81,
+	0xda, 0xe0, 0x79, 0xe8, 0xa7, 0x6b, 0xea, 0x7f, 0x33, 0xd0, 0x76, 0xa1, 0x0f, 0x9d, 0x14, 0xef,
+	0xa3, 0x66, 0xa1, 0x3a, 0x2f, 0x57, 0x4c, 0xa3, 0x00, 0x5f, 0x29, 0xed, 0xe4, 0xbd, 0xad, 0xb4,
+	0x93, 0x03, 0x25, 0x02, 0x6a, 0x6b, 0x04, 0x14, 0xab, 0x36, 0xd7, 0x56, 0x7d, 0x7f, 0xb1, 0x60,
+	0x64, 0x0a, 0x98, 0x9f, 0x2a, 0xa9, 0xd8, 0x44, 0x7d, 0xf7, 0x3f, 0x94, 0xa7, 0x78, 0x97, 0xbc,
+	0xe0, 0x34, 0x96, 0xa5, 0x52, 0xc6, 0x5a, 0xa9, 0x1d, 0x64, 0x45, 0x10, 0x4d, 0xf2, 0xae, 0xb5,
+	0x95, 0xe2, 0xd3, 0x34, 0x50, 0xa8, 0x96, 0x4d, 0xa2, 0xad, 0xfe, 0x57, 0x03, 0xb5, 0x4b, 0x1c,
+	0xa5, 0x24, 0xde, 0x8f, 0xa1, 0xb4, 0x81, 0xd4, 0x3b, 0x2f, 0x94, 0x59, 0xf8, 0x29, 0xb2, 0xb4,
+	0x9e, 0x6b, 0xf7, 0xd7, 0xb3, 0x0e, 0xc1, 0x8f, 0x50, 0x3b, 0xdb, 0x63, 0xc1, 0x93, 0xa9, 0x78,
+	0x6a, 0x66, 0xb0, 0xa6, 0xa9, 0xff, 0xbd, 0x8a, 0xb6, 0x09, 0x48, 0xce, 0x88, 0xd2, 0x39, 0x01,
+	0x9f, 0xf1, 0xe0, 0xaf, 0x9c, 0xdc, 0x9a, 0xa7, 0x7a, 0xf7, 0xc6, 0x39, 0xf8, 0x61, 0x12, 0xc2,
+	0xaa, 0x75, 0x52, 0x00, 0x7f, 0x5e, 0x0b, 0xf3, 0xd6, 0xb5, 0xb8, 0xf5, 0x9a, 0xad, 0x7f, 0x7d,
+	0xcd, 0x4f, 0x50, 0x27, 0x08, 0x85, 0xe4, 0xe1, 0x64, 0xb1, 0x26, 0x98, 0x4d, 0x45, 0x04, 0x2e,
+	0xfd, 0x5b, 0x89, 0xe6, 0x8e, 0x77, 0x67, 0xdf, 0xf5, 0xee, 0x4e, 0x4c, 0x7b, 0xc3, 0xb1, 0xca,
+	0x4f, 0xe4, 0xf8, 0xe8, 0xe2, 0xba, 0x6b, 0x5c, 0x5e, 0x77, 0x8d, 0x5f, 0xd7, 0x5d, 0xe3, 0xf3,
+	0x4d, 0xb7, 0x72, 0x79, 0xd3, 0xad, 0xfc, 0xb8, 0xe9, 0x56, 0xde, 0xff, 0x57, 0xba, 0xd7, 0x9f,
+	0x56, 0x17, 0x5b, 0x2e, 0x13, 0x10, 0x13, 0x4b, 0x9d, 0xdf, 0xa3, 0xdf, 0x01, 0x00, 0x00, 0xff,
+	0xff, 0xe2, 0xd1, 0x8b, 0xe3, 0xd3, 0x05, 0x00, 0x00,
 }
 
 func (m *Nomination) Marshal() (dAtA []byte, err error) {
@@ -363,6 +567,25 @@ func (m *Nomination) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if len(m.Payee) > 0 {
+		i -= len(m.Payee)
+		copy(dAtA[i:], m.Payee)
+		i = encodeVarintNomination(dAtA, i, uint64(len(m.Payee)))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x82
+	}
+	if m.TotalSupporters != 0 {
+		i = encodeVarintNomination(dAtA, i, uint64(m.TotalSupporters))
+		i--
+		dAtA[i] = 0x78
+	}
+	if m.SupporterCount != 0 {
+		i = encodeVarintNomination(dAtA, i, uint64(m.SupporterCount))
+		i--
+		dAtA[i] = 0x70
+	}
 	if len(m.Author) > 0 {
 		i -= len(m.Author)
 		copy(dAtA[i:], m.Author)
@@ -405,26 +628,6 @@ func (m *Nomination) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	}
 	i--
 	dAtA[i] = 0x4a
-	{
-		size := m.Conviction.Size()
-		i -= size
-		if _, err := m.Conviction.MarshalTo(dAtA[i:]); err != nil {
-			return 0, err
-		}
-		i = encodeVarintNomination(dAtA, i, uint64(size))
-	}
-	i--
-	dAtA[i] = 0x42
-	{
-		size := m.TotalStaked.Size()
-		i -= size
-		if _, err := m.TotalStaked.MarshalTo(dAtA[i:]); err != nil {
-			return 0, err
-		}
-		i = encodeVarintNomination(dAtA, i, uint64(size))
-	}
-	i--
-	dAtA[i] = 0x3a
 	if m.Season != 0 {
 		i = encodeVarintNomination(dAtA, i, uint64(m.Season))
 		i--
@@ -458,6 +661,108 @@ func (m *Nomination) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	}
 	if m.Id != 0 {
 		i = encodeVarintNomination(dAtA, i, uint64(m.Id))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *NominationSupport) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *NominationSupport) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *NominationSupport) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Self {
+		i--
+		if m.Self {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.CreatedAtBlock != 0 {
+		i = encodeVarintNomination(dAtA, i, uint64(m.CreatedAtBlock))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Season != 0 {
+		i = encodeVarintNomination(dAtA, i, uint64(m.Season))
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.Author) > 0 {
+		i -= len(m.Author)
+		copy(dAtA[i:], m.Author)
+		i = encodeVarintNomination(dAtA, i, uint64(len(m.Author)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Supporter) > 0 {
+		i -= len(m.Supporter)
+		copy(dAtA[i:], m.Supporter)
+		i = encodeVarintNomination(dAtA, i, uint64(len(m.Supporter)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.NominationId != 0 {
+		i = encodeVarintNomination(dAtA, i, uint64(m.NominationId))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *NominationXpGrant) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *NominationXpGrant) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *NominationXpGrant) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.Grants != 0 {
+		i = encodeVarintNomination(dAtA, i, uint64(m.Grants))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Member) > 0 {
+		i -= len(m.Member)
+		copy(dAtA[i:], m.Member)
+		i = encodeVarintNomination(dAtA, i, uint64(len(m.Member)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Season != 0 {
+		i = encodeVarintNomination(dAtA, i, uint64(m.Season))
 		i--
 		dAtA[i] = 0x8
 	}
@@ -534,6 +839,11 @@ func (m *RetroRewardRecord) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	if m.SupporterCount != 0 {
+		i = encodeVarintNomination(dAtA, i, uint64(m.SupporterCount))
+		i--
+		dAtA[i] = 0x40
+	}
 	if m.DistributedAtBlock != 0 {
 		i = encodeVarintNomination(dAtA, i, uint64(m.DistributedAtBlock))
 		i--
@@ -549,16 +859,6 @@ func (m *RetroRewardRecord) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	}
 	i--
 	dAtA[i] = 0x32
-	{
-		size := m.Conviction.Size()
-		i -= size
-		if _, err := m.Conviction.MarshalTo(dAtA[i:]); err != nil {
-			return 0, err
-		}
-		i = encodeVarintNomination(dAtA, i, uint64(size))
-	}
-	i--
-	dAtA[i] = 0x2a
 	if len(m.ContentRef) > 0 {
 		i -= len(m.ContentRef)
 		copy(dAtA[i:], m.ContentRef)
@@ -624,10 +924,6 @@ func (m *Nomination) Size() (n int) {
 	if m.Season != 0 {
 		n += 1 + sovNomination(uint64(m.Season))
 	}
-	l = m.TotalStaked.Size()
-	n += 1 + l + sovNomination(uint64(l))
-	l = m.Conviction.Size()
-	n += 1 + l + sovNomination(uint64(l))
 	l = m.RewardAmount.Size()
 	n += 1 + l + sovNomination(uint64(l))
 	if m.Rewarded {
@@ -642,6 +938,64 @@ func (m *Nomination) Size() (n int) {
 	l = len(m.Author)
 	if l > 0 {
 		n += 1 + l + sovNomination(uint64(l))
+	}
+	if m.SupporterCount != 0 {
+		n += 1 + sovNomination(uint64(m.SupporterCount))
+	}
+	if m.TotalSupporters != 0 {
+		n += 1 + sovNomination(uint64(m.TotalSupporters))
+	}
+	l = len(m.Payee)
+	if l > 0 {
+		n += 2 + l + sovNomination(uint64(l))
+	}
+	return n
+}
+
+func (m *NominationSupport) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.NominationId != 0 {
+		n += 1 + sovNomination(uint64(m.NominationId))
+	}
+	l = len(m.Supporter)
+	if l > 0 {
+		n += 1 + l + sovNomination(uint64(l))
+	}
+	l = len(m.Author)
+	if l > 0 {
+		n += 1 + l + sovNomination(uint64(l))
+	}
+	if m.Season != 0 {
+		n += 1 + sovNomination(uint64(m.Season))
+	}
+	if m.CreatedAtBlock != 0 {
+		n += 1 + sovNomination(uint64(m.CreatedAtBlock))
+	}
+	if m.Self {
+		n += 2
+	}
+	return n
+}
+
+func (m *NominationXpGrant) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Season != 0 {
+		n += 1 + sovNomination(uint64(m.Season))
+	}
+	l = len(m.Member)
+	if l > 0 {
+		n += 1 + l + sovNomination(uint64(l))
+	}
+	if m.Grants != 0 {
+		n += 1 + sovNomination(uint64(m.Grants))
 	}
 	return n
 }
@@ -687,12 +1041,13 @@ func (m *RetroRewardRecord) Size() (n int) {
 	if l > 0 {
 		n += 1 + l + sovNomination(uint64(l))
 	}
-	l = m.Conviction.Size()
-	n += 1 + l + sovNomination(uint64(l))
 	l = m.RewardAmount.Size()
 	n += 1 + l + sovNomination(uint64(l))
 	if m.DistributedAtBlock != 0 {
 		n += 1 + sovNomination(uint64(m.DistributedAtBlock))
+	}
+	if m.SupporterCount != 0 {
+		n += 1 + sovNomination(uint64(m.SupporterCount))
 	}
 	return n
 }
@@ -885,74 +1240,6 @@ func (m *Nomination) Unmarshal(dAtA []byte) error {
 					break
 				}
 			}
-		case 7:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field TotalStaked", wireType)
-			}
-			var stringLen uint64
-			for shift := uint(0); ; shift += 7 {
-				if shift >= 64 {
-					return ErrIntOverflowNomination
-				}
-				if iNdEx >= l {
-					return io.ErrUnexpectedEOF
-				}
-				b := dAtA[iNdEx]
-				iNdEx++
-				stringLen |= uint64(b&0x7F) << shift
-				if b < 0x80 {
-					break
-				}
-			}
-			intStringLen := int(stringLen)
-			if intStringLen < 0 {
-				return ErrInvalidLengthNomination
-			}
-			postIndex := iNdEx + intStringLen
-			if postIndex < 0 {
-				return ErrInvalidLengthNomination
-			}
-			if postIndex > l {
-				return io.ErrUnexpectedEOF
-			}
-			if err := m.TotalStaked.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
-				return err
-			}
-			iNdEx = postIndex
-		case 8:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Conviction", wireType)
-			}
-			var stringLen uint64
-			for shift := uint(0); ; shift += 7 {
-				if shift >= 64 {
-					return ErrIntOverflowNomination
-				}
-				if iNdEx >= l {
-					return io.ErrUnexpectedEOF
-				}
-				b := dAtA[iNdEx]
-				iNdEx++
-				stringLen |= uint64(b&0x7F) << shift
-				if b < 0x80 {
-					break
-				}
-			}
-			intStringLen := int(stringLen)
-			if intStringLen < 0 {
-				return ErrInvalidLengthNomination
-			}
-			postIndex := iNdEx + intStringLen
-			if postIndex < 0 {
-				return ErrInvalidLengthNomination
-			}
-			if postIndex > l {
-				return io.ErrUnexpectedEOF
-			}
-			if err := m.Conviction.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
-				return err
-			}
-			iNdEx = postIndex
 		case 9:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field RewardAmount", wireType)
@@ -1078,6 +1365,387 @@ func (m *Nomination) Unmarshal(dAtA []byte) error {
 			}
 			m.Author = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
+		case 14:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SupporterCount", wireType)
+			}
+			m.SupporterCount = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.SupporterCount |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 15:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TotalSupporters", wireType)
+			}
+			m.TotalSupporters = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.TotalSupporters |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 16:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Payee", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthNomination
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthNomination
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Payee = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipNomination(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthNomination
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *NominationSupport) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowNomination
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: NominationSupport: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: NominationSupport: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NominationId", wireType)
+			}
+			m.NominationId = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.NominationId |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Supporter", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthNomination
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthNomination
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Supporter = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Author", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthNomination
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthNomination
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Author = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Season", wireType)
+			}
+			m.Season = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Season |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CreatedAtBlock", wireType)
+			}
+			m.CreatedAtBlock = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.CreatedAtBlock |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Self", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Self = bool(v != 0)
+		default:
+			iNdEx = preIndex
+			skippy, err := skipNomination(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthNomination
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *NominationXpGrant) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowNomination
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: NominationXpGrant: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: NominationXpGrant: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Season", wireType)
+			}
+			m.Season = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Season |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Member", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthNomination
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthNomination
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Member = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Grants", wireType)
+			}
+			m.Grants = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Grants |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := skipNomination(dAtA[iNdEx:])
@@ -1384,40 +2052,6 @@ func (m *RetroRewardRecord) Unmarshal(dAtA []byte) error {
 			}
 			m.ContentRef = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
-		case 5:
-			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field Conviction", wireType)
-			}
-			var stringLen uint64
-			for shift := uint(0); ; shift += 7 {
-				if shift >= 64 {
-					return ErrIntOverflowNomination
-				}
-				if iNdEx >= l {
-					return io.ErrUnexpectedEOF
-				}
-				b := dAtA[iNdEx]
-				iNdEx++
-				stringLen |= uint64(b&0x7F) << shift
-				if b < 0x80 {
-					break
-				}
-			}
-			intStringLen := int(stringLen)
-			if intStringLen < 0 {
-				return ErrInvalidLengthNomination
-			}
-			postIndex := iNdEx + intStringLen
-			if postIndex < 0 {
-				return ErrInvalidLengthNomination
-			}
-			if postIndex > l {
-				return io.ErrUnexpectedEOF
-			}
-			if err := m.Conviction.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
-				return err
-			}
-			iNdEx = postIndex
 		case 6:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field RewardAmount", wireType)
@@ -1467,6 +2101,25 @@ func (m *RetroRewardRecord) Unmarshal(dAtA []byte) error {
 				b := dAtA[iNdEx]
 				iNdEx++
 				m.DistributedAtBlock |= int64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SupporterCount", wireType)
+			}
+			m.SupporterCount = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowNomination
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.SupporterCount |= uint64(b&0x7F) << shift
 				if b < 0x80 {
 					break
 				}

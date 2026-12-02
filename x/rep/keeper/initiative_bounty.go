@@ -105,10 +105,7 @@ func (k Keeper) EscrowInitiativeBounty(ctx context.Context, funder sdk.AccAddres
 	if err != nil {
 		return math.ZeroInt(), types.ErrMemberNotFound
 	}
-	epoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return math.ZeroInt(), err
-	}
+	epoch := epochAt(ctx, params)
 	funded := math.ZeroInt()
 	if member.LastInitiativeBountyEpoch == epoch {
 		funded = DerefInt(member.InitiativeBountyFundedThisEpoch)

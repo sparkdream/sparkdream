@@ -1,10 +1,11 @@
 package keeper_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
-	"cosmossdk.io/math"
+	"cosmossdk.io/collections"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
@@ -242,27 +243,15 @@ func TestMsgServerNominate(t *testing.T) {
 				params, err := f.keeper.Params.Get(ctx)
 				require.NoError(t, err)
 
-				// Pre-create MaxNominationsPerMember nominations by this creator
-				for i := uint64(0); i < params.MaxNominationsPerMember; i++ {
-					seqVal, err := f.keeper.NominationSeq.Next(ctx)
-					require.NoError(t, err)
-					nomID := seqVal + 1
-
-					nom := types.Nomination{
-						Id:           nomID,
-						Nominator:    creatorStr,
-						ContentRef:   "blog/post/" + strings.Repeat("1", int(i)+1), // unique refs
-						Rationale:    "Existing nomination",
-						Season:       1,
-						TotalStaked:  math.LegacyZeroDec(),
-						Conviction:   math.LegacyZeroDec(),
-						RewardAmount: math.LegacyZeroDec(),
-						Rewarded:     false,
-					}
-					err = f.keeper.SetNomination(ctx, nom)
-					require.NoError(t, err)
-					err = f.keeper.IndexNewNominationForTest(ctx, nom)
-					require.NoError(t, err)
+				// The creator already holds MaxNominationsPerMember nominations.
+				for i := uint64(1); i <= params.MaxNominationsPerMember; i++ {
+					seedSupportedNomination(t, ctx, f.keeper, types.Nomination{
+						Id:         i,
+						Nominator:  creatorStr,
+						ContentRef: fmt.Sprintf("blog/post/%d", i),
+						Rationale:  "Existing nomination",
+						Season:     1,
+					}, creatorStr)
 				}
 
 				return f.keeper, ctx, &types.MsgNominate{
@@ -275,39 +264,13 @@ func TestMsgServerNominate(t *testing.T) {
 			errIs:   types.ErrMaxNominationsReached,
 		},
 		{
-			name: "duplicate content ref",
+			name: "the same member nominating the same content twice",
 			setup: func(t *testing.T) (keeper.Keeper, sdk.Context, *types.MsgNominate, *beginBlockFixture) {
 				f := initBeginBlockFixture(t)
-				ctx, _ := setupNominationSeason(t, f, TestAddrCreator)
-
-				// Register a second member as the original nominator
-				member1Str, err := f.addressCodec.BytesToString(TestAddrMember1)
-				require.NoError(t, err)
-				f.repKeeper.Members[member1Str] = true
-
-				creatorStr, err := f.addressCodec.BytesToString(TestAddrCreator)
-				require.NoError(t, err)
-
-				// Pre-create a nomination with the same content_ref by a different member
-				seqVal, err := f.keeper.NominationSeq.Next(ctx)
-				require.NoError(t, err)
-				nomID := seqVal + 1
-
-				nom := types.Nomination{
-					Id:           nomID,
-					Nominator:    member1Str,
-					ContentRef:   "blog/post/42",
-					Rationale:    "Already nominated",
-					Season:       1,
-					TotalStaked:  math.LegacyZeroDec(),
-					Conviction:   math.LegacyZeroDec(),
-					RewardAmount: math.LegacyZeroDec(),
-					Rewarded:     false,
-				}
-				err = f.keeper.SetNomination(ctx, nom)
-				require.NoError(t, err)
-				err = f.keeper.IndexNewNominationForTest(ctx, nom)
-				require.NoError(t, err)
+				ctx, creatorStr := setupNominationSeason(t, f, TestAddrCreator)
+				seedSupportedNomination(t, ctx, f.keeper, types.Nomination{
+					Id: 1, Nominator: creatorStr, ContentRef: "blog/post/42", Rationale: "Already nominated", Season: 1,
+				}, creatorStr)
 
 				return f.keeper, ctx, &types.MsgNominate{
 					Creator:    creatorStr,
@@ -317,6 +280,97 @@ func TestMsgServerNominate(t *testing.T) {
 			},
 			wantErr: true,
 			errIs:   types.ErrAlreadyNominated,
+		},
+		{
+			name: "nominating content another member nominated supports that nomination",
+			setup: func(t *testing.T) (keeper.Keeper, sdk.Context, *types.MsgNominate, *beginBlockFixture) {
+				f := initBeginBlockFixture(t)
+				ctx, creatorStr := setupNominationSeason(t, f, TestAddrCreator)
+				member1Str, err := f.addressCodec.BytesToString(TestAddrMember1)
+				require.NoError(t, err)
+				f.repKeeper.Members[member1Str] = true
+				seedSupportedNomination(t, ctx, f.keeper, types.Nomination{
+					Id: 1, Nominator: member1Str, ContentRef: "blog/post/42", Rationale: "Already nominated", Season: 1,
+				}, member1Str)
+
+				return f.keeper, ctx, &types.MsgNominate{
+					Creator:    creatorStr,
+					ContentRef: "blog/post/42",
+					// Only the opening nomination's rationale is stored, so
+					// its length limit does not apply to support.
+					Rationale: strings.Repeat("x", int(types.DefaultParams().NominationRationaleMaxLength)+1),
+				}, f
+			},
+			validate: func(t *testing.T, f *beginBlockFixture, ctx sdk.Context, resp *types.MsgNominateResponse) {
+				t.Helper()
+				creatorStr, err := f.addressCodec.BytesToString(TestAddrCreator)
+				require.NoError(t, err)
+				member1Str, err := f.addressCodec.BytesToString(TestAddrMember1)
+				require.NoError(t, err)
+
+				require.Equal(t, uint64(1), resp.NominationId)
+				require.False(t, resp.Created)
+				require.True(t, resp.Counted)
+
+				nom, err := f.keeper.Nomination.Get(ctx, 1)
+				require.NoError(t, err)
+				require.Equal(t, member1Str, nom.Nominator, "the nominator stays the member who opened it")
+				require.Equal(t, "Already nominated", nom.Rationale)
+				require.Equal(t, uint64(2), nom.SupporterCount)
+				require.Equal(t, uint64(2), nom.TotalSupporters)
+				has, err := f.keeper.NominationSupport.Has(ctx, collections.Join(uint64(1), creatorStr))
+				require.NoError(t, err)
+				require.True(t, has)
+				require.Zero(t, countEvents(ctx, "nomination_created"))
+				require.Equal(t, 1, countEvents(ctx, "nomination_supported"))
+				requireNominationSupportInvariant(t, ctx, f.keeper)
+			},
+		},
+		{
+			name: "a member one invitation hop from the author",
+			setup: func(t *testing.T) (keeper.Keeper, sdk.Context, *types.MsgNominate, *beginBlockFixture) {
+				f := initBeginBlockFixture(t)
+				ctx, creatorStr := setupNominationSeason(t, f, TestAddrCreator)
+				authorStr, err := f.addressCodec.BytesToString(TestAddrMember1)
+				require.NoError(t, err)
+				f.repKeeper.Members[authorStr] = true
+				f.repKeeper.InvitedBy = map[string]string{authorStr: creatorStr}
+				f.repKeeper.Initiatives = map[uint64]reptypes.Initiative{
+					42: {Id: 42, Status: reptypes.InitiativeStatus_INITIATIVE_STATUS_COMPLETED, Assignee: authorStr, CompletedAt: ctx.BlockTime().Unix()},
+				}
+
+				return f.keeper, ctx, &types.MsgNominate{
+					Creator:    creatorStr,
+					ContentRef: "rep/initiative/42",
+					Rationale:  "My invitee's work",
+				}, f
+			},
+			wantErr: true,
+			errIs:   types.ErrNominationNotIndependent,
+		},
+		{
+			name: "a second nomination of the same author",
+			setup: func(t *testing.T) (keeper.Keeper, sdk.Context, *types.MsgNominate, *beginBlockFixture) {
+				f := initBeginBlockFixture(t)
+				ctx, creatorStr := setupNominationSeason(t, f, TestAddrCreator)
+				authorStr, err := f.addressCodec.BytesToString(TestAddrMember1)
+				require.NoError(t, err)
+				f.repKeeper.Members[authorStr] = true
+				f.repKeeper.Initiatives = map[uint64]reptypes.Initiative{
+					42: {Id: 42, Status: reptypes.InitiativeStatus_INITIATIVE_STATUS_COMPLETED, Assignee: authorStr, CompletedAt: ctx.BlockTime().Unix()},
+					43: {Id: 43, Status: reptypes.InitiativeStatus_INITIATIVE_STATUS_COMPLETED, Assignee: authorStr, CompletedAt: ctx.BlockTime().Unix()},
+				}
+				_, err = keeper.NewMsgServerImpl(f.keeper).Nominate(ctx, &types.MsgNominate{Creator: creatorStr, ContentRef: "rep/initiative/42"})
+				require.NoError(t, err)
+
+				return f.keeper, ctx, &types.MsgNominate{
+					Creator:    creatorStr,
+					ContentRef: "rep/initiative/43",
+					Rationale:  "More of the same author",
+				}, f
+			},
+			wantErr: true,
+			errIs:   types.ErrAuthorAlreadyNominated,
 		},
 		{
 			name: "successful nomination",
@@ -348,8 +402,11 @@ func TestMsgServerNominate(t *testing.T) {
 				require.Equal(t, "blog/post/7", nom.ContentRef)
 				require.Equal(t, "Outstanding forum contribution", nom.Rationale)
 				require.Equal(t, uint64(1), nom.Season)
-				require.True(t, nom.TotalStaked.IsZero())
-				require.True(t, nom.Conviction.IsZero())
+				require.True(t, resp.Created, "the first nomination of a content opens it")
+				require.True(t, resp.Counted)
+				require.Equal(t, uint64(1), nom.SupporterCount, "the nominator is the first supporter")
+				require.Equal(t, uint64(1), nom.TotalSupporters)
+				require.Empty(t, nom.Payee, "the payee is set at payout")
 				require.True(t, nom.RewardAmount.IsZero())
 				require.False(t, nom.Rewarded)
 				require.Greater(t, nom.CreatedAtBlock, int64(-1)) // block height is set
@@ -375,6 +432,22 @@ func TestMsgServerNominate(t *testing.T) {
 					}
 				}
 				require.True(t, found, "nomination_created event should be emitted")
+				require.Equal(t, 1, countEvents(ctx, "nomination_supported"))
+
+				// The nominator's support is a record of its own, and uses
+				// one of the member's nomination slots.
+				sup, err := f.keeper.NominationSupport.Get(ctx, collections.Join(resp.NominationId, creatorStr))
+				require.NoError(t, err)
+				require.Equal(t, types.NominationSupport{
+					NominationId: resp.NominationId, Supporter: creatorStr, Season: 1, CreatedAtBlock: nom.CreatedAtBlock,
+				}, sup)
+				held, err := f.keeper.NominationCountBy.Get(ctx, collections.Join(uint64(1), creatorStr))
+				require.NoError(t, err)
+				require.Equal(t, uint64(1), held)
+				id, err := f.keeper.NominationIDByRef.Get(ctx, collections.Join(uint64(1), "blog/post/7"))
+				require.NoError(t, err)
+				require.Equal(t, resp.NominationId, id)
+				requireNominationSupportInvariant(t, ctx, f.keeper)
 			},
 		},
 		{
@@ -403,6 +476,19 @@ func TestMsgServerNominate(t *testing.T) {
 				nom, err := f.keeper.Nomination.Get(ctx, resp.NominationId)
 				require.NoError(t, err)
 				require.Equal(t, "rep/initiative/42", nom.ContentRef)
+
+				// The creator is the initiative's assignee: the author's own
+				// nomination is recorded and does not count.
+				creatorStr, err := f.addressCodec.BytesToString(TestAddrCreator)
+				require.NoError(t, err)
+				require.Equal(t, creatorStr, nom.Author)
+				require.True(t, resp.Created)
+				require.False(t, resp.Counted)
+				require.Equal(t, uint64(0), nom.SupporterCount)
+				require.Equal(t, uint64(1), nom.TotalSupporters)
+				sup, err := f.keeper.NominationSupport.Get(ctx, collections.Join(resp.NominationId, creatorStr))
+				require.NoError(t, err)
+				require.True(t, sup.Self)
 			},
 		},
 	}

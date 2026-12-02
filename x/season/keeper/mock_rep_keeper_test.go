@@ -15,6 +15,10 @@ import (
 type mockRepKeeper struct {
 	// CanonicalOf maps a migrated-away address to its canonical address
 	CanonicalOf map[string]string
+	// ExpiredAliases are predecessors that stopped being canonical outside
+	// the dedup horizon: RecentAddressesOf leaves them out, AllAddressesOf
+	// keeps them, as x/rep does.
+	ExpiredAliases map[string]bool
 	// Balances maps address to DREAM balance
 	Balances map[string]math.Int
 	// ReputationScores maps address to tag -> score
@@ -259,15 +263,31 @@ func (m *mockRepKeeper) SameMember(ctx context.Context, a, b string) bool {
 	return canon(a) == canon(b)
 }
 
+// RecentAddressesOf returns the member's canonical address first, then its
+// predecessors (the addresses CanonicalOf maps to it) not in ExpiredAliases,
+// in address order.
 func (m *mockRepKeeper) RecentAddressesOf(ctx context.Context, member string) []string {
-	if canonical, ok := m.CanonicalOf[member]; ok {
-		return []string{canonical, member}
-	}
-	return []string{member}
+	return m.addressesOf(member, false)
 }
 
+// AllAddressesOf is the full history, expired predecessors included.
 func (m *mockRepKeeper) AllAddressesOf(ctx context.Context, member string) []string {
-	return []string{member}
+	return m.addressesOf(member, true)
+}
+
+func (m *mockRepKeeper) addressesOf(member string, withExpired bool) []string {
+	canonical := member
+	if c, ok := m.CanonicalOf[member]; ok {
+		canonical = c
+	}
+	var predecessors []string
+	for old, c := range m.CanonicalOf {
+		if c == canonical && old != canonical && (withExpired || !m.ExpiredAliases[old]) {
+			predecessors = append(predecessors, old)
+		}
+	}
+	sort.Strings(predecessors)
+	return append([]string{canonical}, predecessors...)
 }
 
 // MembersAfter pages the mock's members in address order.
@@ -283,4 +303,30 @@ func (m *mockRepKeeper) MembersAfter(_ context.Context, after string, limit int)
 		return addrs, true, nil
 	}
 	return addrs[:limit], false, nil
+}
+
+// IsStakerExternal mirrors x/rep's one-invitation-hop rule against the
+// mock's InvitedBy map: a member is not external to an affiliate it is,
+// invited, or was invited by.
+func (m *mockRepKeeper) IsStakerExternal(ctx context.Context, stakerAddr string, affiliated ...string) bool {
+	canon := func(addr string) string {
+		if c, ok := m.CanonicalOf[addr]; ok {
+			return c
+		}
+		return addr
+	}
+	staker := canon(stakerAddr)
+	for _, a := range affiliated {
+		aff := canon(a)
+		if aff == staker {
+			return false
+		}
+		if inviter, ok := m.InvitedBy[aff]; ok && canon(inviter) == staker {
+			return false
+		}
+		if inviter, ok := m.InvitedBy[staker]; ok && canon(inviter) == aff {
+			return false
+		}
+	}
+	return true
 }

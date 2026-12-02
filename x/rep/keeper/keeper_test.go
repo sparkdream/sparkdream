@@ -198,6 +198,7 @@ type fixture struct {
 	bankKeeper    *mockBankKeeper
 	commonsKeeper *mockCommonsKeeper
 	seasonKeeper  *mockSeasonKeeper
+	storeKey      *storetypes.KVStoreKey
 }
 
 // fixtureOptions allows customization of test fixture
@@ -339,5 +340,6 @@ func initFixture(t *testing.T, opts ...FixtureOption) *fixture {
 		bankKeeper:    bankKeeper,
 		commonsKeeper: commonsKeeper,
 		seasonKeeper:  seasonKeeper,
+		storeKey:      storeKey,
 	}
 }

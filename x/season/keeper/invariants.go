@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"cosmossdk.io/math"
+	"cosmossdk.io/collections"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"sparkdream/x/season/types"
@@ -16,7 +16,7 @@ import (
 func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
 	ir.RegisterRoute(types.ModuleName, "guild-membership", GuildMembershipInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "guild-invites", GuildInviteInvariant(k))
-	ir.RegisterRoute(types.ModuleName, "nomination-stakes", NominationStakeInvariant(k))
+	ir.RegisterRoute(types.ModuleName, "nomination-support", NominationSupportInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "display-name-moderation", DisplayNameModerationInvariant(k))
 }
 
@@ -84,42 +84,77 @@ func GuildInviteInvariant(k Keeper) sdk.Invariant {
 	}
 }
 
-// NominationStakeInvariant: every stake references an existing nomination
-// and each nomination's total_staked equals the sum of its stakes.
-func NominationStakeInvariant(k Keeper) sdk.Invariant {
+// NominationSupportInvariant: every support references an existing
+// nomination and each nomination's total_supporters equals its support
+// records. While a season's nominations are open (the season in progress,
+// before its payout) supporter_count also equals a recount under the
+// support rules; from the payout on the count is history and is only
+// required not to exceed the total.
+func NominationSupportInvariant(k Keeper) sdk.Invariant {
 	return func(ctx sdk.Context) (string, bool) {
 		var msgs []string
-		sums := map[uint64]math.LegacyDec{}
-		if err := k.NominationStake.Walk(ctx, nil, func(key string, st types.NominationStake) (bool, error) {
-			if has, _ := k.Nomination.Has(ctx, st.NominationId); !has {
-				msgs = append(msgs, fmt.Sprintf("stake %s references missing nomination %d", key, st.NominationId))
+		totals := map[uint64]uint64{}
+		counted := map[uint64]uint64{}
+		open := map[uint64]bool{}
+		isOpen := func(season uint64) (bool, error) {
+			if v, ok := open[season]; ok {
+				return v, nil
+			}
+			v, err := k.nominationsOpen(ctx, season)
+			if err != nil {
+				return false, err
+			}
+			open[season] = v
+			return v, nil
+		}
+		if err := k.NominationSupport.Walk(ctx, nil, func(key collections.Pair[uint64, string], sup types.NominationSupport) (bool, error) {
+			has, err := k.Nomination.Has(ctx, sup.NominationId)
+			if err != nil {
+				return true, err
+			}
+			if !has {
+				msgs = append(msgs, fmt.Sprintf("support of %s references missing nomination %d", key.K2(), sup.NominationId))
 				return false, nil
 			}
-			cur, ok := sums[st.NominationId]
-			if !ok {
-				cur = math.LegacyZeroDec()
+			totals[sup.NominationId]++
+			live, err := isOpen(sup.Season)
+			if err != nil {
+				return true, err
 			}
-			sums[st.NominationId] = cur.Add(st.Amount)
+			if !live {
+				return false, nil
+			}
+			counts, err := k.supportCountsAll(ctx, sup)
+			if err != nil {
+				return true, err
+			}
+			if counts {
+				counted[sup.NominationId]++
+			}
 			return false, nil
 		}); err != nil {
-			return fmt.Sprintf("NominationStake.Walk failed: %v", err), true
+			return fmt.Sprintf("NominationSupport.Walk failed: %v", err), true
 		}
 		if err := k.Nomination.Walk(ctx, nil, func(id uint64, nom types.Nomination) (bool, error) {
-			sum, ok := sums[id]
-			if !ok {
-				// Stakes are returned (and removed) at the transition while
-				// total_staked keeps the historical figure.
-				return false, nil
+			if nom.TotalSupporters != totals[id] {
+				msgs = append(msgs, fmt.Sprintf("nomination %d: total_supporters %d, %d support records", id, nom.TotalSupporters, totals[id]))
 			}
-			if nom.TotalStaked.IsNil() || !nom.TotalStaked.Equal(sum) {
-				msgs = append(msgs, fmt.Sprintf("nomination %d: total_staked %s, stakes sum %s", id, nom.TotalStaked, sum))
+			live, err := isOpen(nom.Season)
+			if err != nil {
+				return true, err
+			}
+			switch {
+			case live && nom.SupporterCount != counted[id]:
+				msgs = append(msgs, fmt.Sprintf("nomination %d: supporter_count %d, records give %d", id, nom.SupporterCount, counted[id]))
+			case !live && nom.SupporterCount > nom.TotalSupporters:
+				msgs = append(msgs, fmt.Sprintf("nomination %d: supporter_count %d exceeds total_supporters %d", id, nom.SupporterCount, nom.TotalSupporters))
 			}
 			return false, nil
 		}); err != nil {
 			return fmt.Sprintf("Nomination.Walk failed: %v", err), true
 		}
 		broken := len(msgs) > 0
-		return sdk.FormatInvariant(types.ModuleName, "nomination-stakes",
+		return sdk.FormatInvariant(types.ModuleName, "nomination-support",
 			fmt.Sprintf("%d inconsistencies\n%s", len(msgs), strings.Join(msgs, "\n"))), broken
 	}
 }

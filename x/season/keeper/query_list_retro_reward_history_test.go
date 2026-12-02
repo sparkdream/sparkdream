@@ -32,7 +32,6 @@ func TestQueryListRetroRewardHistory(t *testing.T) {
 			NominationId:       10,
 			Recipient:          "cosmos1alice",
 			ContentRef:         "blog/post/1",
-			Conviction:         math.LegacyNewDec(500),
 			RewardAmount:       math.LegacyNewDec(1000),
 			DistributedAtBlock: 9000,
 		}
@@ -41,7 +40,6 @@ func TestQueryListRetroRewardHistory(t *testing.T) {
 			NominationId:       11,
 			Recipient:          "cosmos1bob",
 			ContentRef:         "forum/post/5",
-			Conviction:         math.LegacyNewDec(300),
 			RewardAmount:       math.LegacyNewDec(600),
 			DistributedAtBlock: 9000,
 		}
@@ -51,7 +49,6 @@ func TestQueryListRetroRewardHistory(t *testing.T) {
 			NominationId:       20,
 			Recipient:          "cosmos1carol",
 			ContentRef:         "collect/collection/3",
-			Conviction:         math.LegacyNewDec(800),
 			RewardAmount:       math.LegacyNewDec(1500),
 			DistributedAtBlock: 18000,
 		}

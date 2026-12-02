@@ -618,6 +618,68 @@ fi
 echo ""
 
 # ========================================================================
+# PART 13b: RETRO REWARDS WENT TO THE CONTENT'S AUTHOR
+# ========================================================================
+# nomination_test.sh runs before this file and leaves supported nominations
+# in season 1. The transition above paid them: every reward record must name
+# the nomination's author (never the member who opened the nomination), carry
+# a positive amount and the supporter count the nomination was paid on, and
+# the nomination must be marked rewarded. With no record (the nomination test
+# was skipped, or this file runs alone) there is nothing to check.
+echo "--- Part 13b: Retro Rewards Paid to Authors ---"
+
+RETRO_HISTORY=$($BINARY query season list-retro-reward-history 1 --output json 2>&1)
+RETRO_COUNT=$(echo "$RETRO_HISTORY" | jq -r '.records | length' 2>/dev/null)
+
+if [ -z "$RETRO_COUNT" ] || [ "$RETRO_COUNT" == "0" ] || [ "$RETRO_COUNT" == "null" ]; then
+    echo "  [WARN] no retro reward records for season 1 (no supported nominations before the transition); skipping"
+else
+    echo "  Retro reward records for season 1: $RETRO_COUNT"
+    RETRO_BAD=0
+    for IDX in $(seq 0 $((RETRO_COUNT - 1))); do
+        REC=$(echo "$RETRO_HISTORY" | jq -c ".records[$IDX]")
+        REC_ID=$(echo "$REC" | jq -r '.nomination_id // "0"')
+        REC_RECIPIENT=$(echo "$REC" | jq -r '.recipient // empty')
+        REC_SUPPORTERS=$(echo "$REC" | jq -r '.supporter_count // "0"')
+        # reward_amount is a LegacyDec, which the CLI may print as its raw
+        # 18-decimal integer (no point): far past bash's 64-bit arithmetic,
+        # so positivity is checked on the digits, not with -gt.
+        REC_AMOUNT=$(echo "$REC" | jq -r '.reward_amount // "0"' | cut -d. -f1)
+
+        NOM=$($BINARY query season get-nomination "$REC_ID" --output json 2>&1)
+        NOM_AUTHOR=$(echo "$NOM" | jq -r '.nomination.author // empty')
+        NOM_NOMINATOR=$(echo "$NOM" | jq -r '.nomination.nominator // empty')
+        NOM_REWARDED=$(echo "$NOM" | jq -r '.nomination.rewarded // false')
+        NOM_SUPPORTERS=$(echo "$NOM" | jq -r '.nomination.supporter_count // "0"')
+        echo "  nomination $REC_ID: recipient=$REC_RECIPIENT author=$NOM_AUTHOR nominator=$NOM_NOMINATOR supporters=$REC_SUPPORTERS rewarded=$NOM_REWARDED"
+
+        if [ -z "$NOM_AUTHOR" ] || [ "$REC_RECIPIENT" != "$NOM_AUTHOR" ]; then
+            echo "    recipient is not the content's author"
+            RETRO_BAD=$((RETRO_BAD + 1))
+        fi
+        if [ "$NOM_REWARDED" != "true" ]; then
+            echo "    nomination is not marked rewarded"
+            RETRO_BAD=$((RETRO_BAD + 1))
+        fi
+        if ! [[ "${REC_AMOUNT:-0}" =~ ^0*[1-9][0-9]*$ ]]; then
+            echo "    reward amount is not positive: $REC_AMOUNT"
+            RETRO_BAD=$((RETRO_BAD + 1))
+        fi
+        if [ "$REC_SUPPORTERS" == "0" ] || [ "$REC_SUPPORTERS" != "$NOM_SUPPORTERS" ]; then
+            echo "    supporter count mismatch: record $REC_SUPPORTERS, nomination $NOM_SUPPORTERS"
+            RETRO_BAD=$((RETRO_BAD + 1))
+        fi
+    done
+    if [ "$RETRO_BAD" -eq 0 ]; then
+        pass_test "Retro rewards paid to authors"
+    else
+        fail_test "Retro rewards paid to authors" "$RETRO_BAD inconsistencies"
+    fi
+fi
+
+echo ""
+
+# ========================================================================
 # PART 14: QUERY SEASON SNAPSHOTS
 # ========================================================================
 echo "--- Part 14: Verify Season Snapshots ---"

@@ -286,10 +286,8 @@ var allowedVariations = map[string]string{
 	"season.params.transition_grace_period":           "transition grace varies per network",
 	"season.params.transition_batch_size":             "devnet uses smaller batch (50) for faster transition rounds",
 	"season.params.display_name_appeal_period_blocks": "appeal window varies per network",
-	"season.params.nomination_min_stake":              "lower min stake on devnet to make retroactive PGF reachable in tests",
 	"season.params.retro_reward_budget_min":           "smaller retro PGF floor on devnet",
 	"season.params.retro_reward_budget_max":           "smaller retro PGF ceiling on devnet",
-	"season.params.retro_reward_min_conviction":       "lower conviction threshold on devnet",
 	"season.season.end_block":                         "derived from epoch_blocks * season_duration_epochs (varies per network)",
 	"season.season.original_end_block":                "derived from epoch_blocks * season_duration_epochs (varies per network)",
 

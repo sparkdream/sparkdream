@@ -316,10 +316,7 @@ func (k Keeper) ProcessExpiredAccountability(ctx context.Context) error {
 	// The window is counted in epochs from the invitation's created_epoch
 	// (REP-E-16): epochs follow block height, so the window does not depend
 	// on the block time. Expiry needs window full epochs to have passed.
-	currentEpoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return err
-	}
+	currentEpoch := epochAt(ctx, params)
 	window := params.InvitationAcceptanceEpochs
 
 	var expired []types.Invitation

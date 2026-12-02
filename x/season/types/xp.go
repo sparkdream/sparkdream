@@ -21,6 +21,9 @@ const (
 	// Definition-driven rewards
 	XPSourceAchievement
 	XPSourceQuest
+
+	// A nomination for retroactive funding that counts
+	XPSourceNomination
 )
 
 // String names the source for events.
@@ -42,6 +45,8 @@ func (s XPSource) String() string {
 		return "achievement"
 	case XPSourceQuest:
 		return "quest"
+	case XPSourceNomination:
+		return "nomination"
 	default:
 		return "other"
 	}

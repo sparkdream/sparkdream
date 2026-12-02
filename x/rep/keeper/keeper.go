@@ -60,7 +60,9 @@ type Keeper struct {
 	authority []byte
 
 	Schema collections.Schema
-	Params collections.Item[types.Params]
+	// Params is rep's params item; its Set also writes the copy of
+	// epoch_blocks that GetCurrentEpoch reads (params_item.go).
+	Params paramsItem
 
 	authKeeper           types.AuthKeeper
 	bankKeeper           types.BankKeeper
@@ -293,7 +295,7 @@ func NewKeeper(
 		bankKeeper:           bankKeeper,
 		commonsKeeper:        commonsKeeper,
 		late:                 &lateKeepers{},
-		Params:               collections.NewItem(sb, types.ParamsKey, "params", codec.CollValue[types.Params](cdc)),
+		Params:               newParamsItem(sb, cdc),
 		Member:               collections.NewIndexedMap(sb, types.MemberKey, "member", collections.StringKey, codec.CollValue[types.Member](cdc), newMemberIndexes(sb)),
 		Invitation:           collections.NewMap(sb, types.InvitationKey, "invitation", collections.Uint64Key, codec.CollValue[types.Invitation](cdc)),
 		InvitationsByInvitee: collections.NewMap(sb, types.InvitationsByInviteeKey, "invitationsByInvitee", collections.StringKey, collections.Uint64Value),

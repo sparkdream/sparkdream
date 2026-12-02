@@ -1309,6 +1309,10 @@ func (k Keeper) GetMember(ctx context.Context, address sdk.AccAddress) (types.Me
 	// stake), and an unconditional Set re-hashes the member's IAVL node on every
 	// commit, making state growth and commit cost scale with stake count rather
 	// than with real activity.
+	//
+	// The epoch is a small read (params_item.go); the params, several KB,
+	// are read only when decay is due, once, and passed down. GetMember runs
+	// inside other modules' transactions.
 	currentEpoch, err := k.GetCurrentEpoch(ctx)
 	if err != nil {
 		return types.Member{}, err
@@ -1316,16 +1320,20 @@ func (k Keeper) GetMember(ctx context.Context, address sdk.AccAddress) (types.Me
 	if member.LastDecayEpoch >= currentEpoch {
 		return member, nil
 	}
+	params, err := k.Params.Get(ctx)
+	if err != nil {
+		return types.Member{}, err
+	}
 
 	// Apply lazy reputation decay before DREAM decay (both use LastDecayEpoch).
 	// Reputation decay must run first since it reads the same epoch field
 	// but doesn't update it — ApplyPendingDecay handles the epoch advancement.
-	if err := k.ApplyReputationDecay(ctx, &member); err != nil {
+	if err := k.applyReputationDecay(ctx, &member, params); err != nil {
 		return types.Member{}, err
 	}
 
 	// Apply lazy DREAM balance decay - this ensures balances are always accurate
-	if err := k.ApplyPendingDecay(ctx, &member); err != nil {
+	if err := k.applyPendingDecay(ctx, &member, params); err != nil {
 		return types.Member{}, err
 	}
 

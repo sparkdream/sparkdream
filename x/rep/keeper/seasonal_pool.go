@@ -186,10 +186,7 @@ func (k Keeper) InitSeasonalPool(ctx context.Context, season uint64) error {
 	// InitSeasonalPool is invoked by x/season's transition (and by genesis),
 	// so the anchor tracks the real season boundary rather than an assumption
 	// that boundaries fall on multiples of SeasonDurationEpochs from height 0.
-	currentEpoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to compute current epoch for pool anchor: %w", err)
-	}
+	currentEpoch := epochAt(ctx, params)
 	if err := k.SeasonalPoolStartEpoch.Set(ctx, commontypes.Saturate[uint64](currentEpoch)); err != nil {
 		return fmt.Errorf("failed to set seasonal pool start epoch: %w", err)
 	}

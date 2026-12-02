@@ -99,6 +99,13 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		}); err != nil {
 			return err
 		}
+		// v2 -> v3: write the copy of epoch_blocks kept beside the params
+		// (keeper/params_item.go).
+		if err := cfg.RegisterMigration(types.ModuleName, 2, func(ctx sdk.Context) error {
+			return am.keeper.MigrateEpochBlocksCopy(ctx)
+		}); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -162,7 +169,7 @@ func (am AppModule) ExportGenesis(ctx sdk.Context, _ codec.JSONCodec) json.RawMe
 // ConsensusVersion is a sequence number for state-breaking change of the module.
 // It should be incremented on each consensus-breaking change introduced by the module.
 // To avoid wrong/empty versions, the initial version should be set to 1.
-func (AppModule) ConsensusVersion() uint64 { return 2 }
+func (AppModule) ConsensusVersion() uint64 { return 3 }
 
 // BeginBlock contains the logic that is automatically triggered at the beginning of each block.
 // The begin block implementation is optional.

@@ -36,15 +36,16 @@ func TestQueryGetNomination(t *testing.T) {
 
 	t.Run("successful retrieval", func(t *testing.T) {
 		nom := types.Nomination{
-			Id:           1,
-			Nominator:    "cosmos1creator",
-			ContentRef:   "blog/post/42",
-			Rationale:    "Excellent work on governance proposal",
-			Season:       1,
-			TotalStaked:  math.LegacyNewDec(100),
-			Conviction:   math.LegacyNewDec(50),
-			RewardAmount: math.LegacyZeroDec(),
-			Rewarded:     false,
+			Id:              1,
+			Nominator:       "cosmos1creator",
+			ContentRef:      "blog/post/42",
+			Rationale:       "Excellent work on governance proposal",
+			Season:          1,
+			Author:          "cosmos1author",
+			SupporterCount:  3,
+			TotalSupporters: 4,
+			RewardAmount:    math.LegacyZeroDec(),
+			Rewarded:        false,
 		}
 		err := f.keeper.SetNomination(f.ctx, nom)
 		require.NoError(t, err)
@@ -58,8 +59,9 @@ func TestQueryGetNomination(t *testing.T) {
 		require.Equal(t, "blog/post/42", resp.Nomination.ContentRef)
 		require.Equal(t, "Excellent work on governance proposal", resp.Nomination.Rationale)
 		require.Equal(t, uint64(1), resp.Nomination.Season)
-		require.True(t, resp.Nomination.TotalStaked.Equal(math.LegacyNewDec(100)))
-		require.True(t, resp.Nomination.Conviction.Equal(math.LegacyNewDec(50)))
+		require.Equal(t, "cosmos1author", resp.Nomination.Author)
+		require.Equal(t, uint64(3), resp.Nomination.SupporterCount, "the stored count of supports that count")
+		require.Equal(t, uint64(4), resp.Nomination.TotalSupporters)
 		require.True(t, resp.Nomination.RewardAmount.IsZero())
 		require.False(t, resp.Nomination.Rewarded)
 	})

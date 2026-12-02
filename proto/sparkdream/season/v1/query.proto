@@ -365,14 +365,15 @@ service Query {
     option (google.api.http).get = "/sparkdream/season/v1/nominations_by_creator/{creator}";
   }
 
-  // ListNominationStakes queries all stakes for a specific nomination.
-  rpc ListNominationStakes(QueryListNominationStakesRequest) returns (QueryListNominationStakesResponse) {
-    option (google.api.http).get = "/sparkdream/season/v1/nomination_stakes/{nomination_id}";
-  }
-
   // ListRetroRewardHistory queries retroactive reward records for a given season.
   rpc ListRetroRewardHistory(QueryListRetroRewardHistoryRequest) returns (QueryListRetroRewardHistoryResponse) {
     option (google.api.http).get = "/sparkdream/season/v1/retro_reward_history/{season}";
+  }
+
+  // ListNominationSupporters queries the members supporting a nomination,
+  // with whether each one's support counts.
+  rpc ListNominationSupporters(QueryListNominationSupportersRequest) returns (QueryListNominationSupportersResponse) {
+    option (google.api.http).get = "/sparkdream/season/v1/nomination_supporters/{nomination_id}";
   }
 }
 
@@ -1125,18 +1126,6 @@ message QueryListNominationsByCreatorResponse {
   cosmos.base.query.v1beta1.PageResponse pagination = 2;
 }
 
-// QueryListNominationStakesRequest defines the request for ListNominationStakes.
-message QueryListNominationStakesRequest {
-  uint64 nomination_id = 1;
-  cosmos.base.query.v1beta1.PageRequest pagination = 2;
-}
-
-// QueryListNominationStakesResponse defines the response for ListNominationStakes.
-message QueryListNominationStakesResponse {
-  repeated NominationStake stakes = 1 [(gogoproto.nullable) = false];
-  cosmos.base.query.v1beta1.PageResponse pagination = 2;
-}
-
 // QueryListRetroRewardHistoryRequest defines the request for ListRetroRewardHistory.
 message QueryListRetroRewardHistoryRequest {
   uint64 season = 1;
@@ -1146,5 +1135,26 @@ message QueryListRetroRewardHistoryRequest {
 // QueryListRetroRewardHistoryResponse defines the response for ListRetroRewardHistory.
 message QueryListRetroRewardHistoryResponse {
   repeated RetroRewardRecord records = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryListNominationSupportersRequest defines the request for ListNominationSupporters.
+message QueryListNominationSupportersRequest {
+  uint64 nomination_id = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// NominationSupporter is one member's support of a nomination as the
+// supporters query reports it.
+message NominationSupporter {
+  NominationSupport support = 1 [(gogoproto.nullable) = false];
+  // counted is false for the content's author and for support the author
+  // returns on the supporter's own content in the same season.
+  bool counted = 2;
+}
+
+// QueryListNominationSupportersResponse defines the response for ListNominationSupporters.
+message QueryListNominationSupportersResponse {
+  repeated NominationSupporter supporters = 1 [(gogoproto.nullable) = false];
   cosmos.base.query.v1beta1.PageResponse pagination = 2;
 }

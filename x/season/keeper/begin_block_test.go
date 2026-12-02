@@ -728,16 +728,15 @@ func TestFullTransitionFlow(t *testing.T) {
 
 	// Process remaining phases one block at a time
 	// Each BeginBlocker call processes one phase (batch_size=100 handles all 3 members at once)
-	// New order: RETRO_REWARDS(8) -> RETURN_NOMINATION_STAKES(9) -> SNAPSHOT(1) -> ... -> COMPLETE(7)
+	// Order: RETRO_REWARDS(8) -> SNAPSHOT(1) -> ... -> COMPLETE(7)
 	expectedPhases := []types.TransitionPhase{
-		types.TransitionPhase_TRANSITION_PHASE_RETURN_NOMINATION_STAKES, // After RETRO_REWARDS completes
-		types.TransitionPhase_TRANSITION_PHASE_SNAPSHOT,                 // After RETURN_NOMINATION_STAKES completes
-		types.TransitionPhase_TRANSITION_PHASE_ARCHIVE_REPUTATION,       // After SNAPSHOT completes
-		types.TransitionPhase_TRANSITION_PHASE_RESET_REPUTATION,         // After ARCHIVE completes
-		types.TransitionPhase_TRANSITION_PHASE_RESET_XP,                 // After RESET_REP completes
-		types.TransitionPhase_TRANSITION_PHASE_TITLES,                   // After RESET_XP completes
-		types.TransitionPhase_TRANSITION_PHASE_CLEANUP,                  // After TITLES completes
-		types.TransitionPhase_TRANSITION_PHASE_COMPLETE,                 // After CLEANUP completes
+		types.TransitionPhase_TRANSITION_PHASE_SNAPSHOT,           // After RETRO_REWARDS completes
+		types.TransitionPhase_TRANSITION_PHASE_ARCHIVE_REPUTATION, // After SNAPSHOT completes
+		types.TransitionPhase_TRANSITION_PHASE_RESET_REPUTATION,   // After ARCHIVE completes
+		types.TransitionPhase_TRANSITION_PHASE_RESET_XP,           // After RESET_REP completes
+		types.TransitionPhase_TRANSITION_PHASE_TITLES,             // After RESET_XP completes
+		types.TransitionPhase_TRANSITION_PHASE_CLEANUP,            // After TITLES completes
+		types.TransitionPhase_TRANSITION_PHASE_COMPLETE,           // After CLEANUP completes
 	}
 
 	for i, expectedPhase := range expectedPhases {

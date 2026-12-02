@@ -44,9 +44,8 @@ func (k msgServer) AbortSeasonTransition(ctx context.Context, msg *types.MsgAbor
 	// allowlist so enum renumbering can't silently widen the abort window.
 	// SEA-01: RETRO_REWARDS pays out in the block that finishes the phase
 	// and the phase advances in that same block, so an abort is possible
-	// only while convictions are still being tallied. Aborting any later
-	// (RETURN_NOMINATION_STAKES, SNAPSHOT) would re-run the retro payout
-	// after the grace period.
+	// only before the payout block. Aborting any later (SNAPSHOT onward)
+	// would re-run the retro payout after the grace period.
 	allowedAbortPhases := map[types.TransitionPhase]bool{
 		types.TransitionPhase_TRANSITION_PHASE_RETRO_REWARDS: true,
 	}

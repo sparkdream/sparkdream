@@ -2193,8 +2193,10 @@ which re-mints the burned balance as liquid DREAM and does not restore
 and releases an unrelated lock. x/reveal drops all of the member's stakes
 (a STAKING tranche's total is adjusted, a BACKED+ tranche keeps the weight)
 and cancels the member's own PROPOSED/IN_PROGRESS contributions; x/season
-drops nomination stakes (recomputing the nominations) and display-name report
-and appeal stakes (the case stays open and settles only the other side);
+drops display-name report and appeal stakes (the case stays open and settles
+only the other side) and removes the member's support of retroactive funding
+nominations (no DREAM is locked behind that support; the nominations'
+supporter counts follow);
 x/forum closes post-conviction stakes; x/name closes the disputes the member
 filed (returning a contesting owner's stake) and zeroes the member's contest
 stakes (the dispute stays with the council and settles only the claimant).
@@ -6773,6 +6775,26 @@ Events: `member_migration_requested/accepted/cancelled/failed/objected`,
 `season_profile_migrated`, `grant_migrated` from the hooks.
 
 
+## Reading the epoch
+
+The rep epoch is `block_height / epoch_blocks`. Rep's params are several KB
+and a read costs gas per byte, so `GetCurrentEpoch`, which other modules'
+transactions reach through `GetMember`, the alias lookups and the
+per-epoch counters, does not read them: the keeper's `Params` item
+(`keeper/params_item.go`) writes a copy of `epoch_blocks` (store key
+`econ/epoch_blocks`) on every params write, and the epoch is read from it.
+Every write goes through that item, so genesis, `MsgUpdateParams`,
+`MsgUpdateOperationalParams` and migrations keep the copy in step without
+naming it. The params stay the source of truth: the copy is not exported,
+is rebuilt by `InitGenesis`, is written on running networks by the x/rep v3
+migration (before which the epoch is read from the params), and the
+`epoch-blocks-copy` invariant checks that it equals the params.
+
+A function that already holds the params computes the epoch from them
+(`epochAt`). `GetMember` and `ApplyPendingDecay` read the params only when a
+member's decay is due, and `RecentAddressesOf` dates predecessors only for a
+member who has any.
+
 ## Genesis State
 
 ```protobuf
@@ -7088,7 +7110,7 @@ full operational-params update does, is accepted.
   - The interim is written in a cache context, so a failed creation is logged and leaves nothing behind; it never blocks the completion.
 - `MaxTreasurySponsorshipSlots` (uint32, default `10`; governance only): dedicated slot pool for group/treasury sponsorships in `MsgSponsorInitiative`, preventing individual 1-SPARK accounts from squatting sponsor slots. Group sponsorship conflicts check parent and direct child bodies via `x/commons.IsGroupOrRelatedMember`, and an assignee sitting on `project.SparkFunder` is treated as self-assigned when `spark_reward > 0`.
 - `BlockReviewerAssigneeMemberStake` and `BlockReviewerProjectStake` (bool, default `false`; governance only): progressive indirect-stake conflict gates for bonded initiative reviewers. When enabled, `QualifiedReviewer` rejects reviewers holding an active `STAKE_TARGET_MEMBER` stake on the assignee or `STAKE_TARGET_PROJECT` stake on the parent project, and `CreateStake` rejects opening such a stake while the caller holds an unsettled review on a live initiative of that assignee or project.
-- **Review-fee cap & escrow decay:** Each canonical reviewer is paid a review fee at most once per initiative, and each round pays at most one fee pool, so a reject and resubmit loop pays a reviewer nothing extra and an initiative mints at most `max_review_rounds` pools. Reclaiming user-controlled refundable escrows (`MsgReclaimInitiativeBounty`, `MsgReclaimReviewBounty`, and `x/season`'s `MsgUnstakeNomination`) runs `ReleaseEscrowWithStakedDecay`, burning accrued `StakedDecayRate` for the held duration.
+- **Review-fee cap & escrow decay:** Each canonical reviewer is paid a review fee at most once per initiative, and each round pays at most one fee pool, so a reject and resubmit loop pays a reviewer nothing extra and an initiative mints at most `max_review_rounds` pools. Reclaiming user-controlled refundable escrows (`MsgReclaimInitiativeBounty`, `MsgReclaimReviewBounty`) runs `ReleaseEscrowWithStakedDecay`, burning accrued `StakedDecayRate` for the held duration.
 
 **Validation shared by both sets.** `interim_deadline_epochs` must be in
 `[1, MaxInterimDeadlineEpochs]` (3650) and `interim_deadline_epochs ×

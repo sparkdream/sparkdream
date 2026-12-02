@@ -42,14 +42,13 @@ func TestOperationalParamsPreserveSeasonTiming(t *testing.T) {
 
 // Item 11a: RetroRewardMinStakersForFullFloor linearly scales the 10K DREAM
 // Retro PGF floor in quiet seasons so a small Sybil ring cannot sweep 10K DREAM.
-func TestRetroPgfFloorScalesWithDistinctStakers(t *testing.T) {
+func TestRetroPgfFloorScalesWithDistinctSupporters(t *testing.T) {
 	f := initBeginBlockFixture(t)
 	params, err := f.keeper.Params.Get(f.ctx)
 	require.NoError(t, err)
 	params.RetroRewardBudgetMin = math.NewInt(10_000_000_000) // 10,000 DREAM
 	params.RetroRewardBudgetMax = math.NewInt(75_000_000_000)
 	params.RetroRewardMaxRecipientShare = math.LegacyOneDec() // isolate floor scaling
-	params.RetroRewardMinConviction = math.LegacyNewDec(1)
 	params.RetroRewardMinStakersForFullFloor = 10
 	require.NoError(t, f.keeper.Params.Set(f.ctx, params))
 
@@ -57,39 +56,23 @@ func TestRetroPgfFloorScalesWithDistinctStakers(t *testing.T) {
 	zero := math.ZeroInt()
 	f.repKeeper.InitiativeRewardsMinted = &zero
 
-	nominator := retroAddr("retro-nom-1")
-	staker1 := retroAddr("retro-staker-1")
-	staker2 := retroAddr("retro-staker-2")
-	f.repKeeper.SetMember(nominator, 0, nil, 0)
+	author := retroAddr("retro-author-1")
+	f.repKeeper.SetMember(author, 0, nil, 0)
 
-	// Seed 1 qualifying nomination backed by only 2 distinct stakers (2/10 = 20% floor = 2,000 DREAM).
+	// Season 2 ends with 1 qualifying nomination backed by only 2 distinct
+	// supporters (2/10 = 20% floor = 2,000 DREAM).
 	require.NoError(t, f.keeper.Season.Set(f.ctx, types.Season{
-		Number: 1, Name: "Phoenix", EndBlock: 100, Status: types.SeasonStatus_SEASON_STATUS_ENDING,
+		Number: 2, Name: "Phoenix", EndBlock: 100, Status: types.SeasonStatus_SEASON_STATUS_ENDING,
 	}))
-	nom := types.Nomination{
-		Id:           1,
-		Nominator:    nominator,
-		ContentRef:   "blog/post/1",
-		Season:       1,
-		TotalStaked:  math.LegacyNewDec(200_000_000),
-		Conviction:   math.LegacyZeroDec(),
-		RewardAmount: math.LegacyZeroDec(),
-	}
-	require.NoError(t, f.keeper.SetNomination(f.ctx, nom))
-	require.NoError(t, f.keeper.NominationStake.Set(f.ctx, "1/"+staker1, types.NominationStake{
-		NominationId: 1, Staker: staker1, Amount: math.LegacyNewDec(100_000_000), StakedAtBlock: 0,
-	}))
-	require.NoError(t, f.keeper.NominationStake.Set(f.ctx, "1/"+staker2, types.NominationStake{
-		NominationId: 1, Staker: staker2, Amount: math.LegacyNewDec(100_000_000), StakedAtBlock: 0,
-	}))
-	// Seed historical stakes from an unrelated nomination (id 999) to verify
-	// prefix-bounded scanning never counts historical stakes toward this season's floor.
-	for i := 0; i < 15; i++ {
-		histStaker := retroAddr("hist-staker-" + string(rune('a'+i)))
-		require.NoError(t, f.keeper.NominationStake.Set(f.ctx, "999/"+histStaker, types.NominationStake{
-			NominationId: 999, Staker: histStaker, Amount: math.LegacyNewDec(100_000_000), StakedAtBlock: 0,
-		}))
-	}
+	seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{
+		Id: 1, Nominator: retroAddr("retro-nom-1"), Author: author, ContentRef: "blog/post/1", Season: 2,
+	}, supporterAddrs("retro-supporter", 2)...)
+	// Season 1's nomination 999 had 15 supporters: the floor counts the
+	// ending season's support only, never history.
+	seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{
+		Id: 999, Nominator: retroAddr("retro-nom-1"), Author: author, ContentRef: "blog/post/999", Season: 1,
+	}, supporterAddrs("hist-supporter", 15)...)
+	requireNominationSupportInvariant(t, f.ctx, f.keeper)
 	f.ctx = f.ctx.WithBlockHeight(200000)
 	require.NoError(t, f.keeper.SeasonTransitionState.Set(f.ctx, types.SeasonTransitionState{
 		Phase: types.TransitionPhase_TRANSITION_PHASE_RETRO_REWARDS,
@@ -97,55 +80,69 @@ func TestRetroPgfFloorScalesWithDistinctStakers(t *testing.T) {
 
 	require.NoError(t, f.keeper.BeginBlocker(f.ctx))
 
-	// 2 distinct stakers / 10 required = 20% of 10,000 DREAM = 2,000 DREAM
-	// (the 15 historical stakes on nomination 999 must not inflate the count).
-	require.Equal(t, int64(2_000_000_000), f.repKeeper.Balances[nominator].Int64())
+	// 2 distinct supporters / 10 required = 20% of 10,000 DREAM = 2,000 DREAM
+	// (the 15 historical supporters of nomination 999 must not inflate the
+	// count).
+	require.Equal(t, int64(2_000_000_000), f.repKeeper.Balances[author].Int64())
 }
 
-// The floor counts distinct external stakers: a staker who is the nominator
-// or the recorded author of any qualifying nomination is not external, so
-// members who nominate each other's content and stake on each other's
-// nominations do not unlock the floor for themselves.
-func TestRetroPgfFloorCountsOnlyExternalStakers(t *testing.T) {
+// The floor counts distinct outside supporters: a supporter whose support
+// does not count, or who is the author of any qualifying nomination, is not
+// outside, so authors who support each other's content in a circle do not
+// unlock the floor for themselves. Support goes through MsgNominate.
+func TestRetroPgfFloorCountsOnlyOutsideSupporters(t *testing.T) {
 	const floor = int64(10_000_000_000) // 10,000 DREAM
-	nomA, nomB := retroAddr("retro-nom-a"), retroAddr("retro-nom-b")
-	authorA := retroAddr("retro-author-a")
+	authorA, authorB, authorC := retroAddr("retro-author-a"), retroAddr("retro-author-b"), retroAddr("retro-author-c")
 	out1, out2 := retroAddr("retro-out-1"), retroAddr("retro-out-2")
+	// Posts 1, 2 and 3 are by authors A, B and C.
+	posts := map[uint64]string{1: authorA, 2: authorB, 3: authorC}
 
-	type stake struct {
-		nomination uint64
-		staker     string
+	type support struct {
+		post      uint64
+		supporter string
 	}
 	tests := []struct {
-		name   string
-		stakes []stake
-		// wantExternal of the 10 required; the budget is floor * n / 10.
-		wantExternal int64
+		name     string
+		supports []support
+		// wantOutside of the 10 required; the budget is floor * n / 10.
+		wantOutside int64
 	}{
 		{
-			name:         "two outside stakers",
-			stakes:       []stake{{1, out1}, {2, out2}},
-			wantExternal: 2,
+			name:        "two outside supporters",
+			supports:    []support{{1, out1}, {2, out2}},
+			wantOutside: 2,
 		},
 		{
-			name:         "nominators staking on each other's nominations are not external",
-			stakes:       []stake{{1, nomB}, {2, nomA}},
-			wantExternal: 0,
+			name:        "authors supporting each other in a circle are not outside",
+			supports:    []support{{1, authorB}, {2, authorC}, {3, authorA}},
+			wantOutside: 0,
 		},
 		{
-			name:         "a ring plus one outside staker counts one",
-			stakes:       []stake{{1, nomB}, {2, nomA}, {2, out1}},
-			wantExternal: 1,
+			name:        "a circle plus one outside supporter counts one",
+			supports:    []support{{1, authorB}, {2, authorC}, {3, authorA}, {2, out1}},
+			wantOutside: 1,
 		},
 		{
-			name:         "the author of one qualifying nomination staking on another is not external",
-			stakes:       []stake{{2, authorA}, {1, out1}},
-			wantExternal: 1,
+			name:        "an author whose own content does not qualify is outside",
+			supports:    []support{{3, authorC}, {1, authorC}, {2, out1}},
+			wantOutside: 2,
 		},
 		{
-			name:         "one outside staker on two nominations counts once",
-			stakes:       []stake{{1, out1}, {2, out1}},
-			wantExternal: 1,
+			name: "traded support is not outside support",
+			// A and B support each other, so neither counts; post 1 has no
+			// other supporter and does not qualify, post 2 has out1.
+			supports:    []support{{2, authorA}, {1, authorB}, {2, out1}},
+			wantOutside: 1,
+		},
+		{
+			name:        "an author's own support is not outside support",
+			supports:    []support{{1, authorA}, {1, out1}},
+			wantOutside: 1,
+		},
+		{
+			name:        "one outside supporter on two nominations counts once",
+			supports:    []support{{1, out1}, {2, out1}},
+			wantOutside: 1,
 		},
 	}
 
@@ -157,52 +154,40 @@ func TestRetroPgfFloorCountsOnlyExternalStakers(t *testing.T) {
 			params.RetroRewardBudgetMin = math.NewInt(floor)
 			params.RetroRewardBudgetMax = math.NewInt(75_000_000_000)
 			params.RetroRewardMaxRecipientShare = math.LegacyOneDec() // isolate floor scaling
-			params.RetroRewardMinConviction = math.LegacyNewDec(1)
 			params.RetroRewardMinStakersForFullFloor = 10
 			require.NoError(t, f.keeper.Params.Set(f.ctx, params))
 			zero := math.ZeroInt()
 			f.repKeeper.InitiativeRewardsMinted = &zero
-			f.repKeeper.SetMember(nomA, 0, nil, 0)
-			f.repKeeper.SetMember(nomB, 0, nil, 0)
+			authors := []string{authorA, authorB, authorC}
+			for _, m := range append([]string{out1, out2}, authors...) {
+				f.repKeeper.SetMember(m, 0, nil, 0)
+			}
+			f.keeper.SetBlogKeeper(stubBlog{authors: posts})
 
 			require.NoError(t, f.keeper.Season.Set(f.ctx, types.Season{
-				Number: 1, Name: "Phoenix", EndBlock: 100, Status: types.SeasonStatus_SEASON_STATUS_ENDING,
+				Number: 1, Name: "Phoenix", EndBlock: 100, Status: types.SeasonStatus_SEASON_STATUS_NOMINATION,
 			}))
-			staked := map[uint64]int64{}
-			for _, s := range tc.stakes {
-				staked[s.nomination] += 100_000_000
+			for _, s := range tc.supports {
+				nominate(t, f, fmt.Sprintf("blog/post/%d", s.post), s.supporter)
 			}
-			for id, nom := range map[uint64]types.Nomination{
-				1: {Id: 1, Nominator: nomA, Author: authorA, ContentRef: "blog/post/1"},
-				2: {Id: 2, Nominator: nomB, ContentRef: "blog/post/2"},
-			} {
-				nom.Season = 1
-				nom.TotalStaked = math.LegacyNewDec(staked[id])
-				nom.Conviction = math.LegacyZeroDec()
-				nom.RewardAmount = math.LegacyZeroDec()
-				require.NoError(t, f.keeper.SetNomination(f.ctx, nom))
-			}
-			for _, s := range tc.stakes {
-				require.NoError(t, f.keeper.NominationStake.Set(f.ctx, fmt.Sprintf("%d/%s", s.nomination, s.staker), types.NominationStake{
-					NominationId: s.nomination, Staker: s.staker, Amount: math.LegacyNewDec(100_000_000), StakedAtBlock: 0,
-				}))
-			}
+			requireNominationSupportInvariant(t, f.ctx, f.keeper)
+
 			f.ctx = f.ctx.WithBlockHeight(200000)
-			require.NoError(t, f.keeper.SeasonTransitionState.Set(f.ctx, types.SeasonTransitionState{
-				Phase: types.TransitionPhase_TRANSITION_PHASE_RETRO_REWARDS,
-			}))
+			endingSeason(t, f, 1)
 			require.NoError(t, f.keeper.BeginBlocker(f.ctx))
+			requireTransitionPhase(t, f, types.TransitionPhase_TRANSITION_PHASE_SNAPSHOT)
 
 			paid := math.ZeroInt()
-			for _, nominator := range []string{nomA, nomB} {
-				if b, ok := f.repKeeper.Balances[nominator]; ok {
-					paid = paid.Add(b)
-				}
+			for _, author := range authors {
+				paid = paid.Add(f.repKeeper.Balances[author])
 			}
-			want := floor * tc.wantExternal / 10
+			for _, outsider := range []string{out1, out2} {
+				require.True(t, f.repKeeper.Balances[outsider].IsZero(), "supporters are not paid")
+			}
+			want := floor * tc.wantOutside / 10
 			// Each nomination's share is truncated to whole micro-DREAM.
 			require.LessOrEqual(t, paid.Int64(), want)
-			require.GreaterOrEqual(t, paid.Int64(), want-2)
+			require.GreaterOrEqual(t, paid.Int64(), want-3)
 		})
 	}
 }

@@ -433,10 +433,7 @@ func (k Keeper) CheckAndTrackEpochMint(ctx context.Context, amount math.Int) err
 		return fmt.Errorf("max_dream_mint_per_epoch must be a positive value (got %v)", params.MaxDreamMintPerEpoch)
 	}
 
-	currentEpoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return err
-	}
+	currentEpoch := epochAt(ctx, params)
 
 	trackedEpoch, err := k.EpochMintedEpoch.Get(ctx)
 	if err != nil && !errors.Is(err, collections.ErrNotFound) {

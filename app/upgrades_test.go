@@ -24,6 +24,7 @@ import (
 	forumkeeper "sparkdream/x/forum/keeper"
 	forumtypes "sparkdream/x/forum/types"
 	futarchytypes "sparkdream/x/futarchy/types"
+	repkeeper "sparkdream/x/rep/keeper"
 	reptypes "sparkdream/x/rep/types"
 	seasontypes "sparkdream/x/season/types"
 	servicetypes "sparkdream/x/service/types"
@@ -447,7 +448,11 @@ func TestUpgradeSetsRoleBondLimits(t *testing.T) {
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
 	for _, name := range modules {
-		require.Equal(t, uint64(2), after[name], name)
+		want := uint64(2)
+		if name == reptypes.ModuleName {
+			want = 3 // RunMigrations goes on to v3: the epoch_blocks copy
+		}
+		require.Equal(t, want, after[name], name)
 	}
 
 	gotForum, err := app.ForumKeeper.Params.Get(ctx)
@@ -567,8 +572,10 @@ func TestUpgradeSetsPerMemberLimits(t *testing.T) {
 
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
-	require.Equal(t, uint64(2), after[reptypes.ModuleName])
-	require.Equal(t, uint64(2), after[seasontypes.ModuleName])
+	require.Equal(t, uint64(3), after[reptypes.ModuleName]) // v2 -> v3: the epoch_blocks copy
+	// RunMigrations takes a module to the binary's version: x/season is at
+	// v3 since nominations became one member, one voice.
+	require.Equal(t, uint64(3), after[seasontypes.ModuleName])
 	require.Equal(t, uint64(2), after[federationtypes.ModuleName])
 
 	gotRep, err := app.RepKeeper.Params.Get(ctx)
@@ -664,7 +671,14 @@ func TestUpgradeSetsPreUpgradeHardening(t *testing.T) {
 		futarchytypes.ModuleName,
 		shieldtypes.ModuleName,
 	} {
-		require.Equal(t, uint64(2), after[mod], mod)
+		want := uint64(2)
+		switch mod {
+		case seasontypes.ModuleName:
+			want = 3 // v2 -> v3: nominations as one member, one voice
+		case reptypes.ModuleName:
+			want = 3 // v2 -> v3: the epoch_blocks copy beside the params
+		}
+		require.Equal(t, want, after[mod], mod)
 	}
 
 	gotRep, err := app.RepKeeper.Params.Get(ctx)
@@ -705,4 +719,137 @@ func TestUpgradeSetsPreUpgradeHardening(t *testing.T) {
 	require.Equal(t, uint32(2), reg.MinTrustLevel)
 	require.Equal(t, shieldtypes.NullifierScopeType_NULLIFIER_SCOPE_EPOCH, reg.NullifierScopeType)
 	require.Equal(t, shieldtypes.ShieldBatchMode_SHIELD_BATCH_MODE_EITHER, reg.BatchMode)
+}
+
+// scanner-session-profile on a chain whose x/season is still at v2 turns
+// DREAM-staked nominations into nominations with supporters: every stake is
+// unlocked back to its staker, the nominator of a current-season nomination
+// becomes its first supporter, and the new params are set.
+func TestUpgradeMovesNominationsToSupport(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
+		WithHeaderInfo(header.Info{Height: 10})
+
+	require.NoError(t, app.RepKeeper.Params.Set(ctx, reptypes.DefaultParams()))
+
+	member := func(name string) sdk.AccAddress {
+		addr := sdk.AccAddress(name)
+		bal, staked, lifetime := math.NewInt(100_000_000), math.ZeroInt(), math.ZeroInt()
+		require.NoError(t, app.RepKeeper.Member.Set(ctx, addr.String(), reptypes.Member{
+			Address:        addr.String(),
+			Status:         reptypes.MemberStatus_MEMBER_STATUS_ACTIVE,
+			DreamBalance:   &bal,
+			StakedDream:    &staked,
+			LifetimeEarned: &lifetime,
+			TrustLevel:     reptypes.TrustLevel_TRUST_LEVEL_ESTABLISHED,
+		}))
+		return addr
+	}
+	nominator := member("upgrade_nominator___")
+	author := member("upgrade_author______")
+	staker := member("upgrade_staker______")
+
+	// The season is in its nomination window, with one nomination the old
+	// way: opened by the nominator, 40 DREAM staked on it by a third member.
+	season := seasontypes.Season{
+		Number:   3,
+		Name:     "Season 3",
+		EndBlock: 100_000,
+		Status:   seasontypes.SeasonStatus_SEASON_STATUS_NOMINATION,
+	}
+	require.NoError(t, app.SeasonKeeper.Season.Set(ctx, season))
+	require.NoError(t, app.SeasonKeeper.SetNomination(ctx, seasontypes.Nomination{
+		Id:           1,
+		Nominator:    nominator.String(),
+		ContentRef:   "blog/post/1",
+		Season:       season.Number,
+		RewardAmount: math.LegacyZeroDec(),
+		Author:       author.String(),
+	}))
+	require.NoError(t, app.SeasonKeeper.NominationSeq.Set(ctx, 1))
+	stake := math.NewInt(40_000_000)
+	require.NoError(t, app.RepKeeper.LockDREAM(ctx, staker, stake))
+	require.NoError(t, app.SeasonKeeper.NominationStake.Set(ctx, "1/"+staker.String(), seasontypes.NominationStake{
+		NominationId: 1,
+		Staker:       staker.String(),
+		Amount:       math.LegacyNewDecFromInt(stake),
+	}))
+	locked, err := app.RepKeeper.GetMember(ctx, staker)
+	require.NoError(t, err)
+	require.True(t, locked.StakedDream.Equal(stake))
+
+	// Params as a network at v2 holds them: the new ones decode as zero.
+	seasonParams := seasontypes.DefaultParams()
+	seasonParams.NominationMinTrustLevel = seasontypes.LegacyNominationMinTrustLevel
+	seasonParams.RetroRewardMinSupporters = 0
+	seasonParams.XpNomination = 0
+	require.NoError(t, app.SeasonKeeper.Params.Set(ctx, seasonParams))
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[seasontypes.ModuleName] = 2
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "scanner-session-profile", Height: 10}))
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(3), after[seasontypes.ModuleName])
+
+	// The stake is back with its staker and its record is gone.
+	unlocked, err := app.RepKeeper.GetMember(ctx, staker)
+	require.NoError(t, err)
+	require.True(t, unlocked.StakedDream.IsZero(), "staked DREAM after the upgrade: %s", unlocked.StakedDream)
+	has, err := app.SeasonKeeper.NominationStake.Has(ctx, "1/"+staker.String())
+	require.NoError(t, err)
+	require.False(t, has)
+
+	// The nominator is the nomination's first supporter.
+	nom, err := app.SeasonKeeper.Nomination.Get(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), nom.SupporterCount)
+	require.Equal(t, uint64(1), nom.TotalSupporters)
+	id, err := app.SeasonKeeper.NominationIDByRef.Get(ctx, collections.Join(season.Number, "blog/post/1"))
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), id)
+
+	gotSeason, err := app.SeasonKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, gotSeason.Validate())
+	require.Equal(t, seasontypes.DefaultRetroRewardMinSupporters, gotSeason.RetroRewardMinSupporters)
+	require.Equal(t, seasontypes.DefaultXpNomination, gotSeason.XpNomination)
+	require.Equal(t, seasontypes.DefaultNominationMinTrustLevel, gotSeason.NominationMinTrustLevel)
+}
+
+// scanner-session-profile on a chain whose x/rep is still at v2 writes the
+// copy of epoch_blocks that GetCurrentEpoch reads (x/rep v3). Before it the
+// epoch comes from the params, so the answer does not change, only the gas.
+func TestUpgradeWritesRepEpochBlocksCopy(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 1000}).
+		WithHeaderInfo(header.Info{Height: 1000})
+
+	params := reptypes.DefaultParams()
+	params.EpochBlocks = 40
+	require.NoError(t, app.RepKeeper.Params.Set(ctx, params))
+	// A store written by a v2 binary has no copy.
+	ctx.KVStore(app.GetKey(reptypes.StoreKey)).Delete(reptypes.EpochBlocksKey)
+	invariant := repkeeper.EpochBlocksCopyInvariant(app.RepKeeper)
+	_, broken := invariant(ctx)
+	require.True(t, broken, "no copy before the upgrade")
+	epoch, err := app.RepKeeper.GetCurrentEpoch(ctx)
+	require.NoError(t, err)
+	require.Equal(t, int64(25), epoch, "read from the params until the copy exists")
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[reptypes.ModuleName] = 2
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "scanner-session-profile", Height: 1000}))
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(3), after[reptypes.ModuleName])
+	_, broken = invariant(ctx)
+	require.False(t, broken, "the upgrade writes the copy")
+	epoch, err = app.RepKeeper.GetCurrentEpoch(ctx)
+	require.NoError(t, err)
+	require.Equal(t, int64(25), epoch)
 }

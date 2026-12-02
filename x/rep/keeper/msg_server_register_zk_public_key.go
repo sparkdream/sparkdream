@@ -114,10 +114,7 @@ func (k Keeper) scheduleZkKeyActivation(ctx context.Context, member *types.Membe
 	if applyCooldown && !member.ZkKeyCooldownExempt && member.ZkKeyChanged && member.LastZkKeyChangeSeason == season {
 		return errorsmod.Wrapf(types.ErrZkKeyCooldown, "already changed in season %d", season)
 	}
-	epoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return err
-	}
+	epoch := epochAt(ctx, params)
 	member.PendingZkPublicKey = newKey
 	member.ZkKeyActivatesAtEpoch = epoch + params.ZkKeyActivationDelay
 	member.ZkKeyChanged = true

@@ -24,6 +24,7 @@ func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
 	ir.RegisterRoute(types.ModuleName, "season-caps-not-exceeded", SeasonCapsNotExceededInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "project-spark-escrow", ProjectSparkEscrowInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "sponsorship-escrow", SponsorshipEscrowInvariant(k))
+	ir.RegisterRoute(types.ModuleName, "epoch-blocks-copy", EpochBlocksCopyInvariant(k))
 }
 
 // SeasonalPoolDenominatorInvariant: SeasonalPoolTotalStaked must equal the sum
@@ -271,5 +272,30 @@ func SponsorshipEscrowInvariant(k Keeper) sdk.Invariant {
 			problems += fmt.Sprintf("escrow holds %s, sponsors are owed %s\n", held, owed)
 		}
 		return sdk.FormatInvariant(types.ModuleName, route, problems), problems != ""
+	}
+}
+
+// EpochBlocksCopyInvariant: the copy of epoch_blocks that GetCurrentEpoch
+// reads (params_item.go) equals params.epoch_blocks. Every params write sets
+// both, so a difference means a write went around paramsItem.Set.
+func EpochBlocksCopyInvariant(k Keeper) sdk.Invariant {
+	const route = "epoch-blocks-copy"
+	return func(ctx sdk.Context) (string, bool) {
+		params, err := k.Params.Get(ctx)
+		if err != nil {
+			return sdk.FormatInvariant(types.ModuleName, route, fmt.Sprintf("failed to read params: %v", err)), true
+		}
+		stored, found, err := k.Params.storedEpochBlocks(ctx)
+		if err != nil {
+			return sdk.FormatInvariant(types.ModuleName, route, fmt.Sprintf("failed to read the epoch_blocks copy: %v", err)), true
+		}
+		if !found {
+			return sdk.FormatInvariant(types.ModuleName, route, "no epoch_blocks copy"), true
+		}
+		if stored != params.EpochBlocks {
+			return sdk.FormatInvariant(types.ModuleName, route,
+				fmt.Sprintf("epoch_blocks copy %d, params hold %d", stored, params.EpochBlocks)), true
+		}
+		return sdk.FormatInvariant(types.ModuleName, route, ""), false
 	}
 }

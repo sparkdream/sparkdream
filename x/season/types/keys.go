@@ -100,14 +100,35 @@ var (
 )
 
 var (
-	// NominationsByRefKey marks (season, content_ref) as nominated, so
-	// Nominate's duplicate check is one read (SEA-20). Rebuilt at
-	// InitGenesis.
+	// NominationsByRefKey is the (season, content_ref) set that marked a
+	// ref as nominated before nominations took support. The x/season v3
+	// migration empties it; NominationIDByRefKey replaces it.
 	NominationsByRefKey = collections.NewPrefix("nomination/byRef/")
 
-	// NominationCountKey counts nominations per (season, nominator) for
-	// the max_nominations_per_member cap (SEA-20). Rebuilt at InitGenesis.
+	// NominationIDByRefKey maps (season, content_ref) to the nomination of
+	// that content, so Nominate finds the nomination to support in one
+	// read. Rebuilt at InitGenesis.
+	NominationIDByRefKey = collections.NewPrefix("nomination/idByRef/")
+
+	// NominationCountByNominatorKey counts the nominations a member holds
+	// per (season, member), one per support record, for the
+	// max_nominations_per_member cap. Rebuilt at InitGenesis.
 	NominationCountByNominatorKey = collections.NewPrefix("nomination/countBy/")
+
+	// NominationSupportKey holds members' support of nominations:
+	// (nominationID, supporter).
+	NominationSupportKey = collections.NewPrefix("nominationSupport/value/")
+	// NominationSupportsBySupporterKey indexes support by supporter, read
+	// by the zeroing hook.
+	NominationSupportsBySupporterKey = collections.NewPrefix("nominationSupport/bySupporter/")
+	// NominationSupportPairKey maps (season, supporter, author) to the
+	// nomination through which the supporter backs that author: one voice
+	// per author, and the lookup that finds traded support. Rebuilt at
+	// InitGenesis.
+	NominationSupportPairKey = collections.NewPrefix("nominationSupport/pair/")
+	// NominationXpGrantsKey counts the XP grants for nominations per
+	// (season, member).
+	NominationXpGrantsKey = collections.NewPrefix("nominationSupport/xpGrants/")
 )
 
 var (

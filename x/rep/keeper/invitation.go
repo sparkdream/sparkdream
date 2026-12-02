@@ -133,10 +133,7 @@ func (k Keeper) CreateInvitation(ctx context.Context, inviter, invitee sdk.AccAd
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	currentTime := sdkCtx.BlockTime().Unix()
 
-	currentEpoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return 0, err
-	}
+	currentEpoch := epochAt(ctx, params)
 
 	// The accountability / referral window is counted in epochs, which follow
 	// block height (REP-E-16). The unix-time fields are display estimates at

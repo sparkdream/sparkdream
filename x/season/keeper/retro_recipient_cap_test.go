@@ -11,31 +11,27 @@ import (
 	"sparkdream/x/season/types"
 )
 
-// retroCapSetup puts the season in RETRO_REWARDS with one matured nomination
-// per entry of nominators (equal stakes) and 100,000 DREAM of initiative
-// minting, so the budget is 25,000 DREAM and the default per-member cap
-// (0.2) is 5,000 DREAM.
-func retroCapSetup(t *testing.T, f *beginBlockFixture, nominators []string) {
+// retroCapSetup puts the season in RETRO_REWARDS with one nomination per
+// entry of authors (each backed by one supporter of its own, nominated by a
+// third member) and 100,000 DREAM of initiative minting, so the budget is
+// 25,000 DREAM and the default per-member cap (0.2) is 5,000 DREAM.
+func retroCapSetup(t *testing.T, f *beginBlockFixture, authors []string) {
 	t.Helper()
 	require.NoError(t, f.keeper.Season.Set(f.ctx, types.Season{
 		Number: 1, Name: "Phoenix", EndBlock: 100, Status: types.SeasonStatus_SEASON_STATUS_ENDING,
 	}))
-	const stake = 100_000_000
-	for i, addr := range nominators {
-		f.repKeeper.SetMember(addr, 0, nil, 0)
+	for i, author := range authors {
+		f.repKeeper.SetMember(author, 0, nil, 0)
 		id := uint64(i + 1)
-		require.NoError(t, f.keeper.SetNomination(f.ctx, types.Nomination{
-			Id: id, Nominator: addr, ContentRef: fmt.Sprintf("blog/post/%d", id), Season: 1,
-			TotalStaked: math.LegacyNewDec(stake), Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec(),
-		}))
-		staker := sdk.AccAddress([]byte(fmt.Sprintf("zenith%d_________", i))).String()
-		require.NoError(t, f.keeper.NominationStake.Set(f.ctx, fmt.Sprintf("%d/%s", id, staker), types.NominationStake{
-			NominationId: id, Staker: staker, Amount: math.LegacyNewDec(stake), StakedAtBlock: 0,
-		}))
+		seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{
+			Id: id, Nominator: retroAddr(fmt.Sprintf("nova-%d", i)), Author: author,
+			ContentRef: fmt.Sprintf("blog/post/%d", id), Season: 1,
+		}, retroAddr(fmt.Sprintf("zenith-%d", i)))
 	}
+	requireNominationSupportInvariant(t, f.ctx, f.keeper)
 	base := math.NewInt(100_000_000_000)
 	f.repKeeper.InitiativeRewardsMinted = &base
-	f.ctx = f.ctx.WithBlockHeight(200000) // all stakes fully matured
+	f.ctx = f.ctx.WithBlockHeight(200000)
 	require.NoError(t, f.keeper.SeasonTransitionState.Set(f.ctx, types.SeasonTransitionState{
 		Phase: types.TransitionPhase_TRANSITION_PHASE_RETRO_REWARDS,
 	}))
@@ -47,9 +43,9 @@ func retroAddr(name string) string {
 
 const retroCap = int64(5_000_000_000) // 0.2 of the 25,000 DREAM budget
 
-// The only nominator of a quiet season is paid their share of the budget,
-// not the budget.
-func TestRetroRecipientCap_LoneNominator(t *testing.T) {
+// The only rewarded author of a quiet season is paid their share of the
+// budget, not the budget.
+func TestRetroRecipientCap_LoneAuthor(t *testing.T) {
 	f := initBeginBlockFixture(t)
 	phoenix := retroAddr("phoenix")
 	retroCapSetup(t, f, []string{phoenix})
@@ -58,8 +54,8 @@ func TestRetroRecipientCap_LoneNominator(t *testing.T) {
 	require.Equal(t, retroCap, f.repKeeper.Balances[phoenix].Int64())
 }
 
-// The cap is per member, across all of their nominations: a member cannot
-// collect more by nominating several items.
+// The cap is per author, across all the nominations of their content: an
+// author cannot collect more by having several items nominated.
 func TestRetroRecipientCap_AcrossOneMembersNominations(t *testing.T) {
 	f := initBeginBlockFixture(t)
 	phoenix, aurora := retroAddr("phoenix"), retroAddr("aurora")
@@ -70,7 +66,7 @@ func TestRetroRecipientCap_AcrossOneMembersNominations(t *testing.T) {
 	require.Equal(t, retroCap, f.repKeeper.Balances[phoenix].Int64(), "two nominations, one cap")
 	require.Equal(t, retroCap, f.repKeeper.Balances[aurora].Int64())
 
-	// The second nomination of the capped member is recorded as a zero
+	// The second nomination of the capped author is recorded as a zero
 	// reward, never queued for retry.
 	second, err := f.keeper.Nomination.Get(f.ctx, 2)
 	require.NoError(t, err)
@@ -79,8 +75,8 @@ func TestRetroRecipientCap_AcrossOneMembersNominations(t *testing.T) {
 	require.Equal(t, 1, countEvents(f.ctx, "retro_reward_zero"))
 }
 
-// A nomination filed under a member's earlier address counts against the
-// same member.
+// Content authored under a member's earlier address counts against the same
+// member.
 func TestRetroRecipientCap_FollowsMigratedMember(t *testing.T) {
 	f := initBeginBlockFixture(t)
 	phoenix, old := retroAddr("phoenix"), retroAddr("phoenix-old")

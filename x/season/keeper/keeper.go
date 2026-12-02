@@ -58,22 +58,26 @@ type Keeper struct {
 	DisplayNameAppealStake    *collections.IndexedMap[string, types.DisplayNameAppealStake, DisplayNameAppealStakeIndexes]
 	NominationSeq             collections.Sequence
 	Nomination                collections.Map[uint64, types.Nomination]
-	NominationStake           *collections.IndexedMap[string, types.NominationStake, NominationStakeIndexes] // key: "nominationId/staker"
-	RetroRewardRecord         collections.Map[string, types.RetroRewardRecord]                               // key: "season/nominationId"
-	TransitionAborts          collections.Map[uint64, uint64]                                                // season -> aborts so far
-	PruneCursor               collections.Map[string, string]                                                // collection -> last pruned key (SEA-11)
-	NominationsBySeason       collections.KeySet[collections.Pair[uint64, uint64]]                           // (season, nominationID)
-	ModerationQueue           collections.KeySet[collections.Pair[int64, string]]                            // (moderated_at, member), active + unappealed only
-	AppealQueue               collections.KeySet[collections.Pair[int64, string]]                            // (appealed_at, member), active + appealed only (SEA-23)
-	RetroPayoutRetry          collections.KeySet[collections.Pair[uint64, uint64]]                           // (season, nominationID), failed payouts (SEA-21)
-	PendingSeasonalPoolInit   collections.Item[uint64]                                                       // season whose rep pool init is owed (SEA-22)
-	UsernameOwner             collections.Map[string, string]                                                // lowercase username -> member (SEA-28)
-	NominationsByRef          collections.KeySet[collections.Pair[uint64, string]]                           // (season, content_ref) (SEA-20)
-	NominationCountBy         collections.Map[collections.Pair[uint64, string], uint64]                      // (season, nominator) -> count (SEA-20)
-	ModerationRetryQueue      collections.KeySet[collections.Pair[int64, string]]                            // (auto_resolve_retry_at, member), failed auto-resolutions (SEA-09)
-	SeasonStatsCounters       collections.Map[uint64, types.SeasonStatsCounters]                             // past season -> final aggregates (SEA-35)
-	CurrentSeasonStats        collections.Item[types.SeasonStatsCounters]                                    // current season's running aggregates (SEA-35)
-	PendingVoteQuestProgress  collections.KeySet[collections.Pair[string, uint64]]                           // (member, proposal) votes not yet applied to quest objectives (SEA-103)
+	NominationStake           *collections.IndexedMap[string, types.NominationStake, NominationStakeIndexes]                               // key: "nominationId/staker"; legacy, emptied by the v3 migration
+	RetroRewardRecord         collections.Map[string, types.RetroRewardRecord]                                                             // key: "season/nominationId"
+	TransitionAborts          collections.Map[uint64, uint64]                                                                              // season -> aborts so far
+	PruneCursor               collections.Map[string, string]                                                                              // collection -> last pruned key (SEA-11)
+	NominationsBySeason       collections.KeySet[collections.Pair[uint64, uint64]]                                                         // (season, nominationID)
+	ModerationQueue           collections.KeySet[collections.Pair[int64, string]]                                                          // (moderated_at, member), active + unappealed only
+	AppealQueue               collections.KeySet[collections.Pair[int64, string]]                                                          // (appealed_at, member), active + appealed only (SEA-23)
+	RetroPayoutRetry          collections.KeySet[collections.Pair[uint64, uint64]]                                                         // (season, nominationID), failed payouts (SEA-21)
+	PendingSeasonalPoolInit   collections.Item[uint64]                                                                                     // season whose rep pool init is owed (SEA-22)
+	UsernameOwner             collections.Map[string, string]                                                                              // lowercase username -> member (SEA-28)
+	NominationsByRef          collections.KeySet[collections.Pair[uint64, string]]                                                         // (season, content_ref); legacy, emptied by the v3 migration
+	NominationIDByRef         collections.Map[collections.Pair[uint64, string], uint64]                                                    // (season, content_ref) -> nomination id
+	NominationCountBy         collections.Map[collections.Pair[uint64, string], uint64]                                                    // (season, member) -> nominations held (SEA-20)
+	NominationSupport         *collections.IndexedMap[collections.Pair[uint64, string], types.NominationSupport, NominationSupportIndexes] // (nominationID, supporter)
+	NominationSupportPair     collections.Map[collections.Triple[uint64, string, string], uint64]                                          // (season, supporter, author) -> nomination id
+	NominationXpGrants        collections.Map[collections.Pair[uint64, string], uint64]                                                    // (season, member) -> XP grants for nominations
+	ModerationRetryQueue      collections.KeySet[collections.Pair[int64, string]]                                                          // (auto_resolve_retry_at, member), failed auto-resolutions (SEA-09)
+	SeasonStatsCounters       collections.Map[uint64, types.SeasonStatsCounters]                                                           // past season -> final aggregates (SEA-35)
+	CurrentSeasonStats        collections.Item[types.SeasonStatsCounters]                                                                  // current season's running aggregates (SEA-35)
+	PendingVoteQuestProgress  collections.KeySet[collections.Pair[string, uint64]]                                                         // (member, proposal) votes not yet applied to quest objectives (SEA-103)
 
 	// Optional content-module keepers for retroactive public goods funding
 	// late holds the keepers wired after depinject (app.go Set*Keeper).
@@ -143,6 +147,14 @@ func NewKeeper(
 		NominationsByRef: collections.NewKeySet(sb, types.NominationsByRefKey, "nominationsByRef",
 			collections.PairKeyCodec(collections.Uint64Key, collections.StringKey)),
 		NominationCountBy: collections.NewMap(sb, types.NominationCountByNominatorKey, "nominationCountBy",
+			collections.PairKeyCodec(collections.Uint64Key, collections.StringKey), collections.Uint64Value),
+		NominationIDByRef: collections.NewMap(sb, types.NominationIDByRefKey, "nominationIDByRef",
+			collections.PairKeyCodec(collections.Uint64Key, collections.StringKey), collections.Uint64Value),
+		NominationSupport: collections.NewIndexedMap(sb, types.NominationSupportKey, "nominationSupport",
+			collections.PairKeyCodec(collections.Uint64Key, collections.StringKey), codec.CollValue[types.NominationSupport](cdc), newNominationSupportIndexes(sb)),
+		NominationSupportPair: collections.NewMap(sb, types.NominationSupportPairKey, "nominationSupportPair",
+			collections.TripleKeyCodec(collections.Uint64Key, collections.StringKey, collections.StringKey), collections.Uint64Value),
+		NominationXpGrants: collections.NewMap(sb, types.NominationXpGrantsKey, "nominationXpGrants",
 			collections.PairKeyCodec(collections.Uint64Key, collections.StringKey), collections.Uint64Value),
 		ModerationRetryQueue: collections.NewKeySet(sb, types.ModerationRetryQueueKey, "moderationRetryQueue",
 			collections.PairKeyCodec(collections.Int64Key, collections.StringKey)),

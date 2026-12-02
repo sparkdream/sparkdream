@@ -97,7 +97,8 @@ func (k Keeper) syncSeasonStatus(ctx context.Context, season types.Season, maint
 }
 
 // countTransitionPhaseItems returns the number of items a phase will walk:
-// the season's nominations for RETRO_REWARDS and RETURN_NOMINATION_STAKES,
+// the season's nominations for RETRO_REWARDS (and the retired
+// RETURN_NOMINATION_STAKES),
 // season profiles for the member phases (x/rep's member set for
 // RESET_REPUTATION, which walks it), quest progress records for CLEANUP.
 func (k Keeper) countTransitionPhaseItems(ctx context.Context, phase types.TransitionPhase, seasonNumber uint64) (uint64, error) {

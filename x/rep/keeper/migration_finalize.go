@@ -40,10 +40,7 @@ func (k Keeper) FinalizeMigration(ctx context.Context, id uint64) error {
 	}
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	now := sdkCtx.BlockTime().Unix()
-	epoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return err
-	}
+	epoch := epochAt(ctx, params)
 
 	// 1. Re-verify preconditions. A member zeroed during the delay has the
 	//    migration cancelled rather than failed.

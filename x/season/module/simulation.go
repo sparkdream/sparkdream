@@ -668,34 +668,19 @@ func (am AppModule) WeightedOperations(simState module.SimulationState) []simtyp
 		seasonsimulation.SimulateMsgNominate(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
 	))
 	const (
-		opWeightMsgStakeNomination          = "op_weight_msg_stake_nomination"
-		defaultWeightMsgStakeNomination int = 50
+		opWeightMsgWithdrawNomination          = "op_weight_msg_withdraw_nomination"
+		defaultWeightMsgWithdrawNomination int = 50
 	)
 
-	var weightMsgStakeNomination int
-	simState.AppParams.GetOrGenerate(opWeightMsgStakeNomination, &weightMsgStakeNomination, nil,
+	var weightMsgWithdrawNomination int
+	simState.AppParams.GetOrGenerate(opWeightMsgWithdrawNomination, &weightMsgWithdrawNomination, nil,
 		func(_ *rand.Rand) {
-			weightMsgStakeNomination = defaultWeightMsgStakeNomination
+			weightMsgWithdrawNomination = defaultWeightMsgWithdrawNomination
 		},
 	)
 	operations = append(operations, simulation.NewWeightedOperation(
-		weightMsgStakeNomination,
-		seasonsimulation.SimulateMsgStakeNomination(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
-	))
-	const (
-		opWeightMsgUnstakeNomination          = "op_weight_msg_unstake_nomination"
-		defaultWeightMsgUnstakeNomination int = 50
-	)
-
-	var weightMsgUnstakeNomination int
-	simState.AppParams.GetOrGenerate(opWeightMsgUnstakeNomination, &weightMsgUnstakeNomination, nil,
-		func(_ *rand.Rand) {
-			weightMsgUnstakeNomination = defaultWeightMsgUnstakeNomination
-		},
-	)
-	operations = append(operations, simulation.NewWeightedOperation(
-		weightMsgUnstakeNomination,
-		seasonsimulation.SimulateMsgUnstakeNomination(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+		weightMsgWithdrawNomination,
+		seasonsimulation.SimulateMsgWithdrawNomination(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
 	))
 
 	return operations

@@ -2,8 +2,6 @@ package types
 
 import (
 	"fmt"
-
-	"cosmossdk.io/math"
 )
 
 // DefaultGenesis returns the default genesis state
@@ -216,8 +214,8 @@ func (gs GenesisState) Validate() error {
 
 // validateRelations checks cross-record consistency that the per-map
 // duplicate checks cannot see (SEA-36): memberships and invites point at
-// existing guilds, nomination stakes at existing nominations and sum to
-// their total_staked, display-name stakes at active moderations, and the
+// existing guilds, nomination support at existing nominations and adds up
+// to their supporter totals, display-name stakes at active moderations, and the
 // transition phase is a defined value.
 func (gs GenesisState) validateRelations() error {
 	guilds := make(map[uint64]Guild, len(gs.GuildList))
@@ -242,30 +240,90 @@ func (gs GenesisState) validateRelations() error {
 		}
 	}
 
+	type seasonRef struct {
+		season uint64
+		ref    string
+	}
 	noms := make(map[uint64]Nomination, len(gs.NominationList))
+	nomRefs := make(map[seasonRef]uint64, len(gs.NominationList))
 	for _, n := range gs.NominationList {
 		if _, dup := noms[n.Id]; dup {
 			return fmt.Errorf("duplicated nomination id %d", n.Id)
 		}
 		noms[n.Id] = n
+		// One nomination per content per season: the ref index holds one id.
+		ref := seasonRef{n.Season, n.ContentRef}
+		if other, dup := nomRefs[ref]; dup {
+			return fmt.Errorf("nominations %d and %d both nominate %s in season %d", other, n.Id, n.ContentRef, n.Season)
+		}
+		nomRefs[ref] = n.Id
 	}
-	sums := map[uint64]math.LegacyDec{}
-	for _, st := range gs.NominationStakeList {
-		if _, ok := noms[st.NominationId]; !ok {
-			return fmt.Errorf("nomination stake of %s references missing nomination %d", st.Staker, st.NominationId)
-		}
-		if st.Amount.IsNil() || st.Amount.IsNegative() {
-			return fmt.Errorf("nomination stake of %s on %d has an invalid amount", st.Staker, st.NominationId)
-		}
-		cur, ok := sums[st.NominationId]
+	type supportKey struct {
+		id        uint64
+		supporter string
+	}
+	type pairKey struct {
+		season            uint64
+		supporter, author string
+	}
+	seenSupport := map[supportKey]bool{}
+	seenPair := map[pairKey]uint64{}
+	totals := map[uint64]uint64{}
+	for _, sup := range gs.NominationSupportList {
+		nom, ok := noms[sup.NominationId]
 		if !ok {
-			cur = math.LegacyZeroDec()
+			return fmt.Errorf("nomination support of %s references missing nomination %d", sup.Supporter, sup.NominationId)
 		}
-		sums[st.NominationId] = cur.Add(st.Amount)
+		if sup.Supporter == "" {
+			return fmt.Errorf("nomination support on %d has no supporter", sup.NominationId)
+		}
+		if sup.Season != nom.Season {
+			return fmt.Errorf("nomination support of %s on %d is of season %d, the nomination of season %d", sup.Supporter, sup.NominationId, sup.Season, nom.Season)
+		}
+		key := supportKey{sup.NominationId, sup.Supporter}
+		if seenSupport[key] {
+			return fmt.Errorf("duplicated nomination support of %s on %d", sup.Supporter, sup.NominationId)
+		}
+		seenSupport[key] = true
+		totals[sup.NominationId]++
+		if sup.Author != nom.Author {
+			return fmt.Errorf("nomination support of %s on %d names author %q, the nomination %q", sup.Supporter, sup.NominationId, sup.Author, nom.Author)
+		}
+		// A member's support of their own content is marked self: the
+		// counting and the withdrawal both rely on it.
+		if !sup.Self && sup.Author != "" && sup.Supporter == sup.Author {
+			return fmt.Errorf("nomination support of %s on %d supports their own content but is not marked self", sup.Supporter, sup.NominationId)
+		}
+		// One voice per author per season: the pair index holds one id.
+		if !sup.Self && sup.Author != "" {
+			pair := pairKey{sup.Season, sup.Supporter, sup.Author}
+			if other, dup := seenPair[pair]; dup {
+				return fmt.Errorf("%s supports author %s twice in season %d (nominations %d and %d)", sup.Supporter, sup.Author, sup.Season, other, sup.NominationId)
+			}
+			seenPair[pair] = sup.NominationId
+		}
 	}
-	for id, sum := range sums {
-		if total := noms[id].TotalStaked; total.IsNil() || !total.Equal(sum) {
-			return fmt.Errorf("nomination %d total_staked %v does not match its stakes (%s)", id, total, sum)
+	type grantKey struct {
+		season uint64
+		member string
+	}
+	seenGrant := map[grantKey]bool{}
+	for _, g := range gs.NominationXpGrantList {
+		if g.Member == "" {
+			return fmt.Errorf("nomination XP grant of season %d has no member", g.Season)
+		}
+		key := grantKey{g.Season, g.Member}
+		if seenGrant[key] {
+			return fmt.Errorf("duplicated nomination XP grant of %s in season %d", g.Member, g.Season)
+		}
+		seenGrant[key] = true
+	}
+	for id, nom := range noms {
+		if nom.TotalSupporters != totals[id] {
+			return fmt.Errorf("nomination %d total_supporters %d does not match its %d support records", id, nom.TotalSupporters, totals[id])
+		}
+		if nom.SupporterCount > nom.TotalSupporters {
+			return fmt.Errorf("nomination %d supporter_count %d exceeds total_supporters %d", id, nom.SupporterCount, nom.TotalSupporters)
 		}
 	}
 

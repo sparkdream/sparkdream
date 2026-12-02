@@ -430,18 +430,18 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "creator"}},
 				},
 				{
-					RpcMethod:      "ListNominationStakes",
-					Use:            "list-nomination-stakes [nomination-id]",
-					Short:          "List stakes for a nomination",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "nomination_id"}},
-				},
-				{
 					RpcMethod:      "ListRetroRewardHistory",
 					Use:            "list-retro-reward-history [season]",
 					Short:          "List retroactive reward history for a season",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "season"}},
 				},
 				// this line is used by ignite scaffolding # autocli/query
+				{
+					RpcMethod:      "ListNominationSupporters",
+					Use:            "list-nomination-supporters [nomination-id]",
+					Short:          "List the members supporting a nomination, with whether each one's support counts",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "nomination_id"}},
+				},
 			},
 		},
 		Tx: &autocliv1.ServiceCommandDescriptor{
@@ -691,21 +691,16 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					RpcMethod:      "Nominate",
 					Use:            "nominate [content-ref] [rationale]",
 					Short:          "Nominate content for retroactive public goods funding",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "content_ref"}, {ProtoField: "rationale"}},
-				},
-				{
-					RpcMethod:      "StakeNomination",
-					Use:            "stake-nomination [nomination-id] [amount]",
-					Short:          "Stake DREAM on a nomination",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "nomination_id"}, {ProtoField: "amount"}},
-				},
-				{
-					RpcMethod:      "UnstakeNomination",
-					Use:            "unstake-nomination [nomination-id]",
-					Short:          "Remove DREAM stake from a nomination",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "nomination_id"}},
+					Long:           "Nominate content for retroactive public goods funding. The first nomination of a content ref opens it (with the rationale); nominating content that is already nominated adds your support to it, and the rationale is ignored.",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "content_ref"}, {ProtoField: "rationale", Optional: true}},
 				},
 				// this line is used by ignite scaffolding # autocli/tx
+				{
+					RpcMethod:      "WithdrawNomination",
+					Use:            "withdraw-nomination [nomination-id]",
+					Short:          "Withdraw your support from a nomination and free the nomination slot it used",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "nomination_id"}},
+				},
 			},
 		},
 	}

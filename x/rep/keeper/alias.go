@@ -107,9 +107,24 @@ func (k Keeper) SameMember(ctx context.Context, a, b string) bool {
 // at most MaxRecentAliases of them. It is the only form allowed inside other
 // modules' gas-tight transactions: one tombstone read plus a bounded range
 // scan of the reverse index.
+//
+// The epoch is needed only to date predecessors, so it is read only for a
+// member who has any: most members never migrate, and other modules call
+// this in their gas-tight handlers.
 func (k Keeper) RecentAddressesOf(ctx context.Context, member string) []string {
 	canonical := k.Canonical(ctx, member)
 	out := []string{canonical}
+	migrated := false
+	if err := k.MigratedFrom.Walk(ctx, collections.NewPrefixedTripleRange[string, int64, string](canonical),
+		func(collections.Triple[string, int64, string]) (bool, error) {
+			migrated = true
+			return true, nil
+		}); err != nil {
+		sdk.UnwrapSDKContext(ctx).Logger().Error("RecentAddressesOf: MigratedFrom.Walk failed", "err", err)
+	}
+	if !migrated {
+		return out
+	}
 	epoch, err := k.GetCurrentEpoch(ctx)
 	if err != nil {
 		return out

@@ -9,7 +9,7 @@ The `x/season` module manages:
 - Guilds (social units)
 - Quests (directed engagement)
 - Leaderboards
-- Retroactive public goods funding (seasonal nomination window + conviction-weighted DREAM rewards)
+- Retroactive public goods funding (seasonal nomination window; one member, one voice; DREAM rewards to the authors of the most supported content)
 
 ## Design Principles
 
@@ -147,8 +147,8 @@ enum SeasonStatus {
 
 **Lifecycle.** The live season (`Season`, a single item) runs `ACTIVE -> NOMINATION -> ENDING -> MAINTENANCE -> ENDING -> COMPLETED`:
 - `ACTIVE` from the start; `NOMINATION` once the nomination window opens.
-- `ENDING` when the transition starts (`season_transition_started`), through RETRO_REWARDS and RETURN_NOMINATION_STAKES.
-- `MAINTENANCE` while `SeasonTransitionState.maintenance_mode` is on, that is from the first batch of SNAPSHOT through RESET_XP (`maintenance_mode_started`); back to `ENDING` when TITLES begins (`maintenance_mode_ended`). The status mirrors the flag, which stays the source of truth for `IsInMaintenanceMode` (x/season's own gates and x/rep's `InMaintenanceMode`). The flag is always `TransitionPhase.IsMaintenance()` of the state's phase: the keeper derives it whenever a phase begins, and genesis `Validate` refuses a `SeasonTransitionState` whose `maintenance_mode` disagrees with its phase, since an imported stale flag would be re-derived only when a batch commits and would leave reputation moving under a SNAPSHOT that keeps failing (SEA-203). `MsgSkipTransitionPhase` moves the status with the phase; `MsgAbortSeasonTransition` restores `ACTIVE`. `ENDING` and `MAINTENANCE` both mean "transition in progress": `MsgExtendSeason`, nominations and nomination stakes refuse both.
+- `ENDING` when the transition starts (`season_transition_started`), during RETRO_REWARDS.
+- `MAINTENANCE` while `SeasonTransitionState.maintenance_mode` is on, that is from the first batch of SNAPSHOT through RESET_XP (`maintenance_mode_started`); back to `ENDING` when TITLES begins (`maintenance_mode_ended`). The status mirrors the flag, which stays the source of truth for `IsInMaintenanceMode` (x/season's own gates and x/rep's `InMaintenanceMode`). The flag is always `TransitionPhase.IsMaintenance()` of the state's phase: the keeper derives it whenever a phase begins, and genesis `Validate` refuses a `SeasonTransitionState` whose `maintenance_mode` disagrees with its phase, since an imported stale flag would be re-derived only when a batch commits and would leave reputation moving under a SNAPSHOT that keeps failing (SEA-203). `MsgSkipTransitionPhase` moves the status with the phase; `MsgAbortSeasonTransition` restores `ACTIVE`. `ENDING` and `MAINTENANCE` both mean "transition in progress": `MsgExtendSeason`, `MsgNominate` and `MsgWithdrawNomination` refuse both.
 - `COMPLETED` on the record archived into `SeasonHistory` at TRANSITION_PHASE_COMPLETE, right before the next `ACTIVE` season replaces the live item. The live season is never `COMPLETED`.
 
 ### SeasonHistory
@@ -428,63 +428,106 @@ message MemberRegistration {
 
 ### Retroactive Public Goods Nominations
 
-At the end of each season, a nomination window opens where members can nominate completed contributions — blog posts, forum answers, curated collections, initiative work, jury service — for retroactive DREAM rewards. The community stakes conviction on nominations. Top-conviction nominations receive bonus DREAM minted from the protocol.
+At the end of each season, a nomination window opens where members can nominate completed contributions — blog posts, forum answers, curated collections, initiative work, jury service — for retroactive DREAM rewards. A member nominates with one message, `MsgNominate`. Each member who nominates the same content adds one voice to it: no DREAM is staked or locked, and every member's support weighs the same. The nominations with the most supporters share the season's budget, and each reward is paid to the content's author.
 
 This rewards the unexpected contributions that were never pre-planned as initiatives: the member who wrote an incredibly helpful forum answer, the collection curator who surfaced a hidden gem, the blog post that clarified a confusing governance process. These contributions fall through the cracks of the initiative system but are exactly the public goods that make the community valuable.
 
-**Why this chain unlocks it:** The seasonal cycle creates a natural "retrospective" moment. Content conviction already provides the quality signal. The conviction math already exists. This adds a seasonal ceremony that channels conviction into retroactive rewards.
+**Why this chain unlocks it:** The seasonal cycle creates a natural "retrospective" moment. Every member joined by invitation and is accountable under x/rep, so a voice cannot be bought with tokens, and the invitation records show which members are close to an author.
+
+**Why the author is paid:** Retroactive funding exists to reward the contributor whose work turned out to be valuable. Paying the nominator would reward pointing at work instead of doing it. The member who opens a nomination gets nothing a later supporter does not get, so there is no race to nominate first.
 
 ```protobuf
+// Nomination is a piece of content put forward for retroactive public goods
+// funding. Members nominate with one message; each member who nominates the
+// same content adds one voice to it. The nominations with the most counted
+// supporters share the season's budget, paid to the content's author.
 message Nomination {
   uint64 id = 1;
-  string nominator = 2;                    // Address of the nominator
+  string nominator = 2;                    // the member who opened the nomination
   string content_ref = 3;                  // e.g. "blog/post/42", "forum/post/7", "collect/collection/3", "rep/initiative/5", "rep/jury/addr", "artifact/certificate/3/7"
   string rationale = 4;
   int64 created_at_block = 5;
   uint64 season = 6;
+  // 7, 8: the DREAM staked on the nomination and its conviction, removed
+  // when nominations became one member, one voice.
+  reserved 7, 8;
+  reserved "total_staked", "conviction";
 
-  // Conviction tracking (uses same formula as content conviction staking)
-  string total_staked = 7 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec", (gogoproto.nullable) = false];
-  string conviction = 8 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec", (gogoproto.nullable) = false];
-
-  // Reward (set during PhaseRetroRewards)
-  string reward_amount = 9 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec", (gogoproto.nullable) = false];  // DREAM minted (0 if not rewarded)
+  // Reward (set during RETRO_REWARDS)
+  string reward_amount = 9 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec", (gogoproto.nullable) = false];  // DREAM awarded (0 if not rewarded)
   bool rewarded = 10;
+  uint32 payout_attempts = 11;             // Failed payout attempts of a positive reward (SEA-21)
+  bool payout_abandoned = 12;              // Set once the payout retries are exhausted; never paid after that
+
+  // Content author resolved at Nominate (SEA-30): the member the reward is
+  // paid to. Stored so the payee and the support rules hold even when the
+  // content is later hidden and can no longer be resolved.
+  string author = 13;
+  // Number of supporters that count: every supporter except the author and
+  // members whose own content the author supports in the same season. It
+  // ranks the nomination and sets its share of the budget.
+  uint64 supporter_count = 14;
+  // Every member supporting the nomination, counted or not.
+  uint64 total_supporters = 15;
+  // The member the reward was awarded to, set at the payout: the author.
+  // Empty on a nomination awarded before the x/season v3 migration, whose
+  // reward is owed to the nominator.
+  string payee = 16;
 }
 
-// NominationStake represents a DREAM stake on a nomination.
-message NominationStake {
+// NominationSupport is one member's support of one nomination.
+message NominationSupport {
   uint64 nomination_id = 1;
-  string staker = 2;
-  string amount = 3 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec", (gogoproto.nullable) = false];
-  int64 staked_at_block = 4;
+  string supporter = 2;
+  string author = 3;                       // the nomination's content author, copied so the per-author rules need no second read
+  uint64 season = 4;
+  int64 created_at_block = 5;
+  bool self = 6;                           // true when the supporter is the content's author; that support never counts
+}
+
+// NominationXpGrant counts the XP grants a member received for nominations
+// in a season (genesis export of the per-season limit).
+message NominationXpGrant {
+  uint64 season = 1;
+  string member = 2;
+  uint64 grants = 3;
 }
 
 // RetroRewardRecord tracks the history of retroactive rewards distributed per season.
 message RetroRewardRecord {
   uint64 season = 1;
   uint64 nomination_id = 2;
-  string recipient = 3;                    // nominator address
+  string recipient = 3;                    // the content's author (the nominator for records written before the x/season v3 migration)
   string content_ref = 4;
-  string conviction = 5 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec", (gogoproto.nullable) = false];
+  // 5: the nomination's conviction, removed with the DREAM stake.
+  reserved 5;
+  reserved "conviction";
   string reward_amount = 6 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec", (gogoproto.nullable) = false];
   int64 distributed_at_block = 7;
+  uint64 supporter_count = 8;              // Counted supporters of the nomination at the payout
 }
 ```
 
-**Impact certificates:** `artifact/certificate/{class_id}/{edition_id}` nominates an x/artifact impact certificate (an edition carrying an impact claim, [x-artifact-spec.md](x-artifact-spec.md) §7.21); the ref is checked against x/artifact when it is wired. The DREAM reward goes to the nominator as for any other content and never to the certificate's holders, who are paid only in SPARK by retro funders, so DREAM never becomes tradeable through a certificate.
+`nomination.proto` also keeps the `NominationStake` message (`nomination_id`, `staker`, `amount`, `staked_at_block`). It is read only by the x/season v3 migration, which returns the DREAM that was staked on nominations before they became one member, one voice (see [chain-upgrades.md](chain-upgrades.md)).
 
-**Content eligibility:** Nominated content must have been created during the current season and must be in an active (non-hidden, non-deleted) state at nomination time. The content creator must be an active member. Self-nomination is allowed (someone might have written a great answer that nobody else thought to nominate), but self-staking on own nominations is not allowed (same anti-gaming rule as content conviction).
+**Impact certificates:** `artifact/certificate/{class_id}/{edition_id}` nominates an x/artifact impact certificate (an edition carrying an impact claim, [x-artifact-spec.md](x-artifact-spec.md) §7.21); the ref is checked against x/artifact when it is wired. The DREAM reward goes to the certificate's creator, who is the content's author as for any other content, and never to the certificate's holders, who are paid only in SPARK by retro funders, so DREAM never becomes tradeable through a certificate.
 
-**Nomination limit:** Each member may submit up to `max_nominations_per_member` nominations per season (default 5). This prevents nomination spam while allowing members to champion multiple contributions they found valuable.
+**Content eligibility:** Nominated content must have been created during the current season and must be in an active (non-hidden, non-deleted) state. The content creator (the author) must be an active member. Both are checked on every `MsgNominate`, so content hidden after it was first nominated takes no further support. Self-nomination is allowed (someone might have written a great answer that nobody else thought to nominate): the author's support is recorded and uses one of the author's nomination slots, but it never counts toward the nomination's supporter count.
 
-**Conviction staking on nominations:** During the nomination window, members stake DREAM on nominations using `MsgStakeNomination`. This uses the same linear conviction ramp as x/rep content conviction staking (`conviction(t) = stake_amount * min(1, t / (2 * half_life))`, `t` and `half_life` in blocks), with the `nomination_conviction_half_life_epochs` parameter: half weight at one half-life, full weight at two. Since the nomination window is shorter than a full season, a shorter half-life (default 3 epochs) ensures conviction can build meaningfully within the window. Stakes are returned after the season transition completes.
+**Nomination limit:** Each member may hold up to `max_nominations_per_member` nominations per season (default 5). Every support record uses one slot, whether the member opened the nomination or joined an existing one. `MsgWithdrawNomination` takes the support back and frees the slot. This prevents nomination spam while allowing members to champion multiple contributions they found valuable.
 
-**Reward distribution:** During the season transition, the top nominations by conviction score (up to `retro_reward_max_recipients`) receive DREAM rewards. The budget is calculated as `retro_reward_budget_ratio` (25%) of total DREAM minted from initiative completions that season, clamped to [`retro_reward_budget_min` (10,000 DREAM), `retro_reward_budget_max` (75,000 DREAM)]. The budget is funded from the x/rep treasury first; only the remainder (if treasury < budget) is freshly minted. Distribution is conviction-weighted: each rewarded nomination receives a share proportional to its conviction score relative to the total conviction across all rewarded nominations. A minimum conviction threshold (`retro_reward_min_conviction`) prevents low-effort nominations from receiving rewards.
+**Support rules:** Three rules decide what a member may nominate and whether the support counts (full text in [Support Rules](#support-rules)):
+1. *Independence.* A member one invitation hop from the content's author (the author's inviter, or someone the author invited) cannot nominate it.
+2. *No trading.* When two members support each other's content in the same season, neither support counts.
+3. *One voice per author.* A member supports at most one nomination of a given author per season.
 
-**Per-member share.** One member receives at most `retro_reward_max_recipient_share` (default 0.2) of the budget across all of their nominations, counted through the x/rep alias contract so a nomination filed under an earlier address counts against the same member. Nominations are paid in conviction order, so a member's strongest ones are paid first; a nomination left with nothing is recorded as a zero reward (`retro_reward_zero`). The part of the budget the cap withholds is paid to nobody: it is not divided among the other nominations, not drawn from the treasury and not minted. Without the cap, the budget floor (10,000 DREAM, paid however little work the season saw) went in full to whoever held the only eligible nominations of a quiet season; it now takes at least five members to collect it. Zero means no cap. Governance only (it is not in `SeasonOperationalParams`). The param is new, so the x/season v2 migration of the `forum-category-index` upgrade sets it on a running network.
+`Nomination.supporter_count` is the number of supports that count; `total_supporters` is every support, counted or not.
 
-**Duplicate prevention:** Only one active nomination per content reference per season. If content has already been nominated, additional nominators can stake conviction on the existing nomination rather than creating a duplicate.
+**Reward distribution:** During the season transition, the nominations with at least `retro_reward_min_supporters` counted supporters are ranked by `supporter_count`, and the top `retro_reward_max_recipients` receive DREAM rewards. The budget is calculated as `retro_reward_budget_ratio` (25%) of total DREAM minted from initiative completions that season, clamped to [`retro_reward_budget_min` (10,000 DREAM), `retro_reward_budget_max` (75,000 DREAM)]. The budget is funded from the x/rep treasury first; only the remainder (if treasury < budget) is freshly minted. Each rewarded nomination receives a share proportional to its supporter count relative to the total supporter count of all rewarded nominations, paid to the content's author. An author who is not an active member at the payout is not paid, and that share is paid to nobody (`retro_reward_withheld`).
+
+**Per-member share.** One member receives at most `retro_reward_max_recipient_share` (default 0.2) of the budget across all the nominations of their content, counted through the x/rep alias contract so content written under an earlier address counts against the same member. Nominations are paid in supporter-count order, so an author's strongest ones are paid first; a nomination left with nothing is recorded as a zero reward (`retro_reward_zero`). The part of the budget the cap withholds is paid to nobody: it is not divided among the other nominations, not drawn from the treasury and not minted. The cap keeps the budget floor (10,000 DREAM, paid however little work the season saw) from going in full to the author of the only eligible nominations of a quiet season: it takes at least five authors to collect it. Zero means no cap. Governance only (it is not in `SeasonOperationalParams`). The x/season v2 migration of the `forum-category-index` upgrade set it on networks that were already running.
+
+**One nomination per content:** A content reference has at most one nomination per season. `MsgNominate` on content that is already nominated adds the signer's support to the existing nomination instead of creating a duplicate; the response's `created` field tells which of the two happened.
 
 ## Params
 
@@ -504,6 +547,7 @@ message Params {
   uint64 xp_forum_marked_helpful = 7;
   uint64 xp_invitee_first_initiative = 8;
   uint64 xp_invitee_established = 9;
+  // xp_nomination (field 71) is listed with the retroactive funding params below
 
   // XP caps
   uint32 max_vote_xp_per_epoch = 10;
@@ -588,22 +632,26 @@ message Params {
 
   // Retroactive Public Goods Funding
   uint64 nomination_window_epochs = 56;                  // Epochs before season end when nominations open (default: 14 = ~2 weeks)
-  uint32 max_nominations_per_member = 57;                // Max nominations per member per season (default: 5)
-  uint32 retro_reward_max_recipients = 58;               // Max nominations that receive rewards (default: 20)
-  string retro_reward_budget_ratio = 59 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec"];  // Fraction of season's initiative minting allocated to retro PGF (default: 0.25 = 25%)
+  uint64 max_nominations_per_member = 57;                // Max nominations a member holds per season, own and supported (default: 5)
+  uint64 retro_reward_max_recipients = 58;               // Max nominations that receive rewards (default: 20)
+  // 59, 60, 63, 64: the DREAM stake on nominations (minimum conviction,
+  // conviction half-life, staker trust level, minimum stake), removed when
+  // nominations became one member, one voice.
+  reserved 59, 60, 63, 64;
+  reserved "retro_reward_min_conviction", "nomination_conviction_half_life_epochs", "nomination_stake_min_trust_level", "nomination_min_stake";
+  uint32 nomination_rationale_max_length = 61;           // Max chars for nomination rationale (default: 500)
+  uint32 nomination_min_trust_level = 62;                // Lowest trust level that may nominate (default: 1 = PROVISIONAL)
+  string retro_reward_budget_ratio = 65 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec"];  // Fraction of season's initiative minting allocated to retro PGF (default: 0.25 = 25%)
   string retro_reward_budget_min = 66 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];  // Floor for retro PGF budget (default: 10,000 DREAM = 10_000_000_000 micro-DREAM)
   string retro_reward_budget_max = 67 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];  // Ceiling for retro PGF budget (default: 75,000 DREAM = 75_000_000_000 micro-DREAM)
-  string retro_reward_max_recipient_share = 68 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec"];  // Most of the budget one member may receive across their nominations (default: 0.2; 0 = no cap). Governance only
-  string retro_reward_min_conviction = 60 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec"];  // Min conviction to qualify for reward, micro-DREAM (default: 50 DREAM = 50_000_000)
-  uint64 nomination_conviction_half_life_epochs = 61;    // Half-life for nomination conviction (default: 3 epochs, shorter than content conviction)
-  uint32 nomination_rationale_max_length = 62;           // Max chars for nomination rationale (default: 500)
-  uint32 nomination_min_trust_level = 63;                // Min trust level to nominate (default: 1 = PROVISIONAL)
-  uint32 nomination_stake_min_trust_level = 64;          // Min trust level to stake on nominations (default: 0 = NEW)
-  string nomination_min_stake = 65 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];  // Min DREAM to stake on a nomination (default: 10 DREAM = 10_000_000 micro-DREAM)
+  string retro_reward_max_recipient_share = 68 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec"];  // Most of the budget one author may receive across the nominations of their content (default: 0.2; 0 = no cap). Governance only
+  uint32 retro_reward_min_stakers_for_full_floor = 69;   // Distinct outside supporters needed to unlock the full budget floor (default: 10 on networks, 0 = off in the test build; at most 1000). The name predates supporters. Governance only
+  uint32 retro_reward_min_supporters = 70;               // Counted supporters a nomination needs to be rewarded (default: 3 on networks, 1 in the test build; 1 to 100)
+  uint64 xp_nomination = 71;                             // XP for a nomination that counts, at most max_nominations_per_member times per season (default: 5)
 }
 ```
 
-> **Pruning (implementation).** Every block the BeginBlocker examines up to 50 records of each history collection from a persisted rolling cursor and deletes those past retention: `EpochXpTracker` older than `epoch_tracker_retention_epochs`, `VoteXpRecord` older than `vote_xp_record_retention_seasons` seasons, `ForumXpCooldown` older than the longer of `forum_cooldown_retention_epochs` and the forum cooldowns, and `MemberSeasonSnapshot` older than `snapshot_retention_seasons` seasons. The same `snapshot_retention_seasons` bounds the retro-PGF history: `RetroRewardRecord` of older seasons is deleted, and so are older `Nomination` records (with their `NominationsBySeason` entry) once no `NominationStake` is left on them (a stake keeps its nomination until its owner unstakes). Closed `DisplayNameModeration` records (not active, no appeal stake outstanding) are deleted about 90 days (1,296,000 blocks) after `moderated_at`, except a record whose `blocked_names` is non-empty: it holds the permanent name block and is kept (one record per member, at most 5 names; SEA-102). `GuildMemberCount` is derived state and is rebuilt at InitGenesis from the imported memberships. Every `invite_cleanup_interval_blocks` blocks it expires up to `invite_cleanup_batch_size` guild invites past their expiry and frees the guild's pending slot; `MsgInviteToGuild` also frees the guild's expired slots before its capacity check. Display-name moderations auto-resolve from a `(moderated_at, member)` queue of active unappealed records, each in its own cache context. A failed auto-resolution commits nothing and is re-queued in `ModerationRetryQueue` at `(auto_resolve_retry_at, member)` with doubling backoff (100, 200, 400, 800 blocks; `display_name_moderation_auto_resolve_deferred`); after `MaxModerationAutoResolveAttempts = 5` failures the record stays active with its report stake, leaves the queues (`display_name_moderation_auto_resolve_abandoned`) and waits for `MsgResolveUnappealedModeration`. First attempts and retries share the 50-per-block budget. Quest prerequisites (`prerequisite_quest`, `required_achievement`) must exist and must not loop.
+> **Pruning (implementation).** Every block the BeginBlocker examines up to 50 records of each history collection from a persisted rolling cursor and deletes those past retention: `EpochXpTracker` older than `epoch_tracker_retention_epochs`, `VoteXpRecord` older than `vote_xp_record_retention_seasons` seasons, `ForumXpCooldown` older than the longer of `forum_cooldown_retention_epochs` and the forum cooldowns, and `MemberSeasonSnapshot` older than `snapshot_retention_seasons` seasons. The same `snapshot_retention_seasons` bounds the retro-PGF history: `RetroRewardRecord` of older seasons is deleted, and so are older `Nomination` records, with their `NominationsBySeason` and `(season, content_ref)` index entries, their `NominationSupport` records (at most 200 support records per block; a nomination with more support than the block's budget is finished on a later block) and the per-season nomination XP grant counters (`NominationXpGrants`). A nomination whose payout is still being retried is kept until it is paid or abandoned. Closed `DisplayNameModeration` records (not active, no appeal stake outstanding) are deleted about 90 days (1,296,000 blocks) after `moderated_at`, except a record whose `blocked_names` is non-empty: it holds the permanent name block and is kept (one record per member, at most 5 names; SEA-102). `GuildMemberCount` is derived state and is rebuilt at InitGenesis from the imported memberships. Every `invite_cleanup_interval_blocks` blocks it expires up to `invite_cleanup_batch_size` guild invites past their expiry and frees the guild's pending slot; `MsgInviteToGuild` also frees the guild's expired slots before its capacity check. Display-name moderations auto-resolve from a `(moderated_at, member)` queue of active unappealed records, each in its own cache context. A failed auto-resolution commits nothing and is re-queued in `ModerationRetryQueue` at `(auto_resolve_retry_at, member)` with doubling backoff (100, 200, 400, 800 blocks; `display_name_moderation_auto_resolve_deferred`); after `MaxModerationAutoResolveAttempts = 5` failures the record stays active with its report stake, leaves the queues (`display_name_moderation_auto_resolve_abandoned`) and waits for `MsgResolveUnappealedModeration`. First attempts and retries share the 50-per-block budget. Quest prerequisites (`prerequisite_quest`, `required_achievement`) must exist and must not loop.
 
 
 ## Timing Units: Epochs
@@ -981,42 +1029,38 @@ message MsgDeleteTitleResponse {}
 ### Retroactive Public Goods Nominations
 
 ```protobuf
-// Nominate a contribution for retroactive DREAM rewards
-// Only available during SEASON_STATUS_NOMINATION window
+// MsgNominate nominates content for retroactive public goods funding. One
+// message is all a member sends: the first nomination of a content ref opens
+// it, every later one adds the signer's support to the same nomination.
+// Only available during the SEASON_STATUS_NOMINATION window
 message MsgNominate {
   string creator = 1;                     // Must be active member at nomination_min_trust_level+
   string content_ref = 2;                 // Content reference ("blog/post/42", "forum/post/7", etc.)
-  string rationale = 3;                   // Why this deserves retroactive reward (max nomination_rationale_max_length)
+  string rationale = 3;                   // Stored when the message opens the nomination (max nomination_rationale_max_length); ignored when the content is already nominated
 }
 
 message MsgNominateResponse {
   uint64 nomination_id = 1;
+  bool created = 2;                       // true when this message opened the nomination
+  bool counted = 3;                       // true when the signer's support counts toward supporter_count (false for the content's author and for support the author returns)
 }
 
-// Stake DREAM on a nomination to signal conviction
-// Only available during SEASON_STATUS_NOMINATION window
-message MsgStakeNomination {
-  string creator = 1;                     // Must be active member at nomination_stake_min_trust_level+
-  uint64 nomination_id = 2;
-  string amount = 3;                      // DREAM amount as decimal string. Min: nomination_min_stake
-}
-
-message MsgStakeNominationResponse {}
-
-// Unstake DREAM from a nomination (conviction is recalculated)
-// Available during nomination window; stakes auto-returned after season transition
-message MsgUnstakeNomination {
+// MsgWithdrawNomination takes the signer's support off a nomination. The
+// nomination itself stays, with the support others gave it.
+// Only available during the SEASON_STATUS_NOMINATION window
+message MsgWithdrawNomination {
   string creator = 1;
   uint64 nomination_id = 2;
 }
 
-message MsgUnstakeNominationResponse {}
+message MsgWithdrawNominationResponse {}
 ```
 
 **Validation rules:**
-- `MsgNominate`: Season must be in `NOMINATION` status. Nominator must be active member with trust level ≥ `nomination_min_trust_level`. Content ref must point to content created during the current season. Content must be active (not hidden/deleted). Content creator must be an active member. No duplicate nomination for the same content ref in the same season. Nominator must not exceed `max_nominations_per_member`
-- `MsgStakeNomination`: Season must be in `NOMINATION` status. Staker must be active member with trust level ≥ `nomination_stake_min_trust_level`. Amount ≥ `nomination_min_stake`. Staker cannot stake on nominations for their own content (same anti-gaming rule as content conviction). Staker must have sufficient DREAM balance
-- `MsgUnstakeNomination`: Season must be in `NOMINATION` status. Staker must have an active stake on the nomination
+- `MsgNominate`: Season must be in `NOMINATION` status and not in maintenance mode. Signer must be an active member with trust level ≥ `nomination_min_trust_level` (`ErrInsufficientTrustLevel`). Content ref must point to content created during the current season. Content must be active (not hidden/deleted). Content creator must be an active member. When the content has no nomination this season, the rationale must fit `nomination_rationale_max_length` (`ErrRationaleTooLong`) and a nomination is opened; otherwise the rationale is ignored and the existing nomination is used. The signer must not already support this nomination (`ErrAlreadyNominated`) and must hold fewer than `max_nominations_per_member` nominations this season (`ErrMaxNominationsReached`). Unless the signer is the content's author: the signer must not be one invitation hop from the author (`ErrNominationNotIndependent`) and must not already support another nomination of the same author this season (`ErrAuthorAlreadyNominated`). A message that opens a nomination and then fails one of these checks fails as a whole, so no nomination is created without its opener's support
+- `MsgWithdrawNomination`: Season must be in `NOMINATION` status and not in maintenance mode. The nomination must exist and belong to the current season (`ErrNominationNotFound`). The signer must support it (`ErrNominationSupportNotFound`); a record written under an earlier address of a member who migrated keys is found too
+
+CLI: `sparkdreamd tx season nominate [content-ref] [rationale]` (the rationale is optional), `sparkdreamd tx season withdraw-nomination [nomination-id]`.
 
 ## Queries
 
@@ -1085,12 +1129,12 @@ service Query {
   rpc GetDisplayNameAppealStake(QueryGetDisplayNameAppealStakeRequest) returns (QueryGetDisplayNameAppealStakeResponse);
   rpc ListDisplayNameAppealStake(QueryAllDisplayNameAppealStakeRequest) returns (QueryAllDisplayNameAppealStakeResponse);
 
-  // Retroactive public goods nominations (CRUD)
+  // Retroactive public goods nominations
   rpc GetNomination(QueryGetNominationRequest) returns (QueryGetNominationResponse);
   rpc ListNominations(QueryListNominationsRequest) returns (QueryListNominationsResponse);
   rpc ListNominationsByCreator(QueryListNominationsByCreatorRequest) returns (QueryListNominationsByCreatorResponse);
-  rpc ListNominationStakes(QueryListNominationStakesRequest) returns (QueryListNominationStakesResponse);
   rpc ListRetroRewardHistory(QueryListRetroRewardHistoryRequest) returns (QueryListRetroRewardHistoryResponse);
+  rpc ListNominationSupporters(QueryListNominationSupportersRequest) returns (QueryListNominationSupportersResponse);  // GET /sparkdream/season/v1/nomination_supporters/{nomination_id}
 
   // ===== Application-level queries =====
 
@@ -1281,16 +1325,6 @@ message QueryListNominationsByCreatorResponse {
   cosmos.base.query.v1beta1.PageResponse pagination = 2;
 }
 
-message QueryListNominationStakesRequest {
-  uint64 nomination_id = 1;
-  cosmos.base.query.v1beta1.PageRequest pagination = 2;
-}
-
-message QueryListNominationStakesResponse {
-  repeated NominationStake stakes = 1;
-  cosmos.base.query.v1beta1.PageResponse pagination = 2;
-}
-
 // Historical retro rewards for past seasons
 message QueryListRetroRewardHistoryRequest {
   uint64 season = 1;           // Required — which season to query
@@ -1301,9 +1335,26 @@ message QueryListRetroRewardHistoryResponse {
   repeated RetroRewardRecord records = 1;
   cosmos.base.query.v1beta1.PageResponse pagination = 2;
 }
+
+// The members supporting a nomination
+message QueryListNominationSupportersRequest {
+  uint64 nomination_id = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// One member's support of a nomination as the supporters query reports it
+message NominationSupporter {
+  NominationSupport support = 1;
+  bool counted = 2;            // false for the content's author and for support the author returns on the supporter's own content in the same season
+}
+
+message QueryListNominationSupportersResponse {
+  repeated NominationSupporter supporters = 1;
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
 ```
 
-> **Implementation notes (queries, SEA-35).** `AvailableQuests` returns a paginated `quests` list judged by the same predicate as `MsgStartQuest`. `ListRetroRewardHistory` walks only the requested season's key range with key-based pagination (`pagination.key` / `limit`, default 100, max 1000). `SeasonStats` does no store scans: it reads running counters (`SeasonStatsCounters`: `total_xp_earned`, `active_members`, `initiatives_completed`, `quests_completed`) maintained where the events happen, and `guilds_active` from a counting index on the guild map. `total_xp_earned` is the season XP members hold (grants add, member zeroing removes); `active_members` counts members holding season XP > 0 (a profile with no XP this season is not active); `initiatives_completed` counts x/rep `OnInitiativeCompleted` hooks this season; `quests_completed` counts quest rewards claimed this season. The current season's counters are one item (`CurrentSeasonStats`), updated unmetered because the XP grant runs inside council votes (constant-size read and write, so no griefing vector); season finalisation archives them under the finished season number. A past season returns its archived counters with `guilds_active = 0` and `blocks_remaining = 0` (zero for seasons that ended before the counters existed). The counters are exported in genesis (`season_stats_counters_list`); on import the current season's `total_xp_earned` and `active_members` are re-derived from the imported profiles (so a genesis that seeds season XP is counted), and the guild counter is derived and rebuilt. `GetGuildInvite` is keyed by `guild_id` and `guild_invitee`.
+> **Implementation notes (queries, SEA-35).** `AvailableQuests` returns a paginated `quests` list judged by the same predicate as `MsgStartQuest`. `GetNomination` and `ListNominations` return the stored `supporter_count` and `total_supporters`, which every write keeps current. `ListNominationsByCreator` lists the nominations a member opened (`Nomination.nominator`), not the ones the member only supports. `ListNominationSupporters` (CLI `q season list-nomination-supporters [nomination-id]`) returns `NotFound` for an unknown nomination and computes `counted` for each entry at query time. `ListRetroRewardHistory` walks only the requested season's key range with key-based pagination (`pagination.key` / `limit`, default 100, max 1000). `SeasonStats` does no store scans: it reads running counters (`SeasonStatsCounters`: `total_xp_earned`, `active_members`, `initiatives_completed`, `quests_completed`) maintained where the events happen, and `guilds_active` from a counting index on the guild map. `total_xp_earned` is the season XP members hold (grants add, member zeroing removes); `active_members` counts members holding season XP > 0 (a profile with no XP this season is not active); `initiatives_completed` counts x/rep `OnInitiativeCompleted` hooks this season; `quests_completed` counts quest rewards claimed this season. The current season's counters are one item (`CurrentSeasonStats`), updated unmetered because the XP grant runs inside council votes (constant-size read and write, so no griefing vector); season finalisation archives them under the finished season number. A past season returns its archived counters with `guilds_active = 0` and `blocks_remaining = 0` (zero for seasons that ended before the counters existed). The counters are exported in genesis (`season_stats_counters_list`); on import the current season's `total_xp_earned` and `active_members` are re-derived from the imported profiles (so a genesis that seeds season XP is counted), and the guild counter is derived and rebuilt. `GetGuildInvite` is keyed by `guild_id` and `guild_invitee`.
 
 ## Keeper Interface
 
@@ -1486,15 +1537,13 @@ type Keeper interface {
     DeleteDisplayNameAppealStake(ctx, challengeID string)
 
     // Retroactive Public Goods Nominations
-    Nominate(ctx, nominator sdk.AccAddress, contentRef, rationale string) (uint64, error)
-    StakeNomination(ctx, staker sdk.AccAddress, nominationID uint64, amount math.Int) error
-    UnstakeNomination(ctx, staker sdk.AccAddress, nominationID uint64) error
+    Nominate(ctx, member sdk.AccAddress, contentRef, rationale string) (nominationID uint64, created, counted bool, err error)  // opens the nomination or adds support
+    WithdrawNomination(ctx, member sdk.AccAddress, nominationID uint64) error
     GetNomination(ctx, nominationID uint64) (Nomination, error)
     GetNominationsByContentRef(ctx, contentRef string, season uint32) (Nomination, bool)
     ListNominations(ctx, season uint32) []Nomination
     ListNominationsByCreator(ctx, creator string, season uint32) []Nomination
     ProcessRetroRewards(ctx) error
-    ReturnNominationStakes(ctx) error
     IsNominationWindowOpen(ctx) bool
     OpenNominationWindow(ctx) error
 }
@@ -1543,7 +1592,7 @@ type QuestProgressHooks interface {
 > - `GrantXP` creates the profile on first touch, so members admitted before the hook existed still earn XP. `ClaimQuestReward` goes through `GrantXP` (quest bucket, epoch cap applies; a claim at the cap completes the quest with zero XP).
 > - `OnVoteCast` returns early past `max_vote_xp_per_epoch`, so votes beyond the cap neither pay XP nor count toward vote achievements, exactly as written below. The per-epoch vote count is `EpochXpTracker.votes_counted`, incremented on each accepted vote grant (SEA-33), so proposal XP and a cap-truncated grant no longer skew it. The field rides on the tracker write the hook already makes (TestVoteHookGas).
 > - Achievements are evaluated against `MemberProfile` counters plus x/rep for `INITIATIVES_COMPLETED`, `REPUTATION_EARNED` (sum of current per-tag scores) and `SEASONS_ACTIVE` (`current season - joined season + 1`). `TOP_XP` is decided once per season in the SNAPSHOT phase; `GENESIS` is only ever seeded. Non-seasonal titles unlock in the same pass.
-> - **Zeroing hook (`ZeroingHook.AfterMemberZeroed`, registered with x/rep).** x/rep burns a zeroed member's whole balance, locked DREAM included, so season drops every lock record it holds for the member's addresses: nomination stakes (taken out of their nominations' totals and conviction) and display-name report and appeal stakes (SEA-101). The moderation case itself stays open and resolves as usual; its resolution finds no stake for the zeroed side and settles only the other one. Each lookup goes through a by-staker index (`NominationStake.ByStaker`, `DisplayNameReportStake.ByReporter`, `DisplayNameAppealStake.ByAppellant`; derived, kept by the IndexedMaps, rebuilt at InitGenesis), so the hook costs what the member holds, not the table size (SEA-104). As a fallback for a record the hook missed, the three display-name resolution paths settle through `dreamutil.UnlockOrGone` / `BurnLockedOrGone` / `SettleStakesOrGone`, which treat x/rep's "lock already gone" (`ErrInsufficientStake`, `ErrMemberNotFound`) as settled. Dropping the records is the primary fix, not the fallback: a record kept past an overturned zeroing would unlock DREAM of an unrelated lock once the member has a balance again.
+> - **Zeroing hook (`ZeroingHook.AfterMemberZeroed`, registered with x/rep).** x/rep burns a zeroed member's whole balance, locked DREAM included, so season drops every lock record it holds for the member's addresses: display-name report and appeal stakes (SEA-101). The moderation case itself stays open and resolves as usual; its resolution finds no stake for the zeroed side and settles only the other one. The same hook removes the member's support of the open retroactive funding nominations (the season in progress, before its payout; support of a settled season stays as history). No DREAM stands behind that support, but a zeroed member is no longer a voice: each such `NominationSupport` record is removed as if withdrawn, the nominations' `total_supporters` and `supporter_count` follow, and support that had not counted because the member and an author supported each other counts again. Each lookup goes through a by-member index (`NominationSupport.BySupporter`, `DisplayNameReportStake.ByReporter`, `DisplayNameAppealStake.ByAppellant`; derived, kept by the IndexedMaps, rebuilt at InitGenesis), so the hook costs what the member holds, not the table size (SEA-104). As a fallback for a record the hook missed, the three display-name resolution paths settle through `dreamutil.UnlockOrGone` / `BurnLockedOrGone` / `SettleStakesOrGone`, which treat x/rep's "lock already gone" (`ErrInsufficientStake`, `ErrMemberNotFound`) as settled. Dropping the records is the primary fix, not the fallback: a record kept past an overturned zeroing would unlock DREAM of an unrelated lock once the member has a balance again.
 > - `OnMemberZeroed` resets season XP and the progress counters, drops in-progress quests and removes the member from their guild: officer rank is dropped, the member count decremented, and a zeroed founder freezes the guild so any remaining member can take it over with `MsgClaimGuildFounder` (founders cannot pass through `MsgLeaveGuild`). The username release in the draft below is not done here; x/name's own inactivity scavenging covers it.
 > - Quests carry objectives from `MsgCreateQuest.objectives` / `MsgUpdateQuest.objectives` (`repeated QuestObjective`); every objective needs a type and a positive target. A quest without objectives is claimable immediately.
 > - **Gas.** Every hook runs inside another module's transaction (a council vote, a forum reply), so the voter or poster pays for it against a default 200000-gas limit that the accepting vote on a params proposal already nearly fills. The engine therefore loads `Params` once per hook (`xpEnv`), writes the profile once per hook (XP, counter and any unlocked achievement are applied in memory first), reads only a member's open (not completed) quest progress through the `MemberQuestProgress` `Open` index (`(member|open, key)`, maintained by the IndexedMap on every write), so completed and claimed quests cost the voter nothing, and reads achievement and title definitions through `(requirement_type, id)` indexes (`AchievementsByRequirement`, `TitlesByRequirement`, kept by `SetAchievement`/`SetTitle`) so a vote touches the three VOTES_CAST definitions, not all 23. `TestVoteHookGas` pins the cost (about 36k steady, 44k when an achievement unlocks). Vote quest objectives are not advanced inside the vote: each open quest cost a quest read and a progress write, about 17k gas, which at the default 10 open quests put the hook alone over 200k (SEA-103). The hook writes one `PendingVoteQuestProgress (member, proposal)` key, only when the voter has an open quest, and the season EndBlocker of the same block applies the block's votes to each voter's open quests (each member in its own cache context; a failure drops that member's pending votes, which are quest progress, not funds). The key is the deduplication: a vote changed on the same proposal within one block advances `VOTES_CAST` once, the same rule `VoteXpRecord` applies to vote XP (before the deferral each `OnVoteCast` counted). Votes on different proposals, or on the same proposal in different blocks, each count. The set is empty at the end of every block, so it is not exported. `MsgStartQuest` and `MsgClaimQuestReward` apply the signer's pending votes first, so a claim in the same block as the vote sees it and a quest started after a vote does not count it. The set is drained every block and is not in genesis. `TestVoteHookGasWithOpenQuests` pins the hook at about 41k steady with 10 open vote quests.
@@ -2061,6 +2110,9 @@ const (
     // Progression
     XP_SOURCE_ACHIEVEMENT
     XP_SOURCE_QUEST
+
+    // A nomination for retroactive funding that counts (event source "nomination")
+    XP_SOURCE_NOMINATION
 )
 ```
 
@@ -2070,6 +2122,16 @@ const (
 
 At the end of each season, a **nomination window** opens where members can nominate completed contributions for retroactive DREAM rewards. This creates a seasonal "retrospective ceremony" that rewards the unexpected public goods that were never pre-planned as initiatives.
 
+Nominations work on **one member, one voice**. A member nominates content with `MsgNominate`. The first nomination of a piece of content opens its `Nomination` record; every later member who nominates the same content adds their support to that record. No DREAM is staked or locked, and no member's support weighs more than another's. At the season transition the nominations with the most supporters share the budget, and each reward is paid to the content's **author**.
+
+**Why the author is paid.** Retroactive funding exists to reward the contributor whose work turned out to be valuable. Paying the nominator would reward pointing at work instead of doing it. The member who opens a nomination gets nothing a later supporter does not get, so there is no race to nominate first.
+
+Terms used in this section:
+
+- **Author**: the member who created the nominated content (the post's author, the collection's owner, the initiative's assignee, the juror, the certificate's creator). Resolved when the nomination is opened and stored as `Nomination.author`.
+- **Support**: one member's `NominationSupport` record on one nomination, written by `MsgNominate` and removed by `MsgWithdrawNomination`.
+- **Support that counts**: support that adds to the nomination's `supporter_count`. Support counts unless it is the author's own or it is traded (see [Support Rules](#support-rules)). `total_supporters` is every support, counted or not.
+
 ### Lifecycle
 
 ```
@@ -2077,72 +2139,90 @@ Season ACTIVE ──────────────────────
                                                             │
   [nomination_window_epochs before end_block]               │
                                                             ▼
-Season NOMINATION ──── Members nominate + stake conviction ─┐
+Season NOMINATION ──── MsgNominate: open a nomination, or   │
+                       add support to an existing one       │
+                       MsgWithdrawNomination: take the      │
+                       support back                         │
                                                             │
   [end_block reached]                                       │
                                                             ▼
-Season ENDING ────── PhaseRetroRewards ─────────────────────┐
-                     (calculate conviction, mint rewards)    │
+Season ENDING ────── RETRO_REWARDS (one block) ─────────────┐
+                     (rank by counted supporters, pay the   │
+                      authors)                              │
                                                             ▼
-                     PhaseReturnNominationStakes ────────────┐
-                     (return staked DREAM to stakers)        │
-                                                            ▼
-                     PhaseSnapshot → ... → PhaseComplete
+                     SNAPSHOT → ... → COMPLETE
 ```
 
 ### Nomination Rules
 
-1. **Who can nominate:** Any active member with trust level ≥ `nomination_min_trust_level` (default: PROVISIONAL)
-2. **What can be nominated:** Content created during the current season that is active (not hidden/deleted), where the creator is an active member. Content types: blog posts, blog replies, forum threads, forum replies, collections
-3. **Limit:** `max_nominations_per_member` per season (default: 5)
-4. **Deduplication:** One nomination per content reference per season. If already nominated, stake on the existing nomination instead
-5. **Self-nomination:** Allowed — an author may nominate their own work if nobody else has. However, self-staking on own-content nominations is prohibited (same rule as content conviction)
+1. **Who can nominate:** Any active member with trust level ≥ `nomination_min_trust_level` (default: 1 = PROVISIONAL). Nominating costs nothing, so the trust level, the per-member limit and the support rules are what bound it.
+2. **What can be nominated:** Content created during the current season that is active (not hidden/deleted), where the author is an active member. Content refs: `blog/post/{id}`, `forum/post/{id}`, `collect/collection/{id}`, `rep/initiative/{id}`, `rep/jury/{address}`, `artifact/certificate/{class}/{edition}`. The checks run on every `MsgNominate`, so content hidden after it was first nominated takes no further support.
+3. **One message:** `MsgNominate{creator, content_ref, rationale}` opens the nomination when the content has none this season and stores the rationale. When the content is already nominated it adds the signer's support to the existing nomination and ignores the rationale. The response carries `nomination_id`, `created` (this message opened the nomination) and `counted` (the signer's support counts).
+4. **Limit:** A member holds at most `max_nominations_per_member` nominations per season (default: 5). Every support record uses one slot, including the support the opener gets on their own nomination and an author's support of their own content. Over the limit: `ErrMaxNominationsReached`.
+5. **One nomination per content:** A content reference has one nomination per season. A member nominates a given content once; a second `MsgNominate` by the same member on the same content fails with `ErrAlreadyNominated`.
+6. **Withdrawal:** `MsgWithdrawNomination{creator, nomination_id}` removes the signer's support and frees the slot, during the nomination window only. The nomination stays, with the support of others, even when its opener withdraws. Without a support record the message fails with `ErrNominationSupportNotFound`.
+7. **Self-nomination:** Allowed. An author may nominate their own work if nobody else has. The support is recorded with `self = true` and uses a slot, but it never counts, so an author cannot move their own content toward a reward.
+8. **XP:** A `MsgNominate` whose support counts earns the signer `xp_nomination` XP (default 5, XP source `nomination`), within the per-epoch XP cap. A member receives at most `max_nominations_per_member` such grants per season (`NominationXpGrants` counter), so withdrawing and nominating again earns nothing more.
 
-### Conviction Staking on Nominations
+### Support Rules
 
-During the nomination window, members stake DREAM on nominations to signal quality conviction:
+Three rules decide what a member may nominate and whether the support counts. They apply to every supporter who is not the content's author.
 
-- Uses the same linear ramp as x/rep content conviction: `conviction(t) = stake_amount * min(1, t / (2 * half_life))`
-- Shorter half-life (`nomination_conviction_half_life_epochs`, default 3 epochs) ensures conviction builds meaningfully within the ~2 week window
-- Min stake: `nomination_min_stake` (default: 10 DREAM)
-- No self-staking: members cannot stake on nominations for content they created
-- Stakes are locked during the nomination window and returned after `PhaseReturnNominationStakes`
+1. **Independence.** A member one invitation hop from the content's author cannot nominate that content: the author's inviter cannot, and a member the author invited cannot. The message fails with `ErrNominationNotIndependent`. The test is x/rep's `IsStakerExternal(supporter, author)`, the same one that decides which stakers are external to an initiative.
+2. **No trading.** When two members support each other's content in the same season (A supports a nomination of B's content and B supports a nomination of A's content), neither support counts. Both records are kept and both members' slots stay used. The messages succeed; the second one returns `counted = false` and lowers the first nomination's `supporter_count` by one. When either member withdraws, the other's support counts again.
+3. **One voice per author.** A member supports at most one nomination of a given author per season. A second one fails with `ErrAuthorAlreadyNominated`, which names the nomination already supported. After withdrawing that support the member may support another nomination of the same author.
 
-### Reward Distribution (PhaseRetroRewards)
+All three rules compare members, not addresses: a member who migrated keys inside the season is recognised under the earlier address (x/rep alias contract, `RecentAddressesOf`).
 
-During the season transition:
+`Nomination.supporter_count` is kept in step by every write that can change it (`MsgNominate`, `MsgWithdrawNomination`, the zeroing hook), so ranking nominations at the payout reads no support record. The `nomination-support` invariant recounts both counters from the records.
 
-1. **Rank** all nominations by conviction score (descending)
-2. **Filter** nominations below `retro_reward_min_conviction` (default: 50 DREAM of conviction = 50_000_000 micro-DREAM)
-3. **Select** top `retro_reward_max_recipients` (default: 20) nominations
-4. **Calculate budget**: `retro_reward_budget_ratio` (25%) of the DREAM minted this season for completed initiatives (x/rep `GetSeasonInitiativeRewardsMinted`, not every season mint), clamped to `[effective_min, retro_reward_budget_max (75K)]`. When `retro_reward_min_stakers_for_full_floor > 0` (default `10` in production, `0` in testparams) and the number of distinct external stakers across qualifying nominations is below that threshold, `effective_min = retro_reward_budget_min * distinct_stakers / retro_reward_min_stakers_for_full_floor` so a small ring cannot sweep the full 10K DREAM floor in a quiet season. A staker is external when they are neither the nominator (the member the reward is paid to) nor the recorded content author of any qualifying nomination, compared by canonical member address; each member counts once however many nominations they stake on. Members who nominate each other's content and stake on each other's nominations therefore add nothing to the count. The param has a compiled ceiling of 1,000 (`MaxRetroRewardMinStakersForFullFloor`): the count reads up to `retro_reward_max_recipients * (threshold + 2 * retro_reward_max_recipients)` stake records in the payout block.
+**Open and settled nominations.** A season's nominations are *open* while it is the season in progress and its retro rewards have not been paid (`nominationsOpen`). From the payout block on, and for every earlier season, they are *settled*: the supporters and counts the payout used are history. Nothing adds to them, withdraws from them or recounts them, a member zeroed later keeps their place in them, and they leave the store only when pruning removes the nomination with its support at `snapshot_retention_seasons`. The `nomination-support` invariant therefore recounts `supporter_count` under the support rules only for open nominations; for settled ones it checks that `total_supporters` equals the support records and that `supporter_count` does not exceed it. Message handlers resolve a member's earlier addresses over the recent horizon, which is longer than a season; the supporters query and the invariant read retained seasons and use the member's full address history.
+
+A nomination stored without an author (possible only for records written before the author was stored) has no per-author rules: every support of it counts.
+
+### Reward Distribution (RETRO_REWARDS)
+
+During the season transition, in one block:
+
+1. **Filter** the season's nominations to those with `supporter_count ≥ retro_reward_min_supporters` (default: 3 on networks, 1 in the test build; governance or the Operations Committee may set 1 to 100, the compiled ceiling `MaxRetroRewardMinSupporters`). A nomination nobody's support counts for is never rewarded.
+2. **Rank** them by `supporter_count` (descending); ties go to the lower nomination id, that is the nomination opened first
+3. **Select** the top `retro_reward_max_recipients` (default: 20) nominations
+4. **Calculate budget**: `retro_reward_budget_ratio` (25%) of the DREAM minted this season for completed initiatives (x/rep `GetSeasonInitiativeRewardsMinted`, not every season mint), clamped to `[effective_min, retro_reward_budget_max (75K)]`. When `retro_reward_min_stakers_for_full_floor > 0` (default `10` in production, `0` in testparams) and the number of distinct outside supporters of the selected nominations is below that threshold, `effective_min = retro_reward_budget_min * outside_supporters / retro_reward_min_stakers_for_full_floor` so a small ring cannot sweep the full 10K DREAM floor in a quiet season. A supporter is outside when their support counts and they are not the author of any selected nomination, compared by canonical member address; each member counts once however many nominations they support. Authors who support each other's content in a circle therefore add nothing to the count. The param keeps the name it had when support was a DREAM stake. It has a compiled ceiling of 1,000 (`MaxRetroRewardMinStakersForFullFloor`): the count stops as soon as the threshold is reached and reads at most `retro_reward_max_recipients * (threshold + retro_reward_max_recipients)` counted support records, plus the uncounted ones, in the payout block.
 5. **Fund from treasury first**: draw from x/rep treasury; mint only the remainder
-6. **Distribute** proportionally by conviction:
+6. **Distribute** proportionally by counted supporters:
    ```
-   reward_i = budget * (conviction_i / sum(conviction_all_rewarded))
+   reward_i = budget * (supporter_count_i / sum(supporter_count of all selected nominations))
    ```
-7. **Pay** DREAM to each nominator (from treasury or via `repKeeper.MintDream`). Each payment runs in its own cache context and commits only on success, so a mint that fails after a treasury draw leaves no partial, unrecorded credit. A failed positive payment keeps its `reward_amount`, counts `payout_attempts` and is queued in `RetroPayoutRetry`; the BeginBlocker retries it on epoch boundaries outside transitions (at most 10 per block; the x/rep mint ceiling is per epoch) until it is paid (`retro_reward_distributed` + `RetroRewardRecord`) or `MaxRetroPayoutAttempts` (10) is reached (`payout_abandoned`, `retro_reward_abandoned`). This retry policy (once per epoch, at most 10 attempts, compiled constant) is a decided default (user decision, 2026-10-26). A share that truncates to zero is a deliberate zero (`retro_reward_zero`), never retried. Nominations owed a payout are not pruned. The queue is derived from the nominations and rebuilt at InitGenesis (SEA-21).
-6. **Emit** `EventRetroRewardGranted` for each rewarded nomination
-7. **Emit** `EventRetroRewardsProcessed` with aggregate totals
+7. **Apply the per-member cap**: one author receives at most `retro_reward_max_recipient_share` (default 0.2) of the budget across all the selected nominations of their content. The strongest nominations are paid first; what the cap withholds is paid to nobody and is never minted.
+8. **Pay** DREAM to each nomination's author (`PayRetroPgfReward`: from the treasury, then minted). The payee is recorded in `Nomination.payee`. An author who is not an active member at the payout (zeroed or inactive) is not paid: the nomination is stored with a zero reward, `retro_reward_withheld` is emitted, and the share is not redirected to anyone, including the nominator. Each payment runs in its own cache context and commits only on success, so a mint that fails after a treasury draw leaves no partial, unrecorded credit. A failed positive payment keeps its `reward_amount`, counts `payout_attempts` and is queued in `RetroPayoutRetry`; the BeginBlocker retries it on epoch boundaries outside transitions (at most 10 per block; the x/rep mint ceiling is per epoch) until it is paid (`retro_reward_distributed` + `RetroRewardRecord`) or `MaxRetroPayoutAttempts` (10) is reached (`payout_abandoned`, `retro_reward_abandoned`). This retry policy (once per epoch, at most 10 attempts, compiled constant) is a decided default (user decision, 2026-10-26). A share that truncates to zero is a deliberate zero (`retro_reward_zero`), never retried. Nominations owed a payout are not pruned. The queue is derived from the nominations and rebuilt at InitGenesis (SEA-21).
+9. **Record** a `RetroRewardRecord` (recipient, content ref, supporter count, amount) and emit `retro_reward_distributed` for each paid nomination
+
+The phase then moves straight to SNAPSHOT. Nothing was locked, so there is nothing to return to supporters.
 
 ### Anti-Gaming
 
-- **No self-staking:** Authors cannot stake conviction on their own nominations (enforced at message validation)
-- **Time-weighted conviction:** Flash-staking at the last moment yields near-zero conviction
-- **Per-member nomination limit:** Prevents nomination spam
-- **Minimum conviction threshold:** Filters out low-quality nominations
-- **DREAM cost:** Staking locks real DREAM, creating economic cost for manipulation
+- **One member, one voice:** Support cannot be bought. A member with a large DREAM balance has the same single voice as any other member, and members exist only by invitation.
+- **Own support never counts:** An author may nominate their own content, but that support is not counted.
+- **Independence:** The author's inviter and the members the author invited cannot nominate the author's content, so an author cannot invite their own supporters.
+- **No trading:** Two members who support each other's content cancel each other out.
+- **One voice per author:** A member cannot spread support over several nominations of the same author to lift more of that author's content into the paid set.
+- **Supporter minimum:** A nomination needs `retro_reward_min_supporters` counted supporters before it is paid anything.
+- **Per-member nomination limit:** Prevents nomination spam and bounds what one member's voice can reach in a season.
+- **Per-author cap:** One author receives at most `retro_reward_max_recipient_share` of the budget.
+- **Scaled budget floor:** With few outside supporters the guaranteed minimum budget shrinks (`retro_reward_min_stakers_for_full_floor`).
+- **Capped XP:** Nomination XP is granted at most `max_nominations_per_member` times per member per season, so nominating and withdrawing in a loop earns nothing.
 - **Seasonal scope:** Only content created during the current season is eligible, preventing re-nomination of old content. Blog and forum posts compare their unix `created_at` with the new `Season.start_time` (set when a season starts; 0 for season 1 from genesis, which admits everything); collections compare their creation block height with `Season.start_block`.
 
-> **Implementation notes (content refs and stakes):**
-> - Ids must be canonical decimals (`blog/post/01` and `blog/post/+1` are rejected), so one piece of content has exactly one ref and the per-season duplicate check cannot be dodged.
+**Known limit: circles of three or more.** The rules look at pairs of members. Three or more members with no invitation link between them can support each other in a circle (A supports B's content, B supports C's, C supports A's): nobody is one hop from the author they support, no two of them support each other, and each supports one nomination per author, so all of this support counts. The chain does not detect this. What limits it is the supporter minimum (on networks a nomination needs three counted supporters, so a three-member circle, which gives each nomination one, is paid nothing, and reaching the minimum without any two members supporting each other takes at least seven members), the 20% per-author cap, the scaled budget floor (authors of selected nominations do not count as outside supporters, so a closed circle earns none of the guaranteed minimum) and the fact that every support is a public record tied to an invited, accountable member.
+
+> **Implementation notes (content refs and support):**
+> - Ids must be canonical decimals (`blog/post/01` and `blog/post/+1` are rejected), so one piece of content has exactly one ref and cannot be given a second nomination under another spelling.
 > - `rep/initiative/{id}` must name a **completed** x/rep initiative whose `completed_at` (unix seconds, must be set) is not before the current season's `start_time`; its assignee is the content author. `rep/jury/{address}` must be a canonical address of an x/rep member who completed a jury duty **in the current season** (`MemberProfile.last_jury_duty_season`, stamped by the jury-duty hook); that member is the author. `artifact/certificate/{class}/{edition}` must be a visible impact certificate created in the current season; its creator is the author (`ArtifactKeeper.ImpactCertificateInfo`). Blog and forum posts resolve their author through `GetPostAuthor`; collections through their owner (SEA-30).
-> - Blog and forum posts must be ACTIVE (`LivePostCreatedAt`: not hidden, deleted or archived) and collections ACTIVE (`LiveCollection`: not pending or hidden), and all three must be created in the current season (see Seasonal scope). Initiatives are checked by completion time, certificates by creation time, jury refs by the season of the duty.
-> - When the author is known, `MsgNominate` requires an active member as author and stores it on the nomination (`Nomination.author`). `MsgStakeNomination` refuses a stake by that author (alias-aware) as well as by the nominator. A nomination without a stored author re-resolves its ref, and a ref that no longer resolves (hidden, deleted) refuses the stake: the ban fails closed (SEA-30).
-> - Stake amounts must be whole micro-DREAM (`ErrStakeAmountFractional`): only the integer part is locked, so only it may score conviction (SEA-31). An amount beyond the uint64 range is refused with `ErrStakeAmountTooHigh` (SEA-105).
-> - `MsgStakeNomination` stores `total_staked` only; it does not recompute conviction (that walks every stake on the nomination). The nomination queries compute live conviction while the season takes stakes, and the retro phase stores the final value. `MsgNominate` checks duplicates and the per-member cap with point reads of a `(season, content_ref)` set and a `(season, nominator)` counter, both derived and rebuilt at InitGenesis (SEA-20). The payout block still reads and sorts the season's unpaid nominations once (bounded by `max_nominations_per_member` x members).
-> - `MsgStakeNomination` refuses nominations from an earlier season.
-> - Stakes held through the season transition (`PhaseReturnNominationStakes`) are refunded in full. Voluntary early unstakes via `MsgUnstakeNomination` call `x/rep.ReleaseEscrowWithStakedDecay`, burning accrued `StakedDecayRate` for the held duration so nomination stakes cannot be cycled as zero-decay DREAM vaults.
+> - Blog and forum posts must be ACTIVE (`LivePost`: not hidden, deleted or archived) and collections ACTIVE (`LiveCollection`: not pending or hidden), and all three must be created in the current season (see Seasonal scope). Initiatives are checked by completion time, certificates by creation time, jury refs by the season of the duty.
+> - When the author is known, `MsgNominate` requires an active member as author and stores it on the nomination (`Nomination.author`) and on every support record (`NominationSupport.author`). The payee and the support rules are read from the stored author, so they hold when the content is later hidden and can no longer be resolved (SEA-30).
+> - Point reads only: `MsgNominate` finds the content's nomination through `NominationIDByRef` `(season, content_ref) -> id`, checks the per-member limit against the `NominationCountBy` `(season, member)` counter and applies rules 2 and 3 through `NominationSupportPair` `(season, supporter, author) -> nomination id`. The pair index and the counter are derived from the support records and rebuilt at InitGenesis (SEA-20). The payout block reads the season's nominations once and keeps only the top `retro_reward_max_recipients` while walking, so its memory and sort cost is bounded by that cap.
+> - `MsgWithdrawNomination` refuses nominations from an earlier season: they are settled and their supporters are history.
+> - **Upgrade.** The x/season v3 migration (`MigrateNominationSupport`) moves a running network to these rules: it returns every DREAM stake that was held on a nomination, gives each unsettled nomination of the current season its nominator's support where the support rules allow it (a nominator the rules refuse leaves the nomination open for others to support), sets `retro_reward_min_supporters` and `xp_nomination`, and lowers `nomination_min_trust_level` from 2 to 1 where the network still holds the earlier default. See [chain-upgrades.md](chain-upgrades.md).
 > - `epoch_blocks` and `season_duration_epochs` are **governance-only** (removed from `SeasonOperationalParams`, proto fields `1, 2` reserved) with compiled production floors (`MinEpochBlocks = 300`, `MinSeasonDurationEpochs = 10`), matching `x/rep`'s posture so an Operations Committee cannot compress seasons to reset caps or accelerate trust-level tenure.
 
 ### Content Validation
@@ -2156,8 +2236,14 @@ The `x/season` module needs to validate that nominated content exists, is active
 type RepKeeper interface {
     // ... existing methods (IsMember, GetMember, BurnDREAM, etc.) ...
 
-    // DREAM minting for retroactive rewards
-    MintDream(ctx context.Context, recipient sdk.AccAddress, amount math.Int) error
+    // DREAM payment of retroactive rewards: x/rep treasury first, the
+    // shortfall minted
+    PayRetroPgfReward(ctx context.Context, recipient sdk.AccAddress, amount math.Int) (treasuryPaid, minted math.Int, err error)
+
+    // IsStakerExternal reports whether a member is at arm's length from the
+    // affiliated addresses: not one of them and not one invitation hop from
+    // one in either direction. Nominations use it with the content's author.
+    IsStakerExternal(ctx context.Context, stakerAddr string, affiliated ...string) bool
 
     // Member and trust level checks
     IsActiveMember(ctx context.Context, addr sdk.AccAddress) bool
@@ -2232,15 +2318,14 @@ type SeasonTransitionState struct {
 }
 ```
 
-`TotalCount` is informational, for the `SeasonTransitionState` query: a phase ends when its walk is exhausted, never when `ProcessedCount` reaches `TotalCount`. It is counted only when the BeginBlocker begins a phase (the transition start and each phase change), at block time: the season's nominations (`NominationsBySeason`) for RETRO_REWARDS and RETURN_NOMINATION_STAKES, the season profiles (`MemberProfile`) for SNAPSHOT, ARCHIVE_REPUTATION, RESET_XP and TITLES, x/rep's member set (paged through `MembersAfter`, the set RESET_REPUTATION walks; the profiles when x/rep is not wired) for RESET_REPUTATION, the `MemberQuestProgress` records for CLEANUP, 0 for COMPLETE. Items added after the count (a quest progress written mid-phase) make `ProcessedCount` exceed it. The recovery messages never count: the walk charges gas per record (about 1-2k per x/rep member through the `gaskv` iterator) and would stop fitting the committee's `MsgExecuteProposal` in a block past some tens of thousands of members (SEA-201). `MsgRetrySeasonTransition` restarts the same phase and keeps the previous `TotalCount`; `MsgSkipTransitionPhase` enters a new phase with `TotalCount = 0`, which means unknown.
+`TotalCount` is informational, for the `SeasonTransitionState` query: a phase ends when its walk is exhausted, never when `ProcessedCount` reaches `TotalCount`. It is counted only when the BeginBlocker begins a phase (the transition start and each phase change), at block time: the season's nominations (`NominationsBySeason`) for RETRO_REWARDS, the season profiles (`MemberProfile`) for SNAPSHOT, ARCHIVE_REPUTATION, RESET_XP and TITLES, x/rep's member set (paged through `MembersAfter`, the set RESET_REPUTATION walks; the profiles when x/rep is not wired) for RESET_REPUTATION, the `MemberQuestProgress` records for CLEANUP, 0 for COMPLETE. Items added after the count (a quest progress written mid-phase) make `ProcessedCount` exceed it. The recovery messages never count: the walk charges gas per record (about 1-2k per x/rep member through the `gaskv` iterator) and would stop fitting the committee's `MsgExecuteProposal` in a block past some tens of thousands of members (SEA-201). `MsgRetrySeasonTransition` restarts the same phase and keeps the previous `TotalCount`; `MsgSkipTransitionPhase` enters a new phase with `TotalCount = 0`, which means unknown.
 
 ```go
 
 type TransitionPhase int
 
 const (
-    PhaseRetroRewards TransitionPhase = iota  // Process retroactive public goods rewards (status ENDING)
-    PhaseReturnNominationStakes               // Return nomination stakes to stakers (status ENDING)
+    PhaseRetroRewards TransitionPhase = iota  // Pay retroactive public goods rewards, one block (status ENDING)
     PhaseSnapshot                              // Snapshot member state; maintenance mode ON (status MAINTENANCE)
     PhaseArchiveReputation                     // Maintenance mode ON
     PhaseResetReputation                       // Maintenance mode ON
@@ -2260,17 +2345,9 @@ func (k Keeper) ProcessSeasonTransitionBatch(ctx sdk.Context, batchSize int) (do
 
     switch state.Phase {
     case PhaseRetroRewards:
-        // Calculate conviction scores and mint DREAM for top nominations
+        // Rank nominations by counted supporters and pay DREAM to the
+        // authors of the top ones. One block: the counts are already stored.
         err := k.ProcessRetroRewards(ctx)
-        if err != nil {
-            return false, err
-        }
-        state.Phase = PhaseReturnNominationStakes
-        state.LastProcessed = ""
-
-    case PhaseReturnNominationStakes:
-        // Return staked DREAM to all nomination stakers
-        err := k.ReturnNominationStakes(ctx)
         if err != nil {
             return false, err
         }
@@ -2385,7 +2462,7 @@ func (k Keeper) BeginBlocker(ctx sdk.Context) {
         }
 
     case SeasonStatus_NOMINATION:
-        // Nomination window is open — members can nominate and stake
+        // Nomination window is open — members can nominate and withdraw nominations
         // Check if season should end (nomination window closes, transition begins)
         if ctx.BlockHeight() >= season.EndBlock {
             season.Status = SeasonStatus_ENDING
@@ -2442,9 +2519,9 @@ The season transition can fail mid-process due to various reasons (unexpected st
 > - **A transition never fails a block.** Each batch runs in a cache context. On error the batch is discarded, the failure is recorded in `TransitionRecoveryState` (count, last error, block) and the block continues; `BeginBlocker` itself never returns an error. A successful batch clears a non-recovery failure record.
 > - **Recovery mode halts processing.** After `transition_max_retries` consecutive failures `recovery_mode` is set and the BeginBlocker skips the transition entirely until `MsgRetrySeasonTransition` (resets the phase cursor and the failure count), `MsgSkipTransitionPhase` or `MsgAbortSeasonTransition`.
 > - **Watchdog.** When a transition has run for more than `max_transition_epochs`, `season_transition_overdue` is emitted once. It only signals; recovery stays a human decision.
-> - **Abort window.** Abort is accepted only in `RETRO_REWARDS`. That phase tallies convictions in batches and pays out in the block that finishes the tally, advancing the phase in the same block, so an abort can only land before any payout. Any later abort would re-run the retro payout after the grace period. Nominations already marked `rewarded` are skipped on any re-run as a second guard. Each season accepts at most `MaxTransitionAbortsPerSeason` (2) aborts.
+> - **Abort window.** Abort is accepted only in `RETRO_REWARDS`. That phase pays out in a single block, the one after the transition starts, and advances to SNAPSHOT in the same block, so an abort can only land before the payout: in the block that starts the transition, or while the RETRO_REWARDS batch is failing and has paid nothing (each batch runs in a cache context, so a failed one commits no payout). Any later abort would re-run the retro payout after the grace period. Nominations already marked `rewarded` are skipped on any re-run as a second guard. Each season accepts at most `MaxTransitionAbortsPerSeason` (2) aborts.
 > - **Maintenance mode** is on from SNAPSHOT through RESET_XP, so the reputation and DREAM the snapshot records stop moving while it is taken. The live season's status is `MAINTENANCE` while the flag is on and `ENDING` otherwise during a transition; at COMPLETE the season is archived into `SeasonHistory` with status `COMPLETED` (see State).
-> - **Bounded batches.** Every multi-block phase resumes strictly after its cursor (no rescan from the first key). RETRO_REWARDS walks only the season's nominations through a `(season, id)` index and each nomination's own stakes by key prefix. RETURN_NOMINATION_STAKES also returns stakes left on earlier seasons' nominations. An unlock failure there is reported as `nomination_stake_return_failed`, never as a return: if x/rep says the lock is already gone (zeroed or missing member) the record is dropped, otherwise it is kept for the next transition.
+> - **Bounded batches.** Every multi-block phase resumes strictly after its cursor (no rescan from the first key). RETRO_REWARDS is a single block: it walks only the season's nominations through a `(season, id)` index, ranks them by the stored `supporter_count`, and reads support records only for the budget-floor count of the selected nominations. In the proto enum the phases keep their original numbers (`TRANSITION_PHASE_RETRO_REWARDS = 8` runs first, then `SNAPSHOT = 1` through `COMPLETE = 7`). `TRANSITION_PHASE_RETURN_NOMINATION_STAKES = 9` is a retired value that no transition enters; a transition found in it (one that was under way when the chain upgraded to x/season v3) continues at SNAPSHOT.
 > - **Reset target.** RESET_REPUTATION archives each tag's seasonal score to lifetime and restarts the tag at `baseline_reputation` (governance-only, non-negative; 0 clears the tag, which is what the networks ship at 0.5 did not do before this param was wired). Tags the member never held stay absent, so the baseline is a floor for returning members, not a grant. "Held" means a positive seasonal score at reset: a tag deducted to zero by moderation is archived as zero and cleared, not re-seeded, so the floor cannot grow with the number of tag keys a member once carried; and only an `ACTIVE` member is re-seeded (a zeroed member's scores are archived and cleared, so zeroing is not undone by the next season).
 > - **Reset coverage.** ARCHIVE/RESET_REPUTATION walk season profiles, so a rep member without a season profile is not reset; archive errors are logged and emitted (`reputation_archive_failed`). Driving the reset from x/rep's member set needs a rep iteration API (tracked for the x/rep work).
 > - **Known gap.** Genesis does not bootstrap Season 1 (the network genesis files seed it).
@@ -2714,21 +2791,21 @@ var (
     ErrNotInRecoveryMode       = errorsmod.Register(ModuleName, 92, "transition is not in recovery mode")
     ErrCannotSkipCriticalPhase = errorsmod.Register(ModuleName, 93, "cannot skip critical transition phase")
 
-    // Nomination errors (retroactive public goods funding)
-    ErrNominationWindowClosed     = errorsmod.Register(ModuleName, 100, "nomination window is not open")
-    ErrNominationNotFound         = errorsmod.Register(ModuleName, 101, "nomination not found")
-    ErrContentAlreadyNominated    = errorsmod.Register(ModuleName, 102, "content already nominated this season")
-    ErrMaxNominationsReached      = errorsmod.Register(ModuleName, 103, "max nominations per member reached")
-    ErrInvalidContentRef          = errorsmod.Register(ModuleName, 104, "invalid content reference format")
-    ErrContentNotFound            = errorsmod.Register(ModuleName, 105, "nominated content not found")
-    ErrContentNotActive           = errorsmod.Register(ModuleName, 106, "nominated content is not active")
-    ErrContentNotFromThisSeason   = errorsmod.Register(ModuleName, 107, "content was not created during this season")
-    ErrContentCreatorNotMember    = errorsmod.Register(ModuleName, 108, "content creator is not an active member")
-    ErrCannotStakeOwnNomination   = errorsmod.Register(ModuleName, 109, "cannot stake on nomination for own content")
-    ErrNominationStakeNotFound    = errorsmod.Register(ModuleName, 110, "no active stake on this nomination")
-    ErrNominationStakeTooLow      = errorsmod.Register(ModuleName, 111, "stake amount below minimum")
-    ErrInsufficientTrustLevel     = errorsmod.Register(ModuleName, 112, "trust level too low for this action")
-    ErrRationaleTooLong           = errorsmod.Register(ModuleName, 113, "nomination rationale exceeds max length")
+    // Nomination errors (retroactive public goods funding), codes 1250-1269.
+    // 1258-1262, 1264 and 1265 belonged to the DREAM stake on nominations
+    // and are not reused.
+    ErrNominationNotFound         = errorsmod.Register(ModuleName, 1250, "nomination not found")
+    ErrNominationWindowNotOpen    = errorsmod.Register(ModuleName, 1251, "nomination window is not open")
+    ErrMaxNominationsReached      = errorsmod.Register(ModuleName, 1252, "maximum nominations per member reached")
+    ErrAlreadyNominated           = errorsmod.Register(ModuleName, 1253, "you already nominated this content this season")
+    ErrInvalidContentRef          = errorsmod.Register(ModuleName, 1254, "invalid content reference format")
+    ErrContentNotFound            = errorsmod.Register(ModuleName, 1255, "referenced content not found")
+    ErrRationaleTooLong           = errorsmod.Register(ModuleName, 1256, "rationale exceeds maximum length")
+    ErrInsufficientTrustLevel     = errorsmod.Register(ModuleName, 1257, "insufficient trust level for this action")
+    ErrSeasonNotInNominationPhase = errorsmod.Register(ModuleName, 1263, "season is not in nomination phase")
+    ErrNominationNotIndependent   = errorsmod.Register(ModuleName, 1266, "you invited this content's author or were invited by them, so you cannot nominate it")
+    ErrAuthorAlreadyNominated     = errorsmod.Register(ModuleName, 1267, "you already nominated content by this author this season")
+    ErrNominationSupportNotFound  = errorsmod.Register(ModuleName, 1268, "you have not nominated this content")
 )
 ```
 
@@ -3110,6 +3187,7 @@ var DefaultXPRewards = map[XPSource]uint64{
     XP_SOURCE_FORUM_HELPFUL:           15,
     XP_SOURCE_INVITEE_FIRST_INITIATIVE: 30,
     XP_SOURCE_INVITEE_ESTABLISHED:     50,
+    XP_SOURCE_NOMINATION:              5,   // xp_nomination; at most max_nominations_per_member grants per season
     // Achievement and quest rewards vary by definition
 }
 
@@ -4533,13 +4611,20 @@ quest_progress/{member_address}/{quest_id} -> MemberQuestProgress
 quest_by_season/{season}/{quest_id}      -> bool (index for seasonal quests)
 
 # Retroactive Public Goods Nominations
-nomination/next_id                       -> uint64
-nomination/{nomination_id}               -> Nomination
-nomination_by_season/{season}/{nomination_id} -> bool (index)
-nomination_by_content/{season}/{content_ref}  -> uint64 (nomination_id, dedup index)
-nomination_by_nominator/{season}/{nominator}/{nomination_id} -> bool (index for per-member limit)
-nomination_stake/{nomination_id}/{staker} -> NominationStake
+nomination/count/                             -> uint64 (id sequence)
+nomination/value/{nomination_id}              -> Nomination
+nomination/bySeason/{season}/{nomination_id}  -> (index for per-season walks)
+nomination/idByRef/{season}/{content_ref}     -> uint64 (nomination_id; where MsgNominate finds the nomination to support)
+nomination/countBy/{season}/{member}          -> uint64 (nominations held, for the per-member limit; derived)
+nomination/payoutRetry/{season}/{nomination_id} -> (failed payouts awaiting retry; derived)
+nominationSupport/value/{nomination_id}/{supporter} -> NominationSupport
+nominationSupport/bySupporter/{supporter}/{nomination_id}/{supporter} -> (index read by the zeroing hook)
+nominationSupport/pair/{season}/{supporter}/{author} -> uint64 (nomination_id through which the supporter backs the author; derived)
+nominationSupport/xpGrants/{season}/{member}  -> uint64 (nomination XP grants this season)
 retro_reward/{season}/{nomination_id}   -> RetroRewardRecord
+# The prefixes nominationStake/value/, nominationStake/byStaker/ and
+# nomination/byRef/ held the DREAM stakes on nominations and the earlier
+# content-ref set. The x/season v3 migration empties them.
 
 # Note: Leaderboards are NOT stored on-chain.
 # Indexers compute them from MemberProfile.season_xp and events.
@@ -4849,8 +4934,12 @@ message GenesisState {
   repeated DisplayNameModeration display_name_moderations = 20; // Rejected display names
   repeated DisplayNameReportStake display_name_report_stakes = 21; // Pending report stakes
   repeated DisplayNameAppealStake display_name_appeal_stakes = 22; // Pending appeal stakes
-  repeated Nomination nominations = 23;                            // Retroactive public goods nominations
-  uint64 next_nomination_id = 24;
+  repeated Nomination nomination_list = 25;                        // Retroactive public goods nominations
+  uint64 nomination_count = 26;
+  reserved 27;                                                     // nomination_stake_list: DREAM stakes on nominations, returned and removed by the x/season v3 migration
+  repeated RetroRewardRecord retro_reward_record_list = 28;
+  repeated NominationSupport nomination_support_list = 33;         // Members' support of nominations; the pair index and per-member counts are derived from it at InitGenesis
+  repeated NominationXpGrant nomination_xp_grant_list = 34;        // Nomination XP grants per (season, member), so the per-season limit survives export/import
 }
 
 message NextSeasonInfo {
@@ -4861,10 +4950,10 @@ message NextSeasonInfo {
 
 > **Implementation notes (genesis and invariants, SEA-25, SEA-36).**
 > - The generated `GenesisState` also exports `transition_abort_list` (the per-season `MsgAbortSeasonTransition` count, so the `MaxTransitionAbortsPerSeason` cap survives export/import), `pending_seasonal_pool_init` and `season_history_list` (the completed seasons; `Validate` requires unique numbers, each below the live season's, status `COMPLETED`; an absent list imports as empty). The rolling prune cursor is not exported; after an import pruning restarts from the first key.
-> - Derived state is rebuilt at InitGenesis: guild member counters, the guild/invite/username/name indexes, the nomination duplicate-ref set and per-nominator counters, the moderation and appeal queues, and the failed-payout retry queue.
+> - Derived state is rebuilt at InitGenesis: guild member counters, the guild/invite/username/name indexes, the nomination `(season, content_ref)` map, the per-member counts of nominations held and the `(season, supporter, author)` pair index (both from `nomination_support_list`), the moderation and appeal queues, and the failed-payout retry queue.
 > - The round trip is exact apart from the prune cursor. `season_transition_state`, `transition_recovery_state` and `next_season_info` export as nil when the item is unset (not as an empty record, which the import would store). A guild's member counter and the active-guild counter are removed when they reach zero rather than stored as 0, as InitGenesis rebuilds only non-zero counters; an absent member counter reads as a recount of the guild's (empty) membership index. Covered by `TestGenesisRoundTripIsExact` and the app-level `TestAppImportExport`.
-> - `Validate` checks relations as well as duplicates: active memberships and invites point at existing guilds (memberships at non-dissolved ones), invites de-duplicate on `(guild_id, invitee)`, nomination stakes point at existing nominations and sum to their `total_staked`, display-name stakes belong to active moderations, the transition phase is a defined value, and quest `xp_reward` is at most `HardMaxQuestXpReward`. Guild ids start at 1, so the highest id may equal `guild_count`.
-> - `RegisterInvariants` registers `guild-membership` (memberships agree with guilds and profiles; counters equal active memberships), `guild-invites` (store key matches the invite's fields), `nomination-stakes` and `display-name-moderation` (no orphan stakes). x/crisis is not wired; `app/invariants_test.go` runs them on every e2e snapshot.
+> - `Validate` checks relations as well as duplicates: active memberships and invites point at existing guilds (memberships at non-dissolved ones), invites de-duplicate on `(guild_id, invitee)`, nomination support points at an existing nomination of the same season, names that nomination's author, is unique per `(nomination, supporter)` and, unless it is the author's own, per `(season, supporter, author)`, and adds up to the nomination's `total_supporters`; nominations are unique per `(season, content_ref)` and XP grant counters per `(season, member)` (`supporter_count` may not exceed it; it is imported as exported and recounted by the `nomination-support` invariant), display-name stakes belong to active moderations, the transition phase is a defined value, and quest `xp_reward` is at most `HardMaxQuestXpReward`. Guild ids start at 1, so the highest id may equal `guild_count`.
+> - `RegisterInvariants` registers `guild-membership` (memberships agree with guilds and profiles; counters equal active memberships), `guild-invites` (store key matches the invite's fields), `nomination-support` (every support record references an existing nomination and each nomination's `total_supporters` equals its records; `supporter_count` equals a recount under the support rules while the nomination is open, and may not exceed the total once it is settled) and `display-name-moderation` (no orphan stakes). x/crisis is not wired; `app/invariants_test.go` runs them on every e2e snapshot.
 > - Transition side effects fail loudly (SEA-22): a store or decode error in SNAPSHOT/ARCHIVE/RESET_REPUTATION/RESET_XP/TITLES/CLEANUP fails the batch (discarded, retried, then recovery mode) instead of skipping a member; the snapshot records zeros only for `ErrMemberNotFound`. `InitSeasonalPool` runs in its own cache context; a failure sets `PendingSeasonalPoolInit`, which the BeginBlocker retries until it succeeds or a later season supersedes it.
 
 ### Genesis Initialization
@@ -5094,48 +5183,53 @@ message EventSeasonSnapshotsPruned {
 // Retroactive Public Goods events
 message EventNominationWindowOpened {
   uint32 season_number = 1;
-  int64 closes_at_block = 2;
+  int64 start_block = 2;
 }
 
+// A MsgNominate opened a nomination (followed by EventNominationSupported
+// for the opener's own support)
 message EventNominationCreated {
   uint64 nomination_id = 1;
   string nominator = 2;
   string content_ref = 3;
-  uint32 season = 4;
+  string author = 4;
+  uint32 season = 5;
 }
 
-message EventNominationStaked {
+// A member's support was added to a nomination
+message EventNominationSupported {
   uint64 nomination_id = 1;
-  string staker = 2;
-  string amount = 3;
+  string supporter = 2;
+  string content_ref = 3;
+  bool counted = 4;                  // Whether this support counts
+  uint64 supporter_count = 5;        // The nomination's counted supporters after the message
 }
 
-message EventNominationUnstaked {
+// A member took their support off a nomination
+message EventNominationWithdrawn {
   uint64 nomination_id = 1;
-  string staker = 2;
-  string amount = 3;
+  string supporter = 2;
 }
 
-message EventRetroRewardGranted {
-  uint64 nomination_id = 1;
-  string content_ref = 2;
-  string recipient = 3;              // Nominator who receives the reward
-  string reward_amount = 4;          // DREAM minted
-  string conviction_score = 5;
-  uint32 rank = 6;                   // Position among rewarded nominations
-  uint32 season = 7;
-}
-
-message EventRetroRewardsProcessed {
+message EventRetroRewardDistributed {
   uint32 season = 1;
-  uint32 nominations_rewarded = 2;
-  string total_dream_minted = 3;
+  uint64 nomination_id = 2;
+  string recipient = 3;              // The content's author
+  string content_ref = 4;
+  string reward_amount = 5;
+  string treasury_paid = 6;          // Part drawn from the x/rep treasury
+  string minted = 7;                 // Part freshly minted
+  uint64 supporter_count = 8;
+  uint32 attempt = 9;
 }
 
-message EventNominationStakesReturned {
+// The author was not an active member at the payout; the share is paid to nobody
+message EventRetroRewardWithheld {
   uint32 season = 1;
-  uint32 stakes_returned = 2;
-  string total_dream_returned = 3;
+  uint64 nomination_id = 2;
+  string recipient = 3;
+  string reason = 4;
+  string withheld_amount = 5;
 }
 ```
 
@@ -5235,15 +5329,15 @@ message EventNominationStakesReturned {
 
 **Deliverables:**
 1. Nomination state objects and KVStore layout
-2. `MsgNominate`, `MsgStakeNomination`, `MsgUnstakeNomination` message handlers
+2. `MsgNominate` and `MsgWithdrawNomination` message handlers
 3. Nomination window trigger in BeginBlocker (`ACTIVE` → `NOMINATION` transition)
-4. `PhaseRetroRewards` and `PhaseReturnNominationStakes` transition phases
-5. Conviction calculation and reward distribution logic
+4. `PhaseRetroRewards` transition phase
+5. Support rules (independence, no trading, one voice per author), supporter counts and reward distribution logic
 6. Nomination queries
-7. Integration with `x/rep.MintDream` for reward minting
+7. Integration with `x/rep` for the reward payment (`PayRetroPgfReward`) and the independence test (`IsStakerExternal`)
 8. Content validation via `x/blog`, `x/forum`, `x/collect` keepers
 
-**Tests:** Nomination lifecycle, conviction calculation, reward distribution, anti-gaming (self-staking prevention, per-member nomination limits), stake return correctness
+**Tests:** Nomination lifecycle (open, support, withdraw), supporter counts, reward distribution to authors, anti-gaming (own support never counts, independence, traded support, one voice per author, per-member nomination limits), zeroing and pruning of support records, the `nomination-support` invariant
 
 ---
 
@@ -5304,5 +5398,5 @@ Phase 4    Phase 5    Phase 6
 | 3 | Medium | Hook authorization critical |
 | 4-6 | Low | Straightforward state management |
 | 7 | Medium | Batch processing needs testing |
-| 8 | Medium | Conviction math reuses x/rep patterns; cross-module content validation needs careful keeper wiring |
+| 8 | Medium | Supporter counts must stay in step across nominate, withdraw and zeroing; cross-module content validation needs careful keeper wiring |
 | 9 | Low | Polish phase |

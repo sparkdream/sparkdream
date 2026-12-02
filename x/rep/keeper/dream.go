@@ -15,16 +15,28 @@ import (
 )
 
 // GetCurrentEpoch calculates the current epoch based on block height and params
+//
+// It reads only the copy of epoch_blocks kept beside the params
+// (params_item.go), not the params themselves. A function that already
+// holds the params uses epochAt.
 func (k Keeper) GetCurrentEpoch(ctx context.Context) (int64, error) {
-	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	params, err := k.Params.Get(ctx)
+	epochBlocks, err := k.Params.EpochBlocks(ctx)
 	if err != nil {
 		return 0, err
 	}
-	if params.EpochBlocks <= 0 {
+	if epochBlocks <= 0 {
 		return 0, nil // Avoid division by zero
 	}
-	return sdkCtx.BlockHeight() / params.EpochBlocks, nil
+	return sdk.UnwrapSDKContext(ctx).BlockHeight() / epochBlocks, nil
+}
+
+// epochAt is the current epoch under params (GetCurrentEpoch without the
+// params read).
+func epochAt(ctx context.Context, params types.Params) int64 {
+	if params.EpochBlocks <= 0 {
+		return 0 // Avoid division by zero
+	}
+	return sdk.UnwrapSDKContext(ctx).BlockHeight() / params.EpochBlocks
 }
 
 // NextEpochStartHeight returns the first block height of the epoch after
@@ -59,18 +71,26 @@ func (k Keeper) NextEpochStartHeight(ctx context.Context) (int64, error) {
 // New members within the grace period are exempt from decay. This updates the
 // member struct in-place but does not save to store (caller must save).
 func (k Keeper) ApplyPendingDecay(ctx context.Context, member *types.Member) error {
+	// The epoch is a small read; the params only when decay is due.
 	currentEpoch, err := k.GetCurrentEpoch(ctx)
 	if err != nil {
 		return err
 	}
-
 	if member.LastDecayEpoch >= currentEpoch {
 		return nil
 	}
-
 	params, err := k.Params.Get(ctx)
 	if err != nil {
 		return err
+	}
+	return k.applyPendingDecay(ctx, member, params)
+}
+
+// applyPendingDecay is ApplyPendingDecay under params already read.
+func (k Keeper) applyPendingDecay(ctx context.Context, member *types.Member, params types.Params) error {
+	currentEpoch := epochAt(ctx, params)
+	if member.LastDecayEpoch >= currentEpoch {
+		return nil
 	}
 
 	elapsed := currentEpoch - member.LastDecayEpoch
@@ -139,8 +159,8 @@ func memberWithinDecayGrace(member types.Member, params types.Params, currentEpo
 
 // ReleaseEscrowWithStakedDecay releases a user-reclaimed DREAM escrow after
 // burning staked decay accrued since fundedAtHeight (capped at 500 epochs).
-// Prevents refundable escrows (initiative bounties, review bounties, retro
-// nomination stakes) from acting as zero-decay DREAM vaults. Returns
+// Prevents refundable escrows (initiative bounties, review bounties) from
+// acting as zero-decay DREAM vaults. Returns
 // (unlockedNet, burnedDecay, error).
 func (k Keeper) ReleaseEscrowWithStakedDecay(
 	ctx context.Context,
@@ -220,10 +240,7 @@ func (k Keeper) decayStakesBatch(ctx context.Context, from uint64, budget int, e
 	}
 	multiplier := math.LegacyOneDec().Sub(stakedRate).Power(epochs)
 
-	currentEpoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return from, false, err
-	}
+	currentEpoch := epochAt(ctx, params)
 
 	type decayedStake struct {
 		id     uint64
@@ -900,17 +917,14 @@ func (k Keeper) TransferDREAM(ctx context.Context, sender, recipient sdk.AccAddr
 		return errorsmod.Wrapf(types.ErrRecipientNotActive, "recipient %s is %s", recipient, recipientMember.Status)
 	}
 
-	if err := k.ApplyPendingDecay(ctx, &senderMember); err != nil {
+	if err := k.applyPendingDecay(ctx, &senderMember, params); err != nil {
 		return err
 	}
-	if err := k.ApplyPendingDecay(ctx, &recipientMember); err != nil {
+	if err := k.applyPendingDecay(ctx, &recipientMember, params); err != nil {
 		return err
 	}
 
-	currentEpoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return err
-	}
+	currentEpoch := epochAt(ctx, params)
 
 	tax := math.ZeroInt()
 	if !params.TransferTaxRate.IsZero() {

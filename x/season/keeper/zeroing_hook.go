@@ -7,7 +7,6 @@ import (
 
 	"cosmossdk.io/collections"
 	"cosmossdk.io/collections/indexes"
-	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
@@ -23,10 +22,11 @@ func NewZeroingHook(k *Keeper) ZeroingHook { return ZeroingHook{k: k} }
 // once an overturned zeroing gave the member a balance back, release an
 // unrelated lock (REV-101).
 //
-//   - Nomination stakes: kept, they would go on adding conviction to the
-//     nominations they back and the RETURN phase would try to unlock DREAM
-//     that is gone. Each backed nomination's total and conviction are
-//     recomputed without the stake.
+//   - Nomination support (no DREAM behind it, dropped for the count): a
+//     zeroed member is no longer a voice, so their support leaves the
+//     nominations they backed, as if withdrawn. Support the member had
+//     traded with an author counts again. Only nominations that are still
+//     open: support of a season already paid out stays as history.
 //   - Display-name report and appeal stakes (SEA-101): the record goes, the
 //     moderation case stays open and resolves as usual; its resolution
 //     finds no stake for the zeroed side and settles only the other one.
@@ -38,7 +38,7 @@ func NewZeroingHook(k *Keeper) ZeroingHook { return ZeroingHook{k: k} }
 // member holds, not what the table holds (SEA-104).
 func (h ZeroingHook) AfterMemberZeroed(ctx context.Context, member string, addresses []string) error {
 	k := h.k
-	nominations, err := k.dropZeroedNominationStakes(ctx, addresses)
+	nominations, err := k.dropZeroedNominationSupport(ctx, addresses)
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func (h ZeroingHook) AfterMemberZeroed(ctx context.Context, member string, addre
 		sdk.UnwrapSDKContext(ctx).EventManager().EmitEvent(sdk.NewEvent(
 			"season_zeroed_stakes_dropped",
 			sdk.NewAttribute("member", member),
-			sdk.NewAttribute("stakes_dropped", fmt.Sprintf("%d", nominations)),
+			sdk.NewAttribute("nomination_support_dropped", fmt.Sprintf("%d", nominations)),
 			sdk.NewAttribute("display_name_report_stakes_dropped", fmt.Sprintf("%d", reports)),
 			sdk.NewAttribute("display_name_appeal_stakes_dropped", fmt.Sprintf("%d", appeals)),
 		))
@@ -68,48 +68,40 @@ func indexedKeys[V any](ctx context.Context, idx *indexes.Multi[string, string, 
 	return keys, err
 }
 
-// dropZeroedNominationStakes removes the stakes held under addresses and
-// takes them out of their nominations' totals. Returns the count dropped.
-func (k Keeper) dropZeroedNominationStakes(ctx context.Context, addresses []string) (int, error) {
+// dropZeroedNominationSupport removes the support held under addresses and
+// takes it out of the nominations' counts. Returns the count dropped.
+func (k Keeper) dropZeroedNominationSupport(ctx context.Context, addresses []string) (int, error) {
 	dropped := 0
 	for _, addr := range addresses {
-		keys, err := indexedKeys(ctx, k.NominationStake.Indexes.ByStaker, addr)
-		if err != nil {
+		var keys []collections.Pair[uint64, string]
+		if err := k.NominationSupport.Indexes.BySupporter.Walk(ctx, collections.NewPrefixedPairRange[string, collections.Pair[uint64, string]](addr),
+			func(_ string, pk collections.Pair[uint64, string]) (bool, error) {
+				keys = append(keys, pk)
+				return false, nil
+			}); err != nil {
 			return dropped, err
 		}
 		for _, key := range keys {
-			s, err := k.NominationStake.Get(ctx, key)
+			sup, err := k.NominationSupport.Get(ctx, key)
 			if err != nil {
 				if errors.Is(err, collections.ErrNotFound) {
-					// An index hit without a record cannot happen with the
-					// IndexedMap; if it ever does, there is no lock to drop,
-					// and aborting the whole hook (which x/rep logs and
-					// discards) would leave the member's other stakes in
-					// place and reopen the SEA-101 wedge.
 					continue
 				}
 				return dropped, err
 			}
-			if err := k.NominationStake.Remove(ctx, key); err != nil {
+			// Support of a settled season is history (the payout already
+			// counted it); only the open nominations lose the voice.
+			open, err := k.nominationsOpen(ctx, sup.Season)
+			if err != nil {
+				return dropped, err
+			}
+			if !open {
+				continue
+			}
+			if err := k.removeSupport(ctx, sup); err != nil {
 				return dropped, err
 			}
 			dropped++
-			nom, err := k.Nomination.Get(ctx, s.NominationId)
-			if err != nil {
-				continue
-			}
-			nom.TotalStaked = nom.TotalStaked.Sub(s.Amount)
-			if nom.TotalStaked.IsNegative() {
-				nom.TotalStaked = math.LegacyZeroDec()
-			}
-			conviction, err := k.CalculateNominationConviction(ctx, nom)
-			if err != nil {
-				return dropped, err
-			}
-			nom.Conviction = conviction
-			if err := k.SetNomination(ctx, nom); err != nil {
-				return dropped, err
-			}
 		}
 	}
 	return dropped, nil

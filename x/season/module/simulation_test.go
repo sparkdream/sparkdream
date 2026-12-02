@@ -53,7 +53,7 @@ func TestWeightedOperations(t *testing.T) {
 	}
 
 	ops := am.WeightedOperations(simState)
-	require.Len(t, ops, 42)
+	require.Len(t, ops, 41)
 }
 
 func TestProposalMsgs(t *testing.T) {

@@ -42,8 +42,6 @@ func TestQueryListNominationsByCreator(t *testing.T) {
 			ContentRef:   "blog/post/1",
 			Rationale:    "Alice nomination 1",
 			Season:       1,
-			TotalStaked:  math.LegacyZeroDec(),
-			Conviction:   math.LegacyZeroDec(),
 			RewardAmount: math.LegacyZeroDec(),
 		}
 		nom2 := types.Nomination{
@@ -52,8 +50,6 @@ func TestQueryListNominationsByCreator(t *testing.T) {
 			ContentRef:   "blog/post/2",
 			Rationale:    "Alice nomination 2",
 			Season:       1,
-			TotalStaked:  math.LegacyZeroDec(),
-			Conviction:   math.LegacyZeroDec(),
 			RewardAmount: math.LegacyZeroDec(),
 		}
 		nom3 := types.Nomination{
@@ -62,8 +58,6 @@ func TestQueryListNominationsByCreator(t *testing.T) {
 			ContentRef:   "forum/post/5",
 			Rationale:    "Bob nomination",
 			Season:       1,
-			TotalStaked:  math.LegacyZeroDec(),
-			Conviction:   math.LegacyZeroDec(),
 			RewardAmount: math.LegacyZeroDec(),
 		}
 

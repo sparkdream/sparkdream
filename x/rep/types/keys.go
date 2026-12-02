@@ -18,6 +18,10 @@ const (
 // ParamsKey is the prefix to retrieve all Params
 var ParamsKey = collections.NewPrefix("p_rep")
 
+// EpochBlocksKey holds a copy of params.epoch_blocks, written with every
+// params write, so the current epoch is one small read (keeper/params_item.go).
+var EpochBlocksKey = collections.NewPrefix("econ/epoch_blocks")
+
 var (
 	InvitationKey           = collections.NewPrefix("invitation/value/")
 	InvitationCountKey      = collections.NewPrefix("invitation/count/")

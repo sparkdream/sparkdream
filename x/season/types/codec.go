@@ -8,6 +8,10 @@ import (
 
 func RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgWithdrawNomination{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgResolveUnappealedModeration{},
 	)
 
@@ -139,12 +143,6 @@ func RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 	)
 	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgNominate{},
-	)
-	registrar.RegisterImplementations((*sdk.Msg)(nil),
-		&MsgStakeNomination{},
-	)
-	registrar.RegisterImplementations((*sdk.Msg)(nil),
-		&MsgUnstakeNomination{},
 	)
 	msgservice.RegisterMsgServiceDesc(registrar, &_Msg_serviceDesc)
 }

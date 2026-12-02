@@ -20,8 +20,9 @@ import (
 // (SEA-01 .. SEA-19).
 
 // retroSetup puts season 1 into the RETRO_REWARDS phase with n nominations,
-// each carrying one mature stake of `stake` micro-DREAM.
-func retroSetup(t *testing.T, f *beginBlockFixture, n int, stake int64) []string {
+// each with one counted supporter and no recorded author, so each pays its
+// nominator. It returns the nominators.
+func retroSetup(t *testing.T, f *beginBlockFixture, n int) []string {
 	t.Helper()
 	require.NoError(t, f.keeper.Season.Set(f.ctx, types.Season{
 		Number: 1, Name: "Phoenix", EndBlock: 100, Status: types.SeasonStatus_SEASON_STATUS_ENDING,
@@ -32,16 +33,12 @@ func retroSetup(t *testing.T, f *beginBlockFixture, n int, stake int64) []string
 		addrs[i] = addr
 		f.repKeeper.SetMember(addr, 0, nil, 0)
 		id := uint64(i + 1)
-		require.NoError(t, f.keeper.SetNomination(f.ctx, types.Nomination{
+		supporter := sdk.AccAddress([]byte(fmt.Sprintf("zenith%d_________", i))).String()
+		seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{
 			Id: id, Nominator: addr, ContentRef: fmt.Sprintf("blog/post/%d", id), Season: 1,
-			TotalStaked: math.LegacyNewDec(stake), Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec(),
-		}))
-		staker := sdk.AccAddress([]byte(fmt.Sprintf("zenith%d_________", i))).String()
-		require.NoError(t, f.keeper.NominationStake.Set(f.ctx, fmt.Sprintf("%d/%s", id, staker), types.NominationStake{
-			NominationId: id, Staker: staker, Amount: math.LegacyNewDec(stake), StakedAtBlock: 0,
-		}))
+		}, supporter)
 	}
-	f.ctx = f.ctx.WithBlockHeight(200000) // all stakes fully matured
+	f.ctx = f.ctx.WithBlockHeight(200000)
 	require.NoError(t, f.keeper.SeasonTransitionState.Set(f.ctx, types.SeasonTransitionState{
 		Phase: types.TransitionPhase_TRANSITION_PHASE_RETRO_REWARDS,
 	}))
@@ -62,12 +59,12 @@ func countEvents(ctx sdk.Context, typ string) int {
 // a re-run of the phase never pays a Rewarded nomination again.
 func TestSEA01_RetroPaidOnlyOnce(t *testing.T) {
 	f := initBeginBlockFixture(t)
-	retroSetup(t, f, 2, 100_000_000)
+	retroSetup(t, f, 2)
 
 	require.NoError(t, f.keeper.BeginBlocker(f.ctx))
 	state, err := f.keeper.SeasonTransitionState.Get(f.ctx)
 	require.NoError(t, err)
-	require.Equal(t, types.TransitionPhase_TRANSITION_PHASE_RETURN_NOMINATION_STAKES, state.Phase)
+	require.Equal(t, types.TransitionPhase_TRANSITION_PHASE_SNAPSHOT, state.Phase)
 	require.Equal(t, 2, countEvents(f.ctx, "retro_reward_distributed"))
 
 	// Abort after the payout is refused, even for governance.
@@ -86,10 +83,10 @@ func TestSEA01_RetroPaidOnlyOnce(t *testing.T) {
 	require.Zero(t, countEvents(ctx2, "retro_reward_distributed"))
 }
 
-// SEA-01: abort is still possible while convictions are being tallied.
+// SEA-01: abort is still possible before the payout block.
 func TestSEA01_AbortAllowedBeforePayout(t *testing.T) {
 	f := initBeginBlockFixture(t)
-	retroSetup(t, f, 1, 100_000_000)
+	retroSetup(t, f, 1)
 	ms := keeper.NewMsgServerImpl(f.keeper)
 	gov, _ := f.addressCodec.BytesToString(f.keeper.GetAuthority())
 	_, err := ms.AbortSeasonTransition(f.ctx, &types.MsgAbortSeasonTransition{Authority: gov})
@@ -104,19 +101,37 @@ func TestSEA01_AbortAllowedBeforePayout(t *testing.T) {
 	}
 }
 
+// failingMembersRep fails MembersAfter while fail is set: a deterministic
+// failure of the RESET_REPUTATION batch.
+type failingMembersRep struct {
+	*mockRepKeeper
+	fail bool
+}
+
+func (r *failingMembersRep) MembersAfter(ctx context.Context, after string, limit int) ([]string, bool, error) {
+	if r.fail {
+		return nil, false, fmt.Errorf("member store unavailable")
+	}
+	return r.mockRepKeeper.MembersAfter(ctx, after, limit)
+}
+
 // SEA-03: a failing batch never fails the block; failures are persisted and
 // recovery mode halts processing until a retry.
 func TestSEA03_TransitionErrorDoesNotHaltChain(t *testing.T) {
 	f := initBeginBlockFixture(t)
-	retroSetup(t, f, 1, 100_000_000)
+	rep := &failingMembersRep{mockRepKeeper: f.repKeeper, fail: true}
+	f.keeper.SetRepKeeper(rep)
+	require.NoError(t, f.keeper.Season.Set(f.ctx, types.Season{
+		Number: 1, Name: "Phoenix", EndBlock: 100, Status: types.SeasonStatus_SEASON_STATUS_ENDING,
+	}))
+	f.repKeeper.SetMember(retroAddr("aurora"), 0, nil, 0)
 	params, err := f.keeper.Params.Get(f.ctx)
 	require.NoError(t, err)
 	params.TransitionMaxRetries = 2
 	require.NoError(t, f.keeper.Params.Set(f.ctx, params))
-
-	// A corrupt cursor makes the retro phase fail deterministically.
-	bad := types.SeasonTransitionState{Phase: types.TransitionPhase_TRANSITION_PHASE_RETRO_REWARDS, LastProcessed: "not-a-number"}
-	require.NoError(t, f.keeper.SeasonTransitionState.Set(f.ctx, bad))
+	require.NoError(t, f.keeper.SeasonTransitionState.Set(f.ctx, types.SeasonTransitionState{
+		Phase: types.TransitionPhase_TRANSITION_PHASE_RESET_REPUTATION,
+	}))
 
 	require.NoError(t, f.keeper.BeginBlocker(f.ctx), "a transition error must not fail BeginBlock")
 	rec, err := f.keeper.TransitionRecoveryState.Get(f.ctx)
@@ -134,6 +149,7 @@ func TestSEA03_TransitionErrorDoesNotHaltChain(t *testing.T) {
 	require.Equal(t, uint64(2), rec.FailureCount)
 
 	// Retry resets the cursor and the retry budget; the phase then completes.
+	rep.fail = false
 	ms := keeper.NewMsgServerImpl(f.keeper)
 	gov, _ := f.addressCodec.BytesToString(f.keeper.GetAuthority())
 	_, err = ms.RetrySeasonTransition(f.ctx, &types.MsgRetrySeasonTransition{Authority: gov})
@@ -143,32 +159,43 @@ func TestSEA03_TransitionErrorDoesNotHaltChain(t *testing.T) {
 	require.NoError(t, f.keeper.BeginBlocker(f.ctx))
 	state, err := f.keeper.SeasonTransitionState.Get(f.ctx)
 	require.NoError(t, err)
-	require.Equal(t, types.TransitionPhase_TRANSITION_PHASE_RETURN_NOMINATION_STAKES, state.Phase)
+	require.Equal(t, types.TransitionPhase_TRANSITION_PHASE_RESET_XP, state.Phase)
 }
 
-// SEA-04: the retro phase is batched; nothing is paid until every
-// nomination's conviction has been tallied.
-func TestSEA04_RetroPhaseBatched(t *testing.T) {
+// SEA-04: the retro phase reads only the ending season's nominations, which
+// already carry their counted supporters, so it is one block whatever the
+// batch size: every eligible nomination is paid in the block that ends it.
+func TestSEA04_RetroPhaseOneBlock(t *testing.T) {
 	f := initBeginBlockFixture(t)
-	retroSetup(t, f, 3, 100_000_000)
+	liftRetroRecipientCap(t, f) // both of season 2's nominations pay one member
+	retroSetup(t, f, 3)
+	// retroSetup's three supported nominations belong to season 1; the
+	// ending season is 2, with two of its own.
+	old := retroAddr("ember")
+	f.repKeeper.SetMember(old, 0, nil, 0)
+	require.NoError(t, f.keeper.Season.Set(f.ctx, types.Season{
+		Number: 2, Name: "Aurora", EndBlock: 100, Status: types.SeasonStatus_SEASON_STATUS_ENDING,
+	}))
+	seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{
+		Id: 4, Nominator: old, ContentRef: "blog/post/4", Season: 2,
+	}, retroAddr("nova"))
+	seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{
+		Id: 5, Nominator: old, ContentRef: "blog/post/5", Season: 2,
+	}, retroAddr("nova"))
 	params, _ := f.keeper.Params.Get(f.ctx)
 	params.TransitionBatchSize = 1
 	require.NoError(t, f.keeper.Params.Set(f.ctx, params))
 
-	for i := 1; i <= 3; i++ {
-		require.NoError(t, f.keeper.BeginBlocker(f.ctx))
-		state, err := f.keeper.SeasonTransitionState.Get(f.ctx)
-		require.NoError(t, err)
-		require.Equal(t, types.TransitionPhase_TRANSITION_PHASE_RETRO_REWARDS, state.Phase, "block %d", i)
-		require.Equal(t, fmt.Sprintf("%d", i), state.LastProcessed)
-		require.Zero(t, countEvents(f.ctx, "retro_reward_distributed"))
-		nom, _ := f.keeper.Nomination.Get(f.ctx, uint64(i))
-		require.True(t, nom.Conviction.Equal(math.LegacyNewDec(100_000_000)), "conviction stored for nomination %d", i)
-	}
 	require.NoError(t, f.keeper.BeginBlocker(f.ctx))
-	state, _ := f.keeper.SeasonTransitionState.Get(f.ctx)
-	require.Equal(t, types.TransitionPhase_TRANSITION_PHASE_RETURN_NOMINATION_STAKES, state.Phase)
-	require.Equal(t, 3, countEvents(f.ctx, "retro_reward_distributed"))
+	state, err := f.keeper.SeasonTransitionState.Get(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, types.TransitionPhase_TRANSITION_PHASE_SNAPSHOT, state.Phase, "one block, whatever the batch size")
+	require.Equal(t, 2, countEvents(f.ctx, "retro_reward_distributed"), "season 2's two nominations are paid")
+	for id := uint64(1); id <= 3; id++ {
+		nom, err := f.keeper.Nomination.Get(f.ctx, id)
+		require.NoError(t, err)
+		require.False(t, nom.Rewarded, "season 1's nomination %d is not read", id)
+	}
 }
 
 // SEA-05: SNAPSHOT resumes strictly after its cursor and builds TOP_XP
@@ -215,16 +242,6 @@ func TestSEA05_SnapshotBatchesAndTopXP(t *testing.T) {
 	}
 }
 
-// SEA-07: retro-PGF thresholds are whole DREAM in micro-DREAM.
-func TestSEA07_RetroThresholdDefaultsAreMicroDream(t *testing.T) {
-	p := types.DefaultParams()
-	oneDream := math.LegacyNewDec(1_000_000)
-	require.True(t, p.NominationMinStake.GTE(oneDream), "nomination_min_stake below 1 DREAM: %s", p.NominationMinStake)
-	require.True(t, p.RetroRewardMinConviction.GTE(oneDream), "retro_reward_min_conviction below 1 DREAM: %s", p.RetroRewardMinConviction)
-	require.True(t, p.NominationMinStake.Equal(math.LegacyNewDec(10_000_000)))
-	require.True(t, p.RetroRewardMinConviction.Equal(math.LegacyNewDec(50_000_000)))
-}
-
 type stubBlog struct {
 	authors map[uint64]string
 	hidden  map[uint64]bool
@@ -233,9 +250,12 @@ type stubBlog struct {
 
 func (s stubBlog) HasPost(_ context.Context, id uint64) bool { _, ok := s.authors[id]; return ok }
 func (s stubBlog) HasReply(_ context.Context, _ uint64) bool { return false }
-func (s stubBlog) LivePostCreatedAt(_ context.Context, id uint64) (int64, bool) {
-	_, ok := s.authors[id]
-	return s.created[id], ok && !s.hidden[id]
+func (s stubBlog) LivePost(_ context.Context, id uint64) (string, int64, bool) {
+	a, ok := s.authors[id]
+	if !ok || s.hidden[id] {
+		return "", 0, false
+	}
+	return a, s.created[id], true
 }
 func (s stubBlog) GetPostAuthor(_ context.Context, id uint64) (string, error) {
 	if a, ok := s.authors[id]; ok {
@@ -244,9 +264,9 @@ func (s stubBlog) GetPostAuthor(_ context.Context, id uint64) (string, error) {
 	return "", fmt.Errorf("post %d not found", id)
 }
 
-// SEA-08 / SEA-13: the content's author cannot stake on its nomination, and
-// a past season's nomination takes no stakes.
-func TestSEA08_SEA13_StakeNominationGuards(t *testing.T) {
+// SEA-08 / SEA-13: the author's own nomination of their content never
+// counts, and a past season's nomination takes no change to its support.
+func TestSEA08_SEA13_NominationGuards(t *testing.T) {
 	f := initBeginBlockFixture(t)
 	author := sdk.AccAddress([]byte("author__________")).String()
 	nominator := sdk.AccAddress([]byte("nominator_______")).String()
@@ -254,20 +274,34 @@ func TestSEA08_SEA13_StakeNominationGuards(t *testing.T) {
 	f.repKeeper.SetMember(nominator, 1_000_000_000, nil, 0)
 	f.keeper.SetBlogKeeper(stubBlog{authors: map[uint64]string{7: author}})
 	require.NoError(t, f.keeper.Season.Set(f.ctx, types.Season{Number: 2, Status: types.SeasonStatus_SEASON_STATUS_NOMINATION, EndBlock: 1_000_000}))
-	require.NoError(t, f.keeper.SetNomination(f.ctx, types.Nomination{
-		Id: 1, Nominator: nominator, ContentRef: "blog/post/7", Season: 2,
-		TotalStaked: math.LegacyZeroDec(), Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec(),
-	}))
-	require.NoError(t, f.keeper.SetNomination(f.ctx, types.Nomination{
-		Id: 2, Nominator: nominator, ContentRef: "blog/post/8", Season: 1,
-		TotalStaked: math.LegacyZeroDec(), Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec(),
-	}))
+	seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{
+		Id: 1, Nominator: nominator, Author: author, ContentRef: "blog/post/7", Season: 2,
+	}, nominator)
+	seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{
+		Id: 2, Nominator: nominator, Author: author, ContentRef: "blog/post/8", Season: 1,
+	}, sdk.AccAddress([]byte("zenith__________")).String())
 	ms := keeper.NewMsgServerImpl(f.keeper)
 
-	_, err := ms.StakeNomination(f.ctx, &types.MsgStakeNomination{Creator: author, NominationId: 1, Amount: "20000000"})
-	require.ErrorContains(t, err, "own content")
+	// The author may nominate their own content; it is recorded and does
+	// not count.
+	resp, err := ms.Nominate(f.ctx, &types.MsgNominate{Creator: author, ContentRef: "blog/post/7"})
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), resp.NominationId)
+	require.False(t, resp.Created)
+	require.False(t, resp.Counted)
+	sup, err := f.keeper.NominationSupport.Get(f.ctx, collections.Join(uint64(1), author))
+	require.NoError(t, err)
+	require.True(t, sup.Self)
+	nom, err := f.keeper.Nomination.Get(f.ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), nom.SupporterCount)
+	require.Equal(t, uint64(2), nom.TotalSupporters)
+	requireNominationSupportInvariant(t, f.ctx, f.keeper)
 
-	_, err = ms.StakeNomination(f.ctx, &types.MsgStakeNomination{Creator: author, NominationId: 2, Amount: "20000000"})
+	// Season 1's nomination is settled: its supporter cannot withdraw now.
+	_, err = ms.WithdrawNomination(f.ctx, &types.MsgWithdrawNomination{
+		Creator: sdk.AccAddress([]byte("zenith__________")).String(), NominationId: 2,
+	})
 	require.ErrorIs(t, err, types.ErrNominationNotFound)
 }
 
@@ -372,7 +406,7 @@ func TestSEA11_HistoryPruning(t *testing.T) {
 func TestSEA12_RetroBudgetUsesInitiativeMinting(t *testing.T) {
 	f := initBeginBlockFixture(t)
 	liftRetroRecipientCap(t, f) // the lone nomination then shows the whole budget
-	retroSetup(t, f, 1, 100_000_000)
+	retroSetup(t, f, 1)
 	base := math.NewInt(100_000_000_000) // 100,000 DREAM of initiative minting
 	f.repKeeper.InitiativeRewardsMinted = &base
 	require.NoError(t, f.keeper.BeginBlocker(f.ctx))
@@ -408,43 +442,6 @@ func TestSEA14_AbortCapAndHorizon(t *testing.T) {
 	require.Equal(t, p.SeasonDurationEpochs+p.SeasonTransitionEpochs+int64(p.MaxSeasonExtensions)*int64(p.MaxExtensionEpochs)+
 		int64(types.MaxTransitionAbortsPerSeason)*((int64(p.TransitionGracePeriod)+p.EpochBlocks-1)/p.EpochBlocks),
 		p.MaxSeasonLengthEpochs())
-}
-
-// SEA-17: an unlock failure is never reported as a return; a lock that is
-// already gone (zeroed member) drops the record, anything else keeps it.
-func TestSEA17_NominationStakeReturnFailure(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		err        error
-		recordKept bool
-	}{
-		{"store failure keeps the record", fmt.Errorf("decay failed"), true},
-		{"zeroed staker drops the record", reptypes.ErrInsufficientStake, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := initBeginBlockFixture(t)
-			require.NoError(t, f.keeper.Season.Set(f.ctx, types.Season{Number: 1, Status: types.SeasonStatus_SEASON_STATUS_ENDING}))
-			staker := sdk.AccAddress([]byte("zenith__________")).String()
-			require.NoError(t, f.keeper.SetNomination(f.ctx, types.Nomination{
-				Id: 1, Nominator: staker, ContentRef: "blog/post/1", Season: 1,
-				TotalStaked: math.LegacyZeroDec(), Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec(),
-			}))
-			key := "1/" + staker
-			require.NoError(t, f.keeper.NominationStake.Set(f.ctx, key, types.NominationStake{NominationId: 1, Staker: staker, Amount: math.LegacyNewDec(10_000_000)}))
-			f.repKeeper.UnlockErr = tc.err
-			require.NoError(t, f.keeper.SeasonTransitionState.Set(f.ctx, types.SeasonTransitionState{Phase: types.TransitionPhase_TRANSITION_PHASE_RETURN_NOMINATION_STAKES}))
-
-			require.NoError(t, f.keeper.BeginBlocker(f.ctx))
-			require.Zero(t, countEvents(f.ctx, "nomination_stake_returned"))
-			require.Equal(t, 1, countEvents(f.ctx, "nomination_stake_return_failed"))
-			_, err := f.keeper.NominationStake.Get(f.ctx, key)
-			if tc.recordKept {
-				require.NoError(t, err)
-			} else {
-				require.Error(t, err)
-			}
-		})
-	}
 }
 
 // SEA-19: the watchdog flags an overdue transition, and quest prerequisites
@@ -488,9 +485,9 @@ func TestSEA08_HiddenContentRefused(t *testing.T) {
 	require.NoError(t, f.keeper.ValidateContentRef(f.ctx, "blog/post/9"))
 }
 
-// SEA-11 (remainder): old nominations without stakes, old retro reward
-// records and long-closed display-name moderations are pruned; a nomination
-// that still carries a stake is kept.
+// SEA-11 (remainder): old nominations, old retro reward records and
+// long-closed display-name moderations are pruned. A nomination goes with
+// its support records, their pair entries and the supporters' held counts.
 func TestSEA11_RetroAndModerationPruning(t *testing.T) {
 	f := initBeginBlockFixture(t)
 	params, _ := f.keeper.Params.Get(f.ctx)
@@ -500,16 +497,18 @@ func TestSEA11_RetroAndModerationPruning(t *testing.T) {
 	f.ctx = f.ctx.WithBlockHeight(2_000_000)
 
 	zero := math.LegacyZeroDec()
+	author := sdk.AccAddress([]byte("aurora__________")).String()
+	supporter := sdk.AccAddress([]byte("zenith__________")).String()
 	nom := func(id, season uint64) types.Nomination {
-		return types.Nomination{Id: id, Season: season, ContentRef: fmt.Sprintf("blog/post/%d", id), TotalStaked: zero, Conviction: zero, RewardAmount: zero}
+		return types.Nomination{Id: id, Season: season, Author: author, ContentRef: fmt.Sprintf("blog/post/%d", id)}
 	}
-	require.NoError(t, f.keeper.SetNomination(f.ctx, nom(1, 3)))  // old, no stake: pruned
-	require.NoError(t, f.keeper.SetNomination(f.ctx, nom(2, 3)))  // old, staked: kept
-	require.NoError(t, f.keeper.SetNomination(f.ctx, nom(3, 19))) // recent: kept
-	staker := sdk.AccAddress([]byte("zenith__________")).String()
-	require.NoError(t, f.keeper.NominationStake.Set(f.ctx, "2/"+staker, types.NominationStake{NominationId: 2, Staker: staker, Amount: math.LegacyNewDec(1)}))
-	require.NoError(t, f.keeper.RetroRewardRecord.Set(f.ctx, "3/1", types.RetroRewardRecord{Season: 3, NominationId: 1, Conviction: zero, RewardAmount: zero}))
-	require.NoError(t, f.keeper.RetroRewardRecord.Set(f.ctx, "19/3", types.RetroRewardRecord{Season: 19, NominationId: 3, Conviction: zero, RewardAmount: zero}))
+	seedSupportedNomination(t, f.ctx, f.keeper, nom(1, 3))             // old, no support: pruned
+	seedSupportedNomination(t, f.ctx, f.keeper, nom(2, 3), supporter)  // old, supported: pruned with its support
+	seedSupportedNomination(t, f.ctx, f.keeper, nom(3, 19), supporter) // recent: kept
+	require.NoError(t, f.keeper.NominationXpGrants.Set(f.ctx, collections.Join(uint64(3), supporter), 1))
+	require.NoError(t, f.keeper.NominationXpGrants.Set(f.ctx, collections.Join(uint64(19), supporter), 1))
+	require.NoError(t, f.keeper.RetroRewardRecord.Set(f.ctx, "3/1", types.RetroRewardRecord{Season: 3, NominationId: 1, RewardAmount: zero}))
+	require.NoError(t, f.keeper.RetroRewardRecord.Set(f.ctx, "19/3", types.RetroRewardRecord{Season: 19, NominationId: 3, RewardAmount: zero}))
 	closed := sdk.AccAddress([]byte("closed__________")).String()
 	recent := sdk.AccAddress([]byte("recent__________")).String()
 	require.NoError(t, f.keeper.DisplayNameModeration.Set(f.ctx, closed, types.DisplayNameModeration{Member: closed, ModeratedAt: 100}))
@@ -517,15 +516,51 @@ func TestSEA11_RetroAndModerationPruning(t *testing.T) {
 
 	require.NoError(t, f.keeper.BeginBlocker(f.ctx))
 
-	_, err := f.keeper.Nomination.Get(f.ctx, 1)
-	require.Error(t, err)
-	has, err := f.keeper.NominationsBySeason.Has(f.ctx, collections.Join(uint64(3), uint64(1)))
+	for _, id := range []uint64{1, 2} {
+		_, err := f.keeper.Nomination.Get(f.ctx, id)
+		require.ErrorIs(t, err, collections.ErrNotFound, "old nomination %d pruned", id)
+		has, err := f.keeper.NominationsBySeason.Has(f.ctx, collections.Join(uint64(3), id))
+		require.NoError(t, err)
+		require.False(t, has)
+		has, err = f.keeper.NominationIDByRef.Has(f.ctx, collections.Join(uint64(3), fmt.Sprintf("blog/post/%d", id)))
+		require.NoError(t, err)
+		require.False(t, has, "the content-ref index entry goes with the nomination")
+	}
+	has, err := f.keeper.NominationSupport.Has(f.ctx, collections.Join(uint64(2), supporter))
+	require.NoError(t, err)
+	require.False(t, has, "a pruned nomination's support is pruned")
+	has, err = f.keeper.NominationSupportPair.Has(f.ctx, collections.Join3(uint64(3), supporter, author))
 	require.NoError(t, err)
 	require.False(t, has)
-	_, err = f.keeper.Nomination.Get(f.ctx, 2)
-	require.NoError(t, err, "staked nomination kept")
+	has, err = f.keeper.NominationCountBy.Has(f.ctx, collections.Join(uint64(3), supporter))
+	require.NoError(t, err)
+	require.False(t, has)
+	has, err = f.keeper.NominationXpGrants.Has(f.ctx, collections.Join(uint64(3), supporter))
+	require.NoError(t, err)
+	require.False(t, has, "old XP grant counters are pruned")
+
 	_, err = f.keeper.Nomination.Get(f.ctx, 3)
 	require.NoError(t, err)
+	for name, kept := range map[string]func() (bool, error){
+		"support": func() (bool, error) {
+			return f.keeper.NominationSupport.Has(f.ctx, collections.Join(uint64(3), supporter))
+		},
+		"pair": func() (bool, error) {
+			return f.keeper.NominationSupportPair.Has(f.ctx, collections.Join3(uint64(19), supporter, author))
+		},
+		"held": func() (bool, error) {
+			return f.keeper.NominationCountBy.Has(f.ctx, collections.Join(uint64(19), supporter))
+		},
+		"xp grants": func() (bool, error) {
+			return f.keeper.NominationXpGrants.Has(f.ctx, collections.Join(uint64(19), supporter))
+		},
+	} {
+		has, err := kept()
+		require.NoError(t, err)
+		require.True(t, has, "a recent season's %s record is kept", name)
+	}
+	requireNominationSupportInvariant(t, f.ctx, f.keeper)
+
 	_, err = f.keeper.RetroRewardRecord.Get(f.ctx, "3/1")
 	require.Error(t, err)
 	_, err = f.keeper.RetroRewardRecord.Get(f.ctx, "19/3")

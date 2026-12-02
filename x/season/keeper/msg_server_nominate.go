@@ -15,7 +15,10 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
-// Nominate nominates content for retroactive public goods funding.
+// Nominate nominates content for retroactive public goods funding. It is the
+// one message a member sends: the first nomination of a content ref opens
+// the nomination, every later one adds the signer's support to it (see
+// nomination_support.go for the support rules).
 func (k msgServer) Nominate(ctx context.Context, msg *types.MsgNominate) (*types.MsgNominateResponse, error) {
 	if _, err := k.addressCodec.StringToBytes(msg.Creator); err != nil {
 		return nil, errorsmod.Wrap(err, "invalid creator address")
@@ -60,13 +63,9 @@ func (k msgServer) Nominate(ctx context.Context, msg *types.MsgNominate) (*types
 			"trust level %d < required %d", trustLevel, params.NominationMinTrustLevel)
 	}
 
-	// 3. Validate rationale length
-	if commontypes.Saturate[uint32](len(msg.Rationale)) > params.NominationRationaleMaxLength {
-		return nil, errorsmod.Wrapf(types.ErrRationaleTooLong,
-			"rationale length %d exceeds max %d", len(msg.Rationale), params.NominationRationaleMaxLength)
-	}
-
-	// 4. Validate content_ref format (canonical ids, content exists)
+	// 3. Validate content_ref (canonical ids, content exists, is visible and
+	// from this season). Checked on every nomination, so content hidden
+	// after it was first nominated takes no further support.
 	author, err := k.resolveContentRef(ctx, msg.ContentRef)
 	if err != nil {
 		return nil, err
@@ -74,6 +73,14 @@ func (k msgServer) Nominate(ctx context.Context, msg *types.MsgNominate) (*types
 	// The content's creator must be an active member (spec "Content
 	// eligibility"; SEA-08).
 	if author != "" {
+		// Content keeps the address it was written under, which may be a
+		// key the author left seasons ago (an initiative assigned before a
+		// migration and completed after it). Outside the dedup horizon
+		// RecentAddressesOf no longer lists that address, so a nomination
+		// stored under it would escape every support rule. The canonical
+		// address stays recent for the rest of the season (the horizon
+		// covers the longest season).
+		author = k.canonical(ctx, author)
 		authorAddr, aErr := k.addressCodec.StringToBytes(author)
 		if aErr != nil {
 			return nil, errorsmod.Wrapf(types.ErrInvalidContentRef, "content author %s is not a valid address", author)
@@ -84,73 +91,85 @@ func (k msgServer) Nominate(ctx context.Context, msg *types.MsgNominate) (*types
 		}
 	}
 
-	// 5. Count existing nominations by this creator for this season; reject if >= MaxNominationsPerMember
-	// 6. Check no duplicate content_ref for this season
-	//
-	// Both are point reads of the (season, ref) set and the per-(season,
-	// nominator) counter, summed over the creator's recent addresses
-	// (SEA-20): no walk of the season's nominations.
-	if dup, err := k.NominationsByRef.Has(ctx, collections.Join(season.Number, msg.ContentRef)); err != nil {
-		return nil, err
-	} else if dup {
-		return nil, types.ErrAlreadyNominated
-	}
-	var creatorNomCount uint64
-	for _, alias := range k.recentAddressesOf(ctx, msg.Creator) {
-		n, err := k.NominationCountBy.Get(ctx, collections.Join(season.Number, alias))
-		if err != nil && !errors.Is(err, collections.ErrNotFound) {
-			return nil, err
+	// 4. Find the content's nomination, or open it.
+	refKey := collections.Join(season.Number, msg.ContentRef)
+	var nomination types.Nomination
+	created := false
+	nominationID, err := k.NominationIDByRef.Get(ctx, refKey)
+	switch {
+	case err == nil:
+		nomination, err = k.Nomination.Get(ctx, nominationID)
+		if err != nil {
+			return nil, errorsmod.Wrapf(types.ErrNominationNotFound, "nomination %d not found", nominationID)
 		}
-		creatorNomCount += n
-	}
-	if creatorNomCount >= params.MaxNominationsPerMember {
-		return nil, errorsmod.Wrapf(types.ErrMaxNominationsReached,
-			"already have %d nominations (max %d)", creatorNomCount, params.MaxNominationsPerMember)
+	case errors.Is(err, collections.ErrNotFound):
+		if commontypes.Saturate[uint32](len(msg.Rationale)) > params.NominationRationaleMaxLength {
+			return nil, errorsmod.Wrapf(types.ErrRationaleTooLong,
+				"rationale length %d exceeds max %d", len(msg.Rationale), params.NominationRationaleMaxLength)
+		}
+		seqVal, sErr := k.NominationSeq.Next(ctx)
+		if sErr != nil {
+			return nil, errorsmod.Wrap(sErr, "failed to get next nomination ID")
+		}
+		nomination = types.Nomination{
+			Id:             seqVal + 1,
+			Nominator:      msg.Creator,
+			ContentRef:     msg.ContentRef,
+			Rationale:      msg.Rationale,
+			CreatedAtBlock: sdkCtx.BlockHeight(),
+			Season:         season.Number,
+			RewardAmount:   math.LegacyZeroDec(),
+			Author:         author,
+		}
+		created = true
+	default:
+		return nil, err
 	}
 
-	// 7. Create Nomination record with auto-incremented ID
-	seqVal, err := k.NominationSeq.Next(ctx)
+	// 5. Add the signer's support (per-member limit and the support rules).
+	parties := k.supportPartiesOf(ctx, msg.Creator, nomination.Author)
+	counted, err := k.addSupportAs(ctx, &nomination, parties, params.MaxNominationsPerMember)
 	if err != nil {
-		return nil, errorsmod.Wrap(err, "failed to get next nomination ID")
-	}
-	nominationID := seqVal + 1
-
-	// 8-9. Set initial conviction, total_staked, reward_amount to zero Dec, rewarded = false
-	nomination := types.Nomination{
-		Id:             nominationID,
-		Nominator:      msg.Creator,
-		ContentRef:     msg.ContentRef,
-		Rationale:      msg.Rationale,
-		CreatedAtBlock: sdkCtx.BlockHeight(),
-		Season:         season.Number,
-		TotalStaked:    math.LegacyZeroDec(),
-		Conviction:     math.LegacyZeroDec(),
-		RewardAmount:   math.LegacyZeroDec(),
-		Rewarded:       false,
-		Author:         author,
+		return nil, err
 	}
 
-	// 10. Save to Nomination collection
+	// 6. Save.
 	if err := k.SetNomination(ctx, nomination); err != nil {
 		return nil, errorsmod.Wrap(err, "failed to save nomination")
 	}
-	if err := k.indexNewNomination(ctx, nomination); err != nil {
-		return nil, errorsmod.Wrap(err, "failed to index nomination")
+	if created {
+		if err := k.indexNewNomination(ctx, nomination); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to index nomination")
+		}
+		sdkCtx.EventManager().EmitEvent(
+			sdk.NewEvent(
+				"nomination_created",
+				sdk.NewAttribute("nomination_id", fmt.Sprintf("%d", nomination.Id)),
+				sdk.NewAttribute("nominator", msg.Creator),
+				sdk.NewAttribute("content_ref", msg.ContentRef),
+				sdk.NewAttribute("author", nomination.Author),
+				sdk.NewAttribute("season", fmt.Sprintf("%d", season.Number)),
+			),
+		)
 	}
-
-	// 11. Emit "nomination_created" event
 	sdkCtx.EventManager().EmitEvent(
 		sdk.NewEvent(
-			"nomination_created",
-			sdk.NewAttribute("nomination_id", fmt.Sprintf("%d", nominationID)),
-			sdk.NewAttribute("nominator", msg.Creator),
-			sdk.NewAttribute("content_ref", msg.ContentRef),
-			sdk.NewAttribute("season", fmt.Sprintf("%d", season.Number)),
+			"nomination_supported",
+			sdk.NewAttribute("nomination_id", fmt.Sprintf("%d", nomination.Id)),
+			sdk.NewAttribute("supporter", msg.Creator),
+			sdk.NewAttribute("content_ref", nomination.ContentRef),
+			sdk.NewAttribute("counted", fmt.Sprintf("%t", counted)),
+			sdk.NewAttribute("supporter_count", fmt.Sprintf("%d", nomination.SupporterCount)),
 		),
 	)
 
-	// 12. Return nomination_id
-	return &types.MsgNominateResponse{
-		NominationId: nominationID,
-	}, nil
+	// 7. XP for a nomination that counts (best-effort bookkeeping; a store
+	// error still fails the message).
+	if counted {
+		if err := k.grantNominationXP(ctx, params, season.Number, msg.Creator, parties.supporterAliases, nomination.Id); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to grant nomination XP")
+		}
+	}
+
+	return &types.MsgNominateResponse{NominationId: nomination.Id, Created: created, Counted: counted}, nil
 }

@@ -57,19 +57,19 @@ func (k Keeper) resolveContentRef(ctx context.Context, contentRef string) (strin
 			return "", types.ErrInvalidContentRef.Wrapf("invalid blog post ID: %s", identifier)
 		}
 		if k.late.blogKeeper != nil {
-			if !k.late.blogKeeper.HasPost(ctx, id) {
-				return "", types.ErrContentNotFound.Wrapf("blog post %d not found", id)
-			}
-			createdAt, live := k.late.blogKeeper.LivePostCreatedAt(ctx, id)
+			// One read of the post on success; the failure path reads it
+			// again only to say which error it is.
+			author, createdAt, live := k.late.blogKeeper.LivePost(ctx, id)
 			if !live {
+				if !k.late.blogKeeper.HasPost(ctx, id) {
+					return "", types.ErrContentNotFound.Wrapf("blog post %d not found", id)
+				}
 				return "", types.ErrInvalidContentRef.Wrapf("blog post %d is hidden or deleted", id)
 			}
 			if err := k.checkCreatedThisSeason(ctx, createdAt, 0); err != nil {
 				return "", err
 			}
-			if author, err := k.late.blogKeeper.GetPostAuthor(ctx, id); err == nil {
-				return author, nil
-			}
+			return author, nil
 		}
 	case "forum":
 		if contentType != "post" {
@@ -80,19 +80,17 @@ func (k Keeper) resolveContentRef(ctx context.Context, contentRef string) (strin
 			return "", types.ErrInvalidContentRef.Wrapf("invalid forum post ID: %s", identifier)
 		}
 		if k.late.forumKeeper != nil {
-			if !k.late.forumKeeper.HasPost(ctx, id) {
-				return "", types.ErrContentNotFound.Wrapf("forum post %d not found", id)
-			}
-			createdAt, live := k.late.forumKeeper.LivePostCreatedAt(ctx, id)
+			author, createdAt, live := k.late.forumKeeper.LivePost(ctx, id)
 			if !live {
+				if !k.late.forumKeeper.HasPost(ctx, id) {
+					return "", types.ErrContentNotFound.Wrapf("forum post %d not found", id)
+				}
 				return "", types.ErrInvalidContentRef.Wrapf("forum post %d is hidden, deleted or archived", id)
 			}
 			if err := k.checkCreatedThisSeason(ctx, createdAt, 0); err != nil {
 				return "", err
 			}
-			if author, err := k.late.forumKeeper.GetPostAuthor(ctx, id); err == nil {
-				return author, nil
-			}
+			return author, nil
 		}
 	case "collect":
 		if contentType != "collection" {

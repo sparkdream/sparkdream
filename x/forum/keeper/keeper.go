@@ -298,15 +298,17 @@ func (k Keeper) HasPost(ctx context.Context, id uint64) bool {
 	return has
 }
 
-// LivePostCreatedAt returns the creation time (unix seconds) of a forum post
-// that exists and is ACTIVE (not hidden, deleted or archived), and false
-// otherwise. Used by x/season's retro-PGF nomination checks.
-func (k Keeper) LivePostCreatedAt(ctx context.Context, id uint64) (int64, bool) {
+// LivePost returns the author and creation time (unix seconds) of a forum
+// post that exists and is ACTIVE (not hidden, deleted or archived), and
+// false otherwise. Used by x/season's retro-PGF nomination checks, which
+// need all three from one read: a post is read whole, body included, so each
+// further lookup would cost the nomination the post's size again.
+func (k Keeper) LivePost(ctx context.Context, id uint64) (string, int64, bool) {
 	post, err := k.Post.Get(ctx, id)
 	if err != nil || post.Status != types.PostStatus_POST_STATUS_ACTIVE {
-		return 0, false
+		return "", 0, false
 	}
-	return post.CreatedAt, true
+	return post.Author, post.CreatedAt, true
 }
 
 // HasCategory lets x/season's ForumKeeper interface distinguish this keeper

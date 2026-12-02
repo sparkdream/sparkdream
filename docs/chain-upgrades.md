@@ -5,7 +5,7 @@ a reset. The machinery is wired (handler registration, store loader, the
 Technical Council's `MsgForceUpgrade`). `upgrades.All` holds three entries.
 
 The third, `scanner-session-profile`, is listed for the next release and no
-network has applied it yet. It has no migration: x/session lets a session
+network has applied it yet. Its x/session change has no migration: x/session lets a session
 key that names only an approved storage scanner's `MsgFlagRemoved` and
 `MsgSubmitCheckpoint` live up to `narrow_session_max_expiration`, 30 days,
 instead of 7 (the second `NarrowSessionProfiles` entry). A node on the old
@@ -23,6 +23,61 @@ proposal that leaves `SUBMITTED` after the upgrade stores the vote as it was
 counted in a new `result` field, and the proposal queries report it. A
 proposal that closed earlier has no `result` and its tally is still recounted
 against the group's current members.
+
+Its main migration is **x/season v3**, for nominations as one member, one
+voice ([x-season-spec.md](x-season-spec.md), "Retroactive Public Goods
+Funding"). `MsgNominate` now opens a nomination or adds the signer's support
+to the one the content already has, `MsgStakeNomination` and
+`MsgUnstakeNomination` are gone, and the reward goes to the content's author.
+The migration:
+
+- unlocks every DREAM stake on a nomination back to its staker and removes
+  its record (a stake whose lock is already gone, because the staker was
+  zeroed, is dropped). A stake that cannot be returned for any other reason
+  does not stop the upgrade: its record is kept and
+  `nomination_stake_return_failed` is emitted, so look for that event after
+  the upgrade;
+- rebuilds the nomination indexes around support records, giving each
+  nomination of the current season its nominator's support where the
+  nominator is still an active member and the support rules allow it;
+- sets `retro_reward_min_supporters` and `xp_nomination`, new params that
+  decode as zero, and moves `nomination_min_trust_level` from ESTABLISHED to
+  PROVISIONAL where the network still holds the old default.
+
+The four stake params (`retro_reward_min_conviction`,
+`nomination_conviction_half_life_epochs`, `nomination_stake_min_trust_level`,
+`nomination_min_stake`) are removed from `Params` and
+`SeasonOperationalParams` with their tags reserved, so a governance or
+Operations Committee proposal written before the upgrade that still names
+them is refused after it. A nomination awarded before the upgrade whose
+payout is still being retried is paid to its nominator, as it was awarded.
+
+**Apply it outside a nomination window where possible.** Only the nominator's
+support is carried over; the members who had staked on a nomination get their
+DREAM back but are not recorded as supporters. Inside a window they can
+nominate the content again to add their voice. After a window has closed
+nobody can, so a nomination that had many stakers but fewer than
+`retro_reward_min_supporters` supporters after the upgrade is not rewarded
+that season. Nothing in the code enforces the timing.
+
+One event changes shape: `season_zeroed_stakes_dropped`, emitted when a
+zeroed member's records are removed, no longer carries `stakes_dropped` (the
+nomination stakes dropped). It carries `nomination_support_dropped` (the
+member's support records removed) beside the unchanged display-name
+attributes. An indexer reading the old attribute needs the new name.
+
+The entry also carries **x/rep v3**, which makes the rep epoch cheap to read.
+The current epoch is `height / epoch_blocks`, and rep read its whole params
+(several KB) for that one field, from inside other modules' transactions
+(`GetMember`, the alias lookups, every per-epoch counter). Rep now keeps a
+copy of `epoch_blocks` beside its params, written with every params write,
+and reads the epoch from it; the migration writes the copy by rewriting the
+params. Until then the epoch is read from the params as before, so the
+result is the same and only the gas differs. The copy is not exported in
+genesis (import rebuilds it) and the `epoch-blocks-copy` invariant checks it
+against the params. The same release stops several rep paths from reading
+the params twice and reads a member's earlier addresses' epoch only for a
+member who migrated keys, all without stored state.
 
 The second, `forum-category-index`, shipped with v1.1.2 and was applied by
 the testnet at block 313,760. It carries x/forum

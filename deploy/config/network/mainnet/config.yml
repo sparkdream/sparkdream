@@ -166,11 +166,9 @@ genesis:
         transition_grace_period: "50400"  # ~1 week in blocks (MAINNET production value)
         display_name_appeal_period_blocks: "100800"  # ~7 days (MAINNET production value)
         # Nomination params - MAINNET production values
-        nomination_min_stake: "10000000"        # 10 DREAM in micro-DREAM
         retro_reward_budget_ratio: "0.250000000000000000"  # 25% of initiative minting
         retro_reward_budget_min: "10000000000"             # 10,000 DREAM floor
         retro_reward_budget_max: "75000000000"             # 75,000 DREAM ceiling
-        retro_reward_min_conviction: "50000000" # 50 DREAM of conviction in micro-DREAM
       member_profile_map:
       # Tier 1 (Lead Vocal)
       - address: sprkdrm19wsctgkpk93wkquu7t8g07gnvwzwdupshys9mu  # Valya

@@ -203,6 +203,33 @@ var All = []Upgrade{
 	// report that instead of recounting the votes against the group's
 	// current members.
 	//
+	// Nominations as one member, one voice (docs/x-season-spec.md
+	// "Retroactive Public Goods Funding"): MsgNominate now opens a
+	// nomination or adds the signer's support to the one the content
+	// already has, MsgStakeNomination and MsgUnstakeNomination are gone
+	// (MsgWithdrawNomination takes support back), the nominations with the
+	// most counted supporters share the budget, and the reward is paid to
+	// the content's author instead of the nominator. Support is refused one
+	// invitation hop from the author and for a second nomination of the
+	// same author, and support two members trade does not count. x/season
+	// v3 unlocks every DREAM stake on a nomination back to its staker,
+	// rebuilds the nomination indexes around support records (new prefixes
+	// in the season store), sets retro_reward_min_supporters and
+	// xp_nomination, which decode as zero, and moves
+	// nomination_min_trust_level from ESTABLISHED to PROVISIONAL where a
+	// network still holds the old default. The stake params are removed
+	// (their tags reserved) and the RETURN_NOMINATION_STAKES transition
+	// phase is retired: a transition found in it continues at SNAPSHOT.
+	//
+	// Cheap rep epoch (x/rep/keeper/params_item.go, docs/x-rep-spec.md
+	// "Reading the epoch"): rep keeps a copy of params.epoch_blocks beside
+	// its params, written with every params write (a new item in the rep
+	// store), and GetCurrentEpoch reads it instead of the whole params. x/rep
+	// v3 writes the copy by rewriting the params; until then the epoch is
+	// read from the params, so only the gas differs. Logic only otherwise:
+	// several rep paths stop reading the params twice, and RecentAddressesOf
+	// reads the epoch only for a member who migrated keys.
+	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.
 	{

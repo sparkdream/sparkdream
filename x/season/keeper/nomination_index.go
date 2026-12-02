@@ -3,7 +3,6 @@ package keeper
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"cosmossdk.io/collections"
 
@@ -11,8 +10,8 @@ import (
 )
 
 // SetNomination writes a nomination and its (season, id) index entry. Every
-// nomination write goes through here so per-season walks (Nominate's dedup,
-// the retro phase) never scan earlier seasons (SEA-04). It also keeps the
+// nomination write goes through here so per-season walks (the retro phase,
+// the list queries) never scan earlier seasons (SEA-04). It also keeps the
 // failed-payout retry queue in step (SEA-21), so InitGenesis rebuilds it.
 func (k Keeper) SetNomination(ctx context.Context, nom types.Nomination) error {
 	if err := k.Nomination.Set(ctx, nom.Id, nom); err != nil {
@@ -30,41 +29,26 @@ func (k Keeper) SetNomination(ctx context.Context, nom types.Nomination) error {
 
 // payoutOwed reports whether a nomination was awarded a positive retro
 // reward that has not been paid and was not abandoned (SEA-21). A zero
-// award (below the conviction floor, or truncated to zero) is never owed.
+// award (too few supporters, withheld, or truncated to zero) is never owed.
 func payoutOwed(nom types.Nomination) bool {
 	return !nom.Rewarded && !nom.PayoutAbandoned &&
 		!nom.RewardAmount.IsNil() && nom.RewardAmount.TruncateInt().IsPositive()
 }
 
-// indexNewNomination records a freshly created nomination in the
-// duplicate-ref set and the nominator's per-season count (SEA-20).
+// indexNewNomination records a freshly created nomination under its
+// (season, content_ref), where Nominate looks for the nomination to support.
 func (k Keeper) indexNewNomination(ctx context.Context, nom types.Nomination) error {
-	if err := k.NominationsByRef.Set(ctx, collections.Join(nom.Season, nom.ContentRef)); err != nil {
-		return err
-	}
-	key := collections.Join(nom.Season, nom.Nominator)
-	n, err := k.NominationCountBy.Get(ctx, key)
-	if err != nil && !errors.Is(err, collections.ErrNotFound) {
-		return err
-	}
-	return k.NominationCountBy.Set(ctx, key, n+1)
+	return k.NominationIDByRef.Set(ctx, collections.Join(nom.Season, nom.ContentRef), nom.Id)
 }
 
 // unindexNomination reverses indexNewNomination when a nomination is
 // pruned.
 func (k Keeper) unindexNomination(ctx context.Context, nom types.Nomination) error {
-	if err := k.NominationsByRef.Remove(ctx, collections.Join(nom.Season, nom.ContentRef)); err != nil {
-		return err
-	}
-	key := collections.Join(nom.Season, nom.Nominator)
-	n, err := k.NominationCountBy.Get(ctx, key)
-	if err != nil {
+	err := k.NominationIDByRef.Remove(ctx, collections.Join(nom.Season, nom.ContentRef))
+	if errors.Is(err, collections.ErrNotFound) {
 		return nil
 	}
-	if n <= 1 {
-		return k.NominationCountBy.Remove(ctx, key)
-	}
-	return k.NominationCountBy.Set(ctx, key, n-1)
+	return err
 }
 
 // walkSeasonNominations walks one season's nominations in id order,
@@ -82,13 +66,4 @@ func (k Keeper) walkSeasonNominations(ctx context.Context, season, after uint64,
 		}
 		return fn(nom)
 	})
-}
-
-// nominationStakeRange bounds a NominationStake walk to the keys of one
-// nomination ("<id>/<staker>"). '0' is the byte after '/', so
-// ["<id>/", "<id>0") holds exactly the keys that start with "<id>/".
-func nominationStakeRange(nominationID uint64) collections.Ranger[string] {
-	return new(collections.Range[string]).
-		StartInclusive(fmt.Sprintf("%d/", nominationID)).
-		EndExclusive(fmt.Sprintf("%d0", nominationID))
 }

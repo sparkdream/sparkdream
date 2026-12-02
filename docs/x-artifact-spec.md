@@ -1376,7 +1376,7 @@ An edition is one semi-fungible token id whose identical units are held as balan
 An edition with a claim is an impact certificate: a share-divisible record of a piece of work (scope, contributors, period), optionally tied to a completed x/rep initiative. Funders buy units on the market; retroactive funders (anyone, or a council by proposal) later reward the holders.
 
 - `MsgFundEdition` adds `floor(amount × 10^18 / supply)` to `reward_per_unit`; the division dust stays in the module account. Each balance accrues `(reward_per_unit − reward_debt) × (amount + locked) / 10^18`, settled into `unclaimed` before every change to its units, so units moved after a funding never take what their previous holder earned.
-- **DREAM never touches a certificate** (§12.8). Funding is SPARK only (`ErrDreamNotAccepted`); x/season's DREAM retro rewards reach a certificate only as a nomination (`artifact/certificate/<class_id>/<edition_id>`), paid to the nominator as for any other content, never to the holders.
+- **DREAM never touches a certificate** (§12.8). Funding is SPARK only (`ErrDreamNotAccepted`); x/season's DREAM retro rewards reach a certificate only as a nomination (`artifact/certificate/<class_id>/<edition_id>`), paid to the certificate's creator (the content's author, as for any other nominated content), never to the holders.
 - x/rep integration is pull-based: artifact reads the initiative through `RepKeeper.GetInitiative`; x/rep never calls artifact.
 
 ### 7.22. Rentals
@@ -1720,7 +1720,7 @@ None in v1. NFTs are neither federated content nor bridged. Each federated chain
 
 ### 11.8. x/season
 
-`artifact/certificate/{class_id}/{edition_id}` nominates an impact certificate for retroactive rewards (x/season checks it through `ArtifactKeeper.IsImpactCertificate`). The DREAM reward goes to the nominator, never to the certificate's holders (§7.21). Renderer state v2 (§7.16) reads the current season and the owner's season level and XP through the late-wired `SeasonKeeper` adapter (`CurrentSeason`, `MemberSeason`).
+`artifact/certificate/{class_id}/{edition_id}` nominates an impact certificate for retroactive rewards (x/season checks it through `ArtifactKeeper.ImpactCertificateInfo`, which also returns the creator). The DREAM reward goes to the certificate's creator, who is the author of the nominated content, never to the certificate's holders (§7.21). Renderer state v2 (§7.16) reads the current season and the owner's season level and XP through the late-wired `SeasonKeeper` adapter (`CurrentSeason`, `MemberSeason`).
 
 ---
 

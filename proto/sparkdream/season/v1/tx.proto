@@ -130,14 +130,14 @@ service Msg {
   // expired without an appeal being filed. The report is upheld and the reporter's stake is returned.
   rpc ResolveUnappealedModeration(MsgResolveUnappealedModeration) returns (MsgResolveUnappealedModerationResponse);
 
-  // Nominate creates a retroactive public goods funding nomination.
+  // Nominate nominates content for retroactive public goods funding: it
+  // opens the nomination when the content has none this season and adds the
+  // signer's support to it otherwise.
   rpc Nominate(MsgNominate) returns (MsgNominateResponse);
 
-  // StakeNomination stakes DREAM on a nomination.
-  rpc StakeNomination(MsgStakeNomination) returns (MsgStakeNominationResponse);
-
-  // UnstakeNomination removes a DREAM stake from a nomination.
-  rpc UnstakeNomination(MsgUnstakeNomination) returns (MsgUnstakeNominationResponse);
+  // WithdrawNomination takes the signer's support off a nomination and
+  // frees the nomination slot it used.
+  rpc WithdrawNomination(MsgWithdrawNomination) returns (MsgWithdrawNominationResponse);
 }
 
 // MsgUpdateParams is the Msg/UpdateParams request type.
@@ -705,39 +705,38 @@ message MsgResolveUnappealedModerationResponse {}
 // Retroactive Public Goods Funding Messages
 // ============================================================================
 
-// MsgNominate creates a retroactive public goods funding nomination.
+// MsgNominate nominates content for retroactive public goods funding. One
+// message is all a member sends: the first nomination of a content ref opens
+// it, every later one adds the signer's support to the same nomination.
 message MsgNominate {
   option (cosmos.msg.v1.signer) = "creator";
   option (amino.name) = "sparkdream/x/season/MsgNominate";
   string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
   string content_ref = 2; // e.g. "blog/post/42"
+  // rationale is stored when the message opens the nomination and ignored
+  // when the content is already nominated.
   string rationale = 3;
 }
 
 // MsgNominateResponse defines the response for MsgNominate.
 message MsgNominateResponse {
   uint64 nomination_id = 1;
+  // created is true when this message opened the nomination.
+  bool created = 2;
+  // counted is true when the signer's support counts toward the
+  // nomination's supporter count (false for the content's author and for
+  // support the author returns).
+  bool counted = 3;
 }
 
-// MsgStakeNomination stakes DREAM on a nomination.
-message MsgStakeNomination {
+// MsgWithdrawNomination takes the signer's support off a nomination. The
+// nomination itself stays, with the support others gave it.
+message MsgWithdrawNomination {
   option (cosmos.msg.v1.signer) = "creator";
-  option (amino.name) = "sparkdream/x/season/MsgStakeNomination";
-  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
-  uint64 nomination_id = 2;
-  string amount = 3; // DREAM amount as decimal string
-}
-
-// MsgStakeNominationResponse defines the response for MsgStakeNomination.
-message MsgStakeNominationResponse {}
-
-// MsgUnstakeNomination removes a DREAM stake from a nomination.
-message MsgUnstakeNomination {
-  option (cosmos.msg.v1.signer) = "creator";
-  option (amino.name) = "sparkdream/x/season/MsgUnstakeNomination";
+  option (amino.name) = "sparkdream/x/season/MsgWithdrawNomination";
   string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
   uint64 nomination_id = 2;
 }
 
-// MsgUnstakeNominationResponse defines the response for MsgUnstakeNomination.
-message MsgUnstakeNominationResponse {}
+// MsgWithdrawNominationResponse defines the response for MsgWithdrawNomination.
+message MsgWithdrawNominationResponse {}

@@ -56,21 +56,18 @@ func (r *failingPayRep) PayRetroPgfReward(ctx context.Context, recipient sdk.Acc
 	return r.mockRepKeeper.PayRetroPgfReward(ctx, recipient, amount)
 }
 
+// setupPayoutNomination puts season 1 in RETRO_REWARDS with one supported
+// nomination and returns the member it pays (the content's author).
 func setupPayoutNomination(t *testing.T, f *beginBlockFixture) string {
 	t.Helper()
-	lowerRetroMinConviction(t, f)
 	require.NoError(t, f.keeper.Season.Set(f.ctx, types.Season{Number: 1, EndBlock: 100, Status: types.SeasonStatus_SEASON_STATUS_ENDING}))
-	nominator := addrStr(t, f, "phoenix_nominatr")
-	f.repKeeper.SetMember(nominator, 0, nil, 0)
-	require.NoError(t, f.keeper.SetNomination(f.ctx, types.Nomination{
-		Id: 1, Nominator: nominator, ContentRef: "blog/post/1", Season: 1,
-		TotalStaked: math.LegacyNewDec(100), Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec(),
-	}))
-	require.NoError(t, f.keeper.NominationStake.Set(f.ctx, "1/"+nominator, types.NominationStake{
-		NominationId: 1, Staker: nominator, Amount: math.LegacyNewDec(100), StakedAtBlock: 0,
-	}))
+	author := addrStr(t, f, "phoenix_author__")
+	f.repKeeper.SetMember(author, 0, nil, 0)
+	seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{
+		Id: 1, Nominator: addrStr(t, f, "aurora_nominator"), Author: author, ContentRef: "blog/post/1", Season: 1,
+	}, addrStr(t, f, "zenith_supporter"))
 	require.NoError(t, f.keeper.SeasonTransitionState.Set(f.ctx, types.SeasonTransitionState{Phase: types.TransitionPhase_TRANSITION_PHASE_RETRO_REWARDS}))
-	return nominator
+	return author
 }
 
 func TestSEA21_FailedRetroPayoutIsRetriedWithoutPartialCredit(t *testing.T) {
@@ -523,7 +520,7 @@ func TestREPR101_RecoveryAndCouncilIgnoreAnOpenModeration(t *testing.T) {
 	}
 }
 
-// --- SEA-30 / SEA-31 / SEA-20: retro eligibility and stakes ---------------------
+// --- SEA-30 / SEA-20: retro eligibility and nominations ------------------------
 
 type stubCert struct {
 	creator   string
@@ -563,42 +560,33 @@ func TestSEA30_RetroEligibility(t *testing.T) {
 	require.NoError(t, f.keeper.ValidateContentRef(f.ctx, "artifact/certificate/1/2"))
 }
 
-func TestSEA30_StakeAuthorBanFailsClosed(t *testing.T) {
+// SEA-30: the content is resolved on every nomination, so support of a
+// nomination whose content no longer resolves is refused (fails closed).
+func TestSEA30_SupportOfUnresolvableContentRefused(t *testing.T) {
 	f := initBeginBlockFixture(t)
 	activeSeason(t, f, 1, types.SeasonStatus_SEASON_STATUS_NOMINATION)
 	nominator := addrStr(t, f, "nominator_______")
 	author := addrStr(t, f, "author__________")
-	staker := addrStr(t, f, "staker__________")
-	for _, a := range []string{nominator, author, staker} {
+	supporter := addrStr(t, f, "supporter_______")
+	for _, a := range []string{nominator, author, supporter} {
 		f.repKeeper.SetMember(a, 1_000_000_000, nil, 0)
 	}
 	ms := keeper.NewMsgServerImpl(f.keeper)
 
-	// Author stored at Nominate: the author cannot stake.
-	require.NoError(t, f.keeper.SetNomination(f.ctx, types.Nomination{Id: 1, Nominator: nominator, ContentRef: "rep/initiative/9", Season: 1, Author: author,
-		TotalStaked: math.LegacyZeroDec(), Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec()}))
-	_, err := ms.StakeNomination(f.ctx, &types.MsgStakeNomination{Creator: author, NominationId: 1, Amount: "100000000"})
-	require.ErrorIs(t, err, types.ErrNominationStakeExists)
+	// Nominated while initiative 404 resolved; it no longer does.
+	seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{
+		Id: 2, Nominator: nominator, Author: author, ContentRef: "rep/initiative/404", Season: 1,
+	}, nominator)
+	_, err := ms.Nominate(f.ctx, &types.MsgNominate{Creator: supporter, ContentRef: "rep/initiative/404"})
+	require.ErrorIs(t, err, types.ErrContentNotFound, "unverifiable content fails closed")
 
-	// No stored author and the content no longer resolves: refused.
-	require.NoError(t, f.keeper.SetNomination(f.ctx, types.Nomination{Id: 2, Nominator: nominator, ContentRef: "rep/initiative/404", Season: 1,
-		TotalStaked: math.LegacyZeroDec(), Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec()}))
-	_, err = ms.StakeNomination(f.ctx, &types.MsgStakeNomination{Creator: staker, NominationId: 2, Amount: "100000000"})
-	require.ErrorIs(t, err, types.ErrContentNotFound, "an unverifiable author fails closed")
-
-	// SEA-31: fractional micro-DREAM is refused.
-	_, err = ms.StakeNomination(f.ctx, &types.MsgStakeNomination{Creator: staker, NominationId: 1, Amount: "100000000.5"})
-	require.ErrorIs(t, err, types.ErrStakeAmountFractional)
-
-	// SEA-20: a stake stores no conviction; the query computes it live.
-	_, err = ms.StakeNomination(f.ctx, &types.MsgStakeNomination{Creator: staker, NominationId: 1, Amount: "100000000"})
+	nom, err := f.keeper.Nomination.Get(f.ctx, 2)
 	require.NoError(t, err)
-	nom, _ := f.keeper.Nomination.Get(f.ctx, 1)
-	require.True(t, nom.Conviction.IsZero(), "StakeNomination does not walk the stakes")
-	f.ctx = f.ctx.WithBlockHeight(f.ctx.BlockHeight() + 1_000_000)
-	resp, err := keeper.NewQueryServerImpl(f.keeper).GetNomination(f.ctx, &types.QueryGetNominationRequest{Id: 1})
+	require.Equal(t, uint64(1), nom.SupporterCount, "the refused nomination adds no support")
+	has, err := f.keeper.NominationSupport.Has(f.ctx, collections.Join(uint64(2), supporter))
 	require.NoError(t, err)
-	require.True(t, resp.Nomination.Conviction.IsPositive(), "the query shows live conviction")
+	require.False(t, has)
+	requireNominationSupportInvariant(t, f.ctx, f.keeper)
 }
 
 func TestSEA20_NominateDuplicateAndCapByIndex(t *testing.T) {
@@ -796,10 +784,18 @@ func TestSEA36_InvariantsCatchDrift(t *testing.T) {
 	_, broken := keeper.GuildMembershipInvariant(k)(ctx)
 	require.True(t, broken, "a drifted member counter is caught")
 
-	require.NoError(t, k.SetNomination(ctx, types.Nomination{Id: 1, Season: 1, TotalStaked: math.LegacyNewDec(5), Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec()}))
-	require.NoError(t, k.NominationStake.Set(ctx, "1/"+m1, types.NominationStake{NominationId: 1, Staker: m1, Amount: math.LegacyNewDec(7)}))
-	_, broken = keeper.NominationStakeInvariant(k)(ctx)
-	require.True(t, broken, "total_staked out of step with the stakes is caught")
+	// One support record against counters that say five.
+	require.NoError(t, k.SetNomination(ctx, types.Nomination{Id: 1, Season: 1, SupporterCount: 5, TotalSupporters: 5, RewardAmount: math.LegacyZeroDec()}))
+	require.NoError(t, k.NominationSupport.Set(ctx, collections.Join(uint64(1), m1), types.NominationSupport{NominationId: 1, Supporter: m1, Season: 1}))
+	_, broken = keeper.NominationSupportInvariant(k)(ctx)
+	require.True(t, broken, "supporter counts out of step with the support records are caught")
+	require.NoError(t, k.SetNomination(ctx, types.Nomination{Id: 1, Season: 1, SupporterCount: 1, TotalSupporters: 1, RewardAmount: math.LegacyZeroDec()}))
+	_, broken = keeper.NominationSupportInvariant(k)(ctx)
+	require.False(t, broken)
+	// A support record whose nomination is gone.
+	require.NoError(t, k.NominationSupport.Set(ctx, collections.Join(uint64(77), m1), types.NominationSupport{NominationId: 77, Supporter: m1, Season: 1}))
+	_, broken = keeper.NominationSupportInvariant(k)(ctx)
+	require.True(t, broken, "support of a missing nomination is caught")
 
 	require.NoError(t, k.DisplayNameReportStake.Set(ctx, "dn:x:1", types.DisplayNameReportStake{ChallengeId: "dn:x:1", Amount: math.NewInt(1)}))
 	_, broken = keeper.DisplayNameModerationInvariant(k)(ctx)

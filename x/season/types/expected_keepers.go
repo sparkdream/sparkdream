@@ -73,6 +73,11 @@ type RepKeeper interface {
 	// split for event emission.
 	PayRetroPgfReward(ctx context.Context, recipient sdk.AccAddress, amount math.Int) (treasuryPaid, minted math.Int, err error)
 
+	// IsStakerExternal reports whether a member is at arm's length from the
+	// affiliated addresses: not one of them and not one invitation hop from
+	// one in either direction. Nominations use it with the content's author.
+	IsStakerExternal(ctx context.Context, stakerAddr string, affiliated ...string) bool
+
 	// GetTrustLevel returns the trust level for a member address.
 	GetTrustLevel(ctx context.Context, addr sdk.AccAddress) (reptypes.TrustLevel, error)
 
@@ -125,11 +130,12 @@ type NameKeeper interface {
 type BlogKeeper interface {
 	HasPost(ctx context.Context, id uint64) bool
 	HasReply(ctx context.Context, id uint64) bool
-	// GetPostAuthor returns the post's creator (retro-PGF self-stake ban).
+	// GetPostAuthor returns the post's creator: the member a retro-PGF
+	// reward for the post is paid to.
 	GetPostAuthor(ctx context.Context, id uint64) (string, error)
-	// LivePostCreatedAt: creation time (unix seconds) of a post that exists
-	// and is ACTIVE (not hidden or deleted).
-	LivePostCreatedAt(ctx context.Context, id uint64) (int64, bool)
+	// LivePost: creator and creation time (unix seconds) of a post that
+	// exists and is ACTIVE (not hidden or deleted), from one read.
+	LivePost(ctx context.Context, id uint64) (author string, createdAt int64, live bool)
 }
 
 // ForumKeeper defines the expected interface for the x/forum module.
@@ -137,11 +143,12 @@ type BlogKeeper interface {
 type ForumKeeper interface {
 	HasPost(ctx context.Context, id uint64) bool
 	HasCategory(ctx context.Context, id uint64) bool
-	// GetPostAuthor returns the post's author (retro-PGF self-stake ban).
+	// GetPostAuthor returns the post's author: the member a retro-PGF
+	// reward for the post is paid to.
 	GetPostAuthor(ctx context.Context, postID uint64) (string, error)
-	// LivePostCreatedAt: creation time (unix seconds) of a post that exists
-	// and is ACTIVE (not hidden, deleted or archived).
-	LivePostCreatedAt(ctx context.Context, id uint64) (int64, bool)
+	// LivePost: author and creation time (unix seconds) of a post that
+	// exists and is ACTIVE (not hidden, deleted or archived), from one read.
+	LivePost(ctx context.Context, id uint64) (author string, createdAt int64, live bool)
 }
 
 // CollectKeeper defines the expected interface for the x/collect module.
@@ -154,8 +161,8 @@ type CollectKeeper interface {
 
 // ArtifactKeeper defines the expected interface for the x/artifact module:
 // impact certificates (editions carrying an impact claim) can be nominated
-// for retroactive rewards, which go to the nominator like any other
-// content's, never to the certificate's holders.
+// for retroactive rewards, which go to the certificate's creator as any
+// other content's go to its author, never to the certificate's holders.
 type ArtifactKeeper interface {
 	// ImpactCertificateInfo returns the creator and creation time (unix
 	// seconds) of a visible impact certificate (SEA-30).

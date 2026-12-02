@@ -192,12 +192,19 @@ Supply Dynamics:
    │   ├── Floor: 10,000 DREAM (minted if treasury + ratio < floor)
    │   └── Ceiling: 75,000 DREAM
    ├── Funded from treasury first; mint remainder
-   ├── Distributed to top nominations by conviction
+   ├── Members nominate content, one member one voice; no DREAM is
+   │   staked or locked on a nomination
+   ├── Distributed to the top nominations by counted supporters, in
+   │   proportion to their supporter counts
+   ├── Paid to the content's author, never to the nominator; an author
+   │   who is no longer an active member is not paid and that share is
+   │   paid to nobody
    ├── Max recipients: 20 per season
-   ├── Max per member: 20% of the budget across all their nominations;
-   │   the rest of a capped member's share is not paid or minted
-   ├── Min conviction threshold: 50.0
-   └── Triggered during season transition (PhaseRetroRewards)
+   ├── Max per author: 20% of the budget across all the nominations of
+   │   their content; the rest of a capped author's share is not paid
+   │   or minted
+   ├── Min counted supporters: 3 (1 in the test build)
+   └── Triggered during season transition (RETRO_REWARDS phase)
 ```
 
 ### Burning Sources

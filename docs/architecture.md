@@ -148,7 +148,7 @@ All content on the chain is public domain: submitting it dedicates it under CC0 
 | x/futarchy | 7 | 4 | Yes | — | LMSR prediction markets, elastic tenure |
 | x/ecosystem | 2 | 1 | — | — | Governance-gated ecosystem treasury |
 | x/rep | 75 | 97 | Yes (capped phases) | Yes | Reputation, DREAM, projects and initiatives (DREAM minted, SPARK escrowed by treasuries and sponsors), tags, bonded roles, juries, trust tree, ZK keys, member key migration |
-| x/season | 43 | 68 | Yes | Yes (phases) | Seasons, XP, guilds, quests, retro funding |
+| x/season | 42 | 68 | Yes | Yes (phases) | Seasons, XP, guilds, quests, retro funding |
 | x/reveal | 10 | 11 | Yes | — | Progressive open-source, tranched funding |
 | x/blog | 20 | 15 | 2 phases | — | Blog posts, replies, reactions; strict-separation Pin / MakePermanent; membership-driven promotion queue |
 | x/forum | 40 | 50 | Yes (capped phases) | — | Discussion threads, moderation, bounties |
@@ -366,11 +366,11 @@ Trust levels are updated lazily on reputation and interim events, not in the End
 - **Quests:** Governance-defined objectives with XP rewards (max 100 XP), quest chains
 - **Achievements & titles:** Governance-created, rarity tiers, seasonal display
 - **Display names & usernames:** With moderation, DREAM-staked appeals (50/100 DREAM)
-- **Retroactive public goods funding:** Nomination window (14 epochs before season end), conviction-weighted, budget = 25% of initiative minting (10K-75K range, treasury-funded first), max 20 recipients, min ESTABLISHED trust to nominate
+- **Retroactive public goods funding:** Nomination window (14 epochs before season end). One member, one voice: a member nominates content with `nominate`, which opens the nomination or adds the member's support to an existing one; no DREAM is staked. PROVISIONAL+ members nominate, at most 5 nominations held per season. Support does not count from the content's author or between two members who support each other's content, and a member one invitation hop from the author cannot nominate it. Nominations with at least 3 counted supporters (1 in the test build) are ranked by supporter count; the top 20 share the budget in proportion to their supporters, paid to the content's author (at most 20% of the budget per author). Budget = 25% of initiative minting (10K-75K range, treasury-funded first)
 
-**Messages (43):** Profile management (3), guild operations (16), quest operations (5), governance-created content (9), nominations (3), display name moderation (4), season management (5), `update_params`, `update_operational_params`
+**Messages (42):** Profile management (3), guild operations (14), quest operations (3), governance-created content (9), nominations (2: `nominate`, `withdraw_nomination`), display name moderation (4), season management (5), `update_params`, `update_operational_params`
 
-**Queries (68):** `params`, `get_season`, `get_season_transition_state`, `get_transition_recovery_state`, `get_next_season_info`, `get_season_snapshot`, `list_season_snapshot`, `get_member_season_snapshot`, `list_member_season_snapshot`, `get_member_profile`, `list_member_profile`, `get_member_registration`, `list_member_registration`, `get_achievement`, `list_achievement`, `get_title`, `list_title`, `get_season_title_eligibility`, `list_season_title_eligibility`, `get_guild`, `list_guild`, `get_guild_membership`, `list_guild_membership`, `get_guild_invite`, `list_guild_invite`, `get_quest`, `list_quest`, `get_member_quest_progress`, `list_member_quest_progress`, `get_epoch_xp_tracker`, `list_epoch_xp_tracker`, `get_vote_xp_record`, `list_vote_xp_record`, `get_forum_xp_cooldown`, `list_forum_xp_cooldown`, `get_display_name_moderation`, `list_display_name_moderation`, `get_display_name_report_stake`, `list_display_name_report_stake`, `get_display_name_appeal_stake`, `list_display_name_appeal_stake`, `current_season`, `season_by_number`, `season_stats`, `member_by_display_name`, `member_season_history`, `member_xp_history`, `achievements`, `member_achievements`, `titles`, `member_titles`, `guild_by_id`, `guilds_list`, `guilds_by_founder`, `guild_members`, `member_guild`, `guild_invites`, `member_guild_invites`, `quests_list`, `quest_by_id`, `quest_chain`, `member_quest_status`, `available_quests`, `get_nomination`, `list_nominations`, `list_nominations_by_creator`, `list_nomination_stakes`, `list_retro_reward_history`
+**Queries (68):** `params`, `get_season`, `get_season_transition_state`, `get_transition_recovery_state`, `get_next_season_info`, `get_season_snapshot`, `list_season_snapshot`, `get_member_season_snapshot`, `list_member_season_snapshot`, `get_member_profile`, `list_member_profile`, `get_member_registration`, `list_member_registration`, `get_achievement`, `list_achievement`, `get_title`, `list_title`, `get_season_title_eligibility`, `list_season_title_eligibility`, `get_guild`, `list_guild`, `get_guild_membership`, `list_guild_membership`, `get_guild_invite`, `list_guild_invite`, `get_quest`, `list_quest`, `get_member_quest_progress`, `list_member_quest_progress`, `get_epoch_xp_tracker`, `list_epoch_xp_tracker`, `get_vote_xp_record`, `list_vote_xp_record`, `get_forum_xp_cooldown`, `list_forum_xp_cooldown`, `get_display_name_moderation`, `list_display_name_moderation`, `get_display_name_report_stake`, `list_display_name_report_stake`, `get_display_name_appeal_stake`, `list_display_name_appeal_stake`, `current_season`, `season_by_number`, `season_stats`, `member_by_display_name`, `member_season_history`, `member_xp_history`, `achievements`, `member_achievements`, `titles`, `member_titles`, `guild_by_id`, `guilds_list`, `guilds_by_founder`, `guild_members`, `member_guild`, `guild_invites`, `member_guild_invites`, `quests_list`, `quest_by_id`, `quest_chain`, `member_quest_status`, `available_quests`, `get_nomination`, `list_nominations`, `list_nominations_by_creator`, `list_retro_reward_history`, `list_nomination_supporters`
 
 **BeginBlocker (phases per block):**
 1. Auto-resolve expired display name moderations and time out unresolved appeals
@@ -1430,10 +1430,10 @@ Level       │ Invitations │ Unlocks at this level
 ──────────────────────────────────────────────────────────────────────────
 New         │ 0           │ Membership; Apprentice-tier work
 Provisional │ 5           │ Make content permanent, bond as collect curator,
-            │             │ stake on retro-funding nominations
+            │             │ nominate content for retro funding
 Established │ 10          │ Permissionless projects, tag creation, pins,
-            │             │ nominations, reveal proposals, bond as
-            │             │ initiative reviewer or federation verifier
+            │             │ reveal proposals, bond as initiative reviewer
+            │             │ or federation verifier
 Trusted     │ 10          │ ─
 Core        │ 20          │ ─
 ──────────────────────────────────────────────────────────────────────────
@@ -1689,13 +1689,16 @@ Season Duration: ~150 epochs (~5 months)
 │ NOMINATION PHASE (14 epochs before season end)                          │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ Retroactive Public Goods Funding:                                       │
-│ - ESTABLISHED+ members nominate content (blog/forum/collect), x/rep     │
+│ - PROVISIONAL+ members nominate content (blog/forum/collect), x/rep     │
 │   initiatives and jury service, x/artifact impact certificates          │
-│ - Max 5 nominations per member                                          │
-│ - PROVISIONAL+ members stake conviction on nominations                  │
-│ - Conviction half-life: 3 epochs (~3 days, fast turnover)               │
-│ - Budget: 25% of initiative minting (10K-75K, treasury-funded first)     │
-│ - Max 20 recipients, min conviction threshold 50 DREAM                  │
+│ - One member, one voice: nominating content that is already nominated   │
+│   adds the member's support to it; no DREAM is staked                   │
+│ - Max 5 nominations held per member; support can be withdrawn           │
+│ - Support does not count from the author, or between two members who    │
+│   support each other's content; a member one invitation hop from the    │
+│   author cannot nominate; one nomination per author per member          │
+│ - Budget: 25% of initiative minting (10K-75K, treasury-funded first)    │
+│ - Max 20 recipients, min 3 counted supporters (1 in the test build)     │
 └─────────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
@@ -1703,14 +1706,14 @@ Season Duration: ~150 epochs (~5 months)
 │ SEASON TRANSITION (~7 epochs)                                           │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ Multi-phase processing (100 members/block batch):                       │
-│ 1. Distribute retroactive rewards (conviction-weighted)                 │
-│ 2. Return nomination stakes                                             │
-│ 3. Snapshot all member stats (seasonal title eligibility decided)       │
-│ 4. Archive reputation to lifetime records                               │
-│ 5. Reset reputation to baseline (0.5)                                   │
-│ 6. Reset season XP                                                      │
-│ 7. Grant seasonal titles (Champion, etc.)                               │
-│ 8. Cleanup, then start new season (DREAM balances are never reset)      │
+│ 1. Pay retroactive rewards to the authors of the most supported         │
+│    nominations (by counted supporters, one block)                       │
+│ 2. Snapshot all member stats (seasonal title eligibility decided)       │
+│ 3. Archive reputation to lifetime records                               │
+│ 4. Reset reputation to baseline (0.5)                                   │
+│ 5. Reset season XP                                                      │
+│ 6. Grant seasonal titles (Champion, etc.)                               │
+│ 7. Cleanup, then start new season (DREAM balances are never reset)      │
 │                                                                         │
 │ Seasonal titles (genesis definitions):                                  │
 │ - Champion (top 10 season XP)                                           │
@@ -2027,7 +2030,6 @@ TIME
 ├── Invitation accountability:   150 epochs (1 season)
 ├── Conviction half-life:        7 epochs (initiatives)
 ├── Content conv. half-life:     14 epochs (author bonds)
-├── Nomination conv. half-life:  3 epochs (retro funding)
 ├── Ephemeral blog TTL:          7 days
 ├── Ephemeral forum TTL:         24 hours
 └── Archive threshold (forum):   30 days
@@ -2149,6 +2151,8 @@ SEASONAL GAMIFICATION
 ├── Max XP/epoch:                200
 ├── Retro reward budget:         25% of initiative minting (10K-75K)
 ├── Max retro recipients:        20
+├── Min supporters for a reward: 3 (1 in the test build)
+├── Max retro share per author:  20% of the budget
 └── Max nominations/member:      5
 
 REVEAL (Progressive Open-Source)

@@ -47,11 +47,12 @@ func (m MultiRepHooks) AfterMemberAdmitted(ctx context.Context, member sdk.AccAd
 	return firstErr
 }
 
-// MemberZeroingHook lets a module that holds DREAM lock records drop the ones
-// a zeroed member owns. ZeroMember burns the member's whole balance, locks
-// included, so such a record no longer has DREAM behind it: kept, it would
-// keep counting toward a total (a tranche's stake, a nomination's
-// conviction) and its later unlock would fail.
+// MemberZeroingHook lets a module that holds records standing on a member
+// drop the ones a zeroed member owns. ZeroMember burns the member's whole
+// balance, locks included, so a DREAM lock record no longer has DREAM
+// behind it: kept, it would keep counting toward a total (a tranche's
+// stake) and its later unlock would fail. A record that is only the
+// member's voice (support of a retro funding nomination) goes the same way.
 //
 // addresses is every address the member ever held (records keep the address
 // they were written under). Called after the member is zeroed, in its own

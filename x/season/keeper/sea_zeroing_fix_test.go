@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"cosmossdk.io/collections"
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
@@ -134,57 +135,38 @@ func TestSEA102_BlockedNamesSurvivePruning(t *testing.T) {
 	require.Error(t, err, "a closed case with no block is still pruned")
 }
 
-// SEA-104: the zeroing hook finds a member's nomination stakes through the
-// by-staker index; the index follows every write.
-func TestSEA104_NominationStakeStakerIndex(t *testing.T) {
+// SEA-104: the zeroing hook finds a member's nomination support through
+// the by-supporter index; the index follows every write.
+func TestSEA104_NominationSupportSupporterIndex(t *testing.T) {
 	f := initBeginBlockFixture(t)
-	for _, key := range []string{"1/cosmos1a", "2/cosmos1a", "2/cosmos1b"} {
-		var id uint64
-		var staker string
-		_, err := fmt.Sscanf(key, "%d/%s", &id, &staker)
-		require.NoError(t, err)
-		require.NoError(t, f.keeper.NominationStake.Set(f.ctx, key, types.NominationStake{
-			NominationId: id, Staker: staker, Amount: math.LegacyNewDec(10),
-		}))
-	}
+	aurora, zenith := retroAddr("aurora"), retroAddr("zenith")
+	require.NoError(t, f.keeper.Season.Set(f.ctx, types.Season{Number: 1, EndBlock: 1 << 40, Status: types.SeasonStatus_SEASON_STATUS_NOMINATION}))
+	seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{Id: 1, Season: 1, ContentRef: "blog/post/1"}, aurora)
+	seedSupportedNomination(t, f.ctx, f.keeper, types.Nomination{Id: 2, Season: 1, ContentRef: "blog/post/2"}, aurora, zenith)
+
 	hook := keeper.NewZeroingHook(&f.keeper)
-	require.NoError(t, hook.AfterMemberZeroed(f.ctx, "cosmos1a", []string{"cosmos1a"}))
-	for key, want := range map[string]bool{"1/cosmos1a": false, "2/cosmos1a": false, "2/cosmos1b": true} {
-		has, err := f.keeper.NominationStake.Has(f.ctx, key)
+	require.NoError(t, hook.AfterMemberZeroed(f.ctx, aurora, []string{aurora}))
+
+	tests := []struct {
+		id        uint64
+		supporter string
+		want      bool
+	}{
+		{1, aurora, false},
+		{2, aurora, false},
+		{2, zenith, true},
+	}
+	for _, tc := range tests {
+		has, err := f.keeper.NominationSupport.Has(f.ctx, collections.Join(tc.id, tc.supporter))
 		require.NoError(t, err)
-		require.Equal(t, want, has, key)
+		require.Equal(t, tc.want, has, "%d/%s", tc.id, tc.supporter)
 	}
 	n := 0
-	require.NoError(t, f.keeper.NominationStake.Indexes.ByStaker.Walk(f.ctx, nil, func(string, string) (bool, error) {
-		n++
-		return false, nil
-	}))
-	require.Equal(t, 1, n, "removed stakes leave the index")
-}
-
-// SEA-105: a stake above the uint64 range is refused with a clean error
-// instead of panicking in Uint64().
-func TestSEA105_OversizedNominationStakeRefused(t *testing.T) {
-	f := initBeginBlockFixture(t)
-	ms := keeper.NewMsgServerImpl(f.keeper)
-	nominator, err := f.addressCodec.BytesToString(TestAddrCreator)
-	require.NoError(t, err)
-	staker, err := f.addressCodec.BytesToString(TestAddrMember1)
-	require.NoError(t, err)
-	ctx := f.ctx.WithBlockHeight(50)
-	require.NoError(t, f.keeper.Season.Set(ctx, types.Season{
-		Number: 1, EndBlock: 100000, Status: types.SeasonStatus_SEASON_STATUS_NOMINATION,
-	}))
-	require.NoError(t, f.keeper.SetNomination(ctx, types.Nomination{
-		Id: 1, Nominator: nominator, ContentRef: "blog/post/1", Season: 1,
-		TotalStaked: math.LegacyZeroDec(), Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec(),
-	}))
-	f.repKeeper.SetMember(staker, 5000, nil, 0)
-
-	require.NotPanics(t, func() {
-		_, err = ms.StakeNomination(ctx, &types.MsgStakeNomination{
-			Creator: staker, NominationId: 1, Amount: "100000000000000000000000",
-		})
-	})
-	require.ErrorIs(t, err, types.ErrStakeAmountTooHigh)
+	require.NoError(t, f.keeper.NominationSupport.Indexes.BySupporter.Walk(f.ctx, nil,
+		func(string, collections.Pair[uint64, string]) (bool, error) {
+			n++
+			return false, nil
+		}))
+	require.Equal(t, 1, n, "removed support leaves the index")
+	requireNominationSupportInvariant(t, f.ctx, f.keeper)
 }

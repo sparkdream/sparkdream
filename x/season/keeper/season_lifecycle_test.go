@@ -36,8 +36,8 @@ func seedLifecycleSeason(t *testing.T, f *beginBlockFixture) {
 	for id := uint64(1); id <= 2; id++ {
 		require.NoError(t, f.keeper.SetNomination(f.ctx, types.Nomination{
 			Id: id, Season: 1, Nominator: "cosmos1aurora",
-			ContentRef: fmt.Sprintf("blog/post/%d", id), TotalStaked: math.LegacyZeroDec(),
-			Conviction: math.LegacyZeroDec(), RewardAmount: math.LegacyZeroDec(),
+			ContentRef:   fmt.Sprintf("blog/post/%d", id),
+			RewardAmount: math.LegacyZeroDec(),
 		}))
 	}
 	require.NoError(t, f.keeper.MemberQuestProgress.Set(f.ctx, "cosmos1aurora:q1", types.MemberQuestProgress{
@@ -46,7 +46,7 @@ func seedLifecycleSeason(t *testing.T, f *beginBlockFixture) {
 }
 
 // TestSeasonStatusFollowsTransitionPhases drives a full transition and
-// checks the season status is ENDING in the nomination phases, MAINTENANCE
+// checks the season status is ENDING in the retro rewards phase, MAINTENANCE
 // from SNAPSHOT through RESET_XP, ENDING again from TITLES, and that each
 // phase starts with total_count equal to the number of items it walks.
 func TestSeasonStatusFollowsTransitionPhases(t *testing.T) {
@@ -70,7 +70,6 @@ func TestSeasonStatusFollowsTransitionPhases(t *testing.T) {
 		status      types.SeasonStatus
 		maintenance bool
 	}{
-		{types.TransitionPhase_TRANSITION_PHASE_RETURN_NOMINATION_STAKES, 2, types.SeasonStatus_SEASON_STATUS_ENDING, false},
 		{types.TransitionPhase_TRANSITION_PHASE_SNAPSHOT, 3, types.SeasonStatus_SEASON_STATUS_MAINTENANCE, true},
 		{types.TransitionPhase_TRANSITION_PHASE_ARCHIVE_REPUTATION, 3, types.SeasonStatus_SEASON_STATUS_MAINTENANCE, true},
 		{types.TransitionPhase_TRANSITION_PHASE_RESET_REPUTATION, 3, types.SeasonStatus_SEASON_STATUS_MAINTENANCE, true},

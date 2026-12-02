@@ -345,10 +345,7 @@ func (k Keeper) GrantReputationCapped(ctx context.Context, member *types.Member,
 		return math.LegacyZeroDec(), err
 	}
 
-	currentEpoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return math.LegacyZeroDec(), err
-	}
+	currentEpoch := epochAt(ctx, params)
 
 	// Reset per-epoch counters if epoch has changed
 	if member.LastRepGainEpoch != currentEpoch {
@@ -408,15 +405,16 @@ func (k Keeper) ApplyReputationDecay(ctx context.Context, member *types.Member) 
 	if err != nil {
 		return err
 	}
+	return k.applyReputationDecay(ctx, member, params)
+}
 
+// applyReputationDecay is ApplyReputationDecay under params already read.
+func (k Keeper) applyReputationDecay(ctx context.Context, member *types.Member, params types.Params) error {
 	if params.ReputationDecayRate.IsZero() {
 		return nil // No decay configured
 	}
 
-	currentEpoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return err
-	}
+	currentEpoch := epochAt(ctx, params)
 
 	elapsed := currentEpoch - member.LastDecayEpoch
 	if elapsed <= 0 {

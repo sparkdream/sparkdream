@@ -113,10 +113,7 @@ func (k msgServer) AwardFromTagBudget(ctx context.Context, msg *types.MsgAwardFr
 	if err != nil {
 		return nil, errorsmod.Wrap(err, "failed to get params")
 	}
-	epoch, err := k.GetCurrentEpoch(ctx)
-	if err != nil {
-		return nil, errorsmod.Wrap(err, "failed to get current epoch")
-	}
+	epoch := epochAt(ctx, params)
 	awarder := k.Canonical(ctx, msg.Creator)
 	usageKey := collections.Join3(msg.BudgetId, awarder, epoch)
 	awardedThisEpoch, err := k.TagBudgetAwarderEpoch.Get(ctx, usageKey)

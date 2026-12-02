@@ -163,7 +163,7 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 		if err := k.SetNomination(ctx, elem); err != nil {
 			return err
 		}
-		// The ref set and nominator counters are derived state (SEA-20).
+		// The ref index is derived state (SEA-20).
 		if err := k.indexNewNomination(ctx, elem); err != nil {
 			return err
 		}
@@ -171,9 +171,24 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 	if err := k.NominationSeq.Set(ctx, genState.NominationCount); err != nil {
 		return err
 	}
-	for _, elem := range genState.NominationStakeList {
-		key := fmt.Sprintf("%d/%s", elem.NominationId, elem.Staker)
-		if err := k.NominationStake.Set(ctx, key, elem); err != nil {
+	// Support records; the pair index and the per-member counts are derived
+	// from them. The supporter counts on the nominations are imported as
+	// exported (the nomination-support invariant recounts them).
+	for _, elem := range genState.NominationSupportList {
+		if err := k.NominationSupport.Set(ctx, collections.Join(elem.NominationId, elem.Supporter), elem); err != nil {
+			return err
+		}
+		if err := k.bumpNominationsHeld(ctx, elem.Season, elem.Supporter, 1); err != nil {
+			return err
+		}
+		if !elem.Self && elem.Author != "" {
+			if err := k.NominationSupportPair.Set(ctx, collections.Join3(elem.Season, elem.Supporter, elem.Author), elem.NominationId); err != nil {
+				return err
+			}
+		}
+	}
+	for _, elem := range genState.NominationXpGrantList {
+		if err := k.NominationXpGrants.Set(ctx, collections.Join(elem.Season, elem.Member), elem.Grants); err != nil {
 			return err
 		}
 	}
@@ -389,8 +404,15 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	if err != nil {
 		return nil, err
 	}
-	err = k.NominationStake.Walk(ctx, nil, func(_ string, val types.NominationStake) (bool, error) {
-		genesis.NominationStakeList = append(genesis.NominationStakeList, val)
+	err = k.NominationSupport.Walk(ctx, nil, func(_ collections.Pair[uint64, string], val types.NominationSupport) (bool, error) {
+		genesis.NominationSupportList = append(genesis.NominationSupportList, val)
+		return false, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = k.NominationXpGrants.Walk(ctx, nil, func(key collections.Pair[uint64, string], grants uint64) (bool, error) {
+		genesis.NominationXpGrantList = append(genesis.NominationXpGrantList, types.NominationXpGrant{Season: key.K1(), Member: key.K2(), Grants: grants})
 		return false, nil
 	})
 	if err != nil {
