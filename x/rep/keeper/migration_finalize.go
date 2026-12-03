@@ -112,6 +112,19 @@ func (k Keeper) FinalizeMigration(ctx context.Context, id uint64) error {
 	// recomputes it either way.
 	k.moveTrustTreeLeaf(ctx, from, to)
 
+	// The content reputation cap counter follows the member, so a migration
+	// landing between two batches of a stake pass does not hand the new
+	// address a fresh cap for the same epoch.
+	if counter, err := k.ContentRepAuthorCounter.Get(ctx, from); err == nil {
+		counter.Author = to
+		if err := k.ContentRepAuthorCounter.Remove(ctx, from); err != nil {
+			return err
+		}
+		if err := k.ContentRepAuthorCounter.Set(ctx, to, counter); err != nil {
+			return err
+		}
+	}
+
 	if invID, err := k.InvitationsByInvitee.Get(ctx, from); err == nil {
 		if err := k.InvitationsByInvitee.Remove(ctx, from); err != nil {
 			return err

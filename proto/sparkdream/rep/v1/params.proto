@@ -1235,6 +1235,46 @@ message Params {
   // unsettled review on any live initiative under that project. Default false;
   // governance enables it as the reviewer roster matures. Governance only.
   bool block_reviewer_project_stake = 175;
+
+  // Content reputation (docs/x-rep-spec.md, "Content reputation"): a
+  // conviction stake on a content item also earns the item's author
+  // reputation, per tag, when the staker is ESTABLISHED or higher, the author
+  // is an active member and the content is live. Dreams and dream replies
+  // earn only while their author bond is at least
+  // content_rep_min_author_bond, since an upheld content challenge is the
+  // only verdict that can take their reputation back.
+  //
+  // content_rep_per_dream_per_epoch is the reputation one staked DREAM earns
+  // the author per rep epoch (a day on networks). Zero or unset turns
+  // content reputation off. Governance only.
+  string content_rep_per_dream_per_epoch = 176 [
+    (cosmos_proto.scalar) = "cosmos.Dec",
+    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
+    (gogoproto.nullable) = false
+  ];
+
+  // max_content_rep_per_author_per_epoch caps the content reputation one
+  // author is credited per rep epoch, across all content and all tags. This
+  // reputation counts toward PROVISIONAL and ESTABLISHED, so the cap sets how
+  // fast content alone can supply their reputation requirement. Zero or
+  // unset means no content reputation is credited. Governance only.
+  string max_content_rep_per_author_per_epoch = 177 [
+    (cosmos_proto.scalar) = "cosmos.Dec",
+    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
+    (gogoproto.nullable) = false
+  ];
+
+  // content_rep_min_author_bond is the author bond (in micro-DREAM) a dream
+  // or a dream reply needs for its conviction stakes to earn the author
+  // reputation. Checked at every accrual, and an author who unstakes the bond
+  // below it forfeits what the content earned. A bond too small to be worth
+  // challenging would make the content unchallengeable in practice.
+  // Governance only.
+  string content_rep_min_author_bond = 178 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
 }
 
 // RepOperationalParams defines the operational parameters that can be updated

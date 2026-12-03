@@ -96,6 +96,15 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		}); err != nil {
 			return err
 		}
+		// v2 -> v3: retire forum's own post conviction stakes. Every stake
+		// is unlocked back to its staker, the reputation it credited is
+		// carried into x/rep's per-content record, and the mechanism's
+		// state and params are removed (keeper/post_conviction_migration.go).
+		if err := cfg.RegisterMigration(types.ModuleName, 2, func(ctx sdk.Context) error {
+			return am.keeper.MigratePostConvictionStakes(ctx)
+		}); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -153,7 +162,7 @@ func (am AppModule) ExportGenesis(ctx sdk.Context, _ codec.JSONCodec) json.RawMe
 // ConsensusVersion is a sequence number for state-breaking change of the module.
 // It should be incremented on each consensus-breaking change introduced by the module.
 // To avoid wrong/empty versions, the initial version should be set to 1.
-func (AppModule) ConsensusVersion() uint64 { return 2 }
+func (AppModule) ConsensusVersion() uint64 { return 3 }
 
 // BeginBlock contains the logic that is automatically triggered at the beginning of each block.
 // The begin block implementation is optional.

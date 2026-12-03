@@ -383,6 +383,16 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 			return err
 		}
 	}
+	for _, r := range genState.ContentRepRecordList {
+		if err := k.ContentRepRecord.Set(ctx, collections.Join(int32(r.TargetType), r.TargetId), r); err != nil {
+			return err
+		}
+	}
+	for _, c := range genState.ContentRepAuthorCounterList {
+		if err := k.ContentRepAuthorCounter.Set(ctx, c.Author, c); err != nil {
+			return err
+		}
+	}
 	for _, df := range genState.RoleRewardDayFundingList {
 		amount := df.AmountFunded
 		if amount.IsNil() {
@@ -762,6 +772,20 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	if err != nil {
 		return nil, err
 	}
+	err = k.ContentRepRecord.Walk(ctx, nil, func(_ collections.Pair[int32, uint64], r types.ContentRepRecord) (bool, error) {
+		genesis.ContentRepRecordList = append(genesis.ContentRepRecordList, r)
+		return false, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = k.ContentRepAuthorCounter.Walk(ctx, nil, func(_ string, c types.ContentRepAuthorCounter) (bool, error) {
+		genesis.ContentRepAuthorCounterList = append(genesis.ContentRepAuthorCounterList, c)
+		return false, nil
+	})
+	if err != nil {
+		return nil, err
+	}
 	err = k.RoleRewardDayFunding.Walk(ctx, nil, func(day uint64, raw string) (bool, error) {
 		amount, ok := math.NewIntFromString(raw)
 		if !ok {
@@ -1073,6 +1097,22 @@ func (k Keeper) exportEconomicState(ctx context.Context) (*types.EconomicState, 
 
 	// The decay pass in flight (REP-E-108), so an import resumes it instead
 	// of re-decaying what it already visited.
+	// When the latest stake pass started and what the pass in flight counts
+	// up to, so content reputation keeps its one-epoch holding rule.
+	for _, f := range []struct {
+		dst  *int64
+		item collections.Item[int64]
+	}{
+		{&econ.ContentRepPassStart, k.ContentRepPassStart},
+		{&econ.ContentRepCutoff, k.ContentRepCutoff},
+	} {
+		v, gErr := f.item.Get(ctx)
+		if gErr != nil && !errors.Is(gErr, collections.ErrNotFound) {
+			return nil, gErr
+		}
+		*f.dst = v
+	}
+
 	if econ.DecayPassEpoch, err = uint64ItemOrZero(ctx, k.DecayPassEpoch); err != nil {
 		return nil, err
 	}
@@ -1151,6 +1191,17 @@ func (k Keeper) importEconomicState(ctx context.Context, econ *types.EconomicSta
 			continue
 		}
 		if err := f.item.Set(ctx, f.val); err != nil {
+			return false, err
+		}
+	}
+
+	if econ.ContentRepPassStart != 0 {
+		if err := k.ContentRepPassStart.Set(ctx, econ.ContentRepPassStart); err != nil {
+			return false, err
+		}
+	}
+	if econ.ContentRepCutoff != 0 {
+		if err := k.ContentRepCutoff.Set(ctx, econ.ContentRepCutoff); err != nil {
 			return false, err
 		}
 	}

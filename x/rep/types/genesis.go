@@ -142,6 +142,9 @@ func (gs GenesisState) Validate() error {
 	if err := gs.EconomicState.validateDecayPass(); err != nil {
 		return err
 	}
+	if err := gs.validateContentRep(); err != nil {
+		return err
+	}
 	memberIndexMap := make(map[string]struct{})
 
 	for _, elem := range gs.MemberMap {
@@ -446,7 +449,59 @@ const ReservedTagServiceOperator = "service-operator"
 func DefaultReservedTags() []ReservedTag {
 	return []ReservedTag{
 		{Name: ReservedTagServiceOperator, Authority: "service", MembersCanUse: false},
+		{Name: ReservedTagUntagged, Authority: ModuleName, MembersCanUse: false},
 	}
+}
+
+// validateContentRep checks the content reputation lists: one record per
+// content item of a content conviction type, with an author and positive
+// per-tag amounts, and one counter per author.
+func (gs GenesisState) validateContentRep() error {
+	type contentKey struct {
+		targetType StakeTargetType
+		targetID   uint64
+	}
+	records := make(map[contentKey]struct{}, len(gs.ContentRepRecordList))
+	for _, r := range gs.ContentRepRecordList {
+		if !IsContentConvictionType(r.TargetType) {
+			return fmt.Errorf("content rep record %s/%d: not a content target type", r.TargetType, r.TargetId)
+		}
+		key := contentKey{r.TargetType, r.TargetId}
+		if _, dup := records[key]; dup {
+			return fmt.Errorf("duplicated content rep record for %s/%d", r.TargetType, r.TargetId)
+		}
+		records[key] = struct{}{}
+		if r.Author == "" {
+			return fmt.Errorf("content rep record %s/%d: author must be set", r.TargetType, r.TargetId)
+		}
+		if r.Barred && len(r.Amounts) > 0 {
+			return fmt.Errorf("content rep record %s/%d: a barred record carries no amounts", r.TargetType, r.TargetId)
+		}
+		tags := make(map[string]struct{}, len(r.Amounts))
+		for _, a := range r.Amounts {
+			if a.Tag == "" || a.Amount.IsNil() || !a.Amount.IsPositive() {
+				return fmt.Errorf("content rep record %s/%d: tag amounts must name a tag and be positive", r.TargetType, r.TargetId)
+			}
+			if _, dup := tags[a.Tag]; dup {
+				return fmt.Errorf("content rep record %s/%d: duplicated tag %q", r.TargetType, r.TargetId, a.Tag)
+			}
+			tags[a.Tag] = struct{}{}
+		}
+	}
+	authors := make(map[string]struct{}, len(gs.ContentRepAuthorCounterList))
+	for _, c := range gs.ContentRepAuthorCounterList {
+		if c.Author == "" {
+			return fmt.Errorf("content rep author counter: author must be set")
+		}
+		if _, dup := authors[c.Author]; dup {
+			return fmt.Errorf("duplicated content rep author counter for %s", c.Author)
+		}
+		authors[c.Author] = struct{}{}
+		if c.Credited.IsNil() || c.Credited.IsNegative() {
+			return fmt.Errorf("content rep author counter %s: credited must be non-negative", c.Author)
+		}
+	}
+	return nil
 }
 
 // validateMigrationState checks the member key migration lists: unique

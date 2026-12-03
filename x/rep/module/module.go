@@ -102,6 +102,12 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		// v2 -> v3: write the copy of epoch_blocks kept beside the params
 		// (keeper/params_item.go).
 		if err := cfg.RegisterMigration(types.ModuleName, 2, func(ctx sdk.Context) error {
+			// Also v2 -> v3: set the content reputation params, which
+			// decode as unset, and reserve the tag untagged content is
+			// credited under (keeper/content_rep.go).
+			if err := am.keeper.MigrateContentRep(ctx); err != nil {
+				return err
+			}
 			return am.keeper.MigrateEpochBlocksCopy(ctx)
 		}); err != nil {
 			return err

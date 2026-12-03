@@ -14,8 +14,8 @@ This module provides:
 - **Bounties** — thread-attached SPARK bounties with assignment, cancellation, and expiry
 - **Anonymous posting** — anonymous posts, replies, and reactions via `x/shield`'s `MsgShieldedExec`
 - **Conviction renewal** — posts linked to `x/rep` initiatives can extend their TTL based on community conviction staking
-- **Post conviction-stakes** — ESTABLISHED+ members lock DREAM on others' posts to stream slashable, author-earned per-tag forum reputation
-- **Promoter / author accountability** — an unappealed sentinel hide slashes the author's per-tag rep, slashes post conviction-stakers, and warns whoever promoted the post to permanent
+- **Backing a post** — members back posts and replies with the `x/rep` content conviction stake, which earns the author per-tag reputation; forum supplies the post's author, tags and status and has no stake of its own
+- **Promoter / author accountability** — an unappealed sentinel hide slashes the author's per-tag rep, takes back the reputation the post's backers earned the author, and warns whoever promoted the post to permanent
 - **Appeals system** — forum-action appeals (hide, lock, move) via `x/rep` jury initiatives
 - **Thread following** — members can follow threads and track activity
 
@@ -94,15 +94,18 @@ Forum owns only the per-action counters (`sparkdream.forum.v1.SentinelActivity`)
 
 Posts linked to `x/rep` initiatives (via `initiative_id`) can renew their ephemeral TTL if conviction exceeds the `conviction_renewal_threshold`. The EndBlocker checks conviction before pruning and extends TTL instead if sufficient.
 
-### Post Conviction-Stakes (Author-Earned Forum Rep)
+### Backing a Post (x/rep Content Reputation)
 
-`MsgStakePostConviction` lets an **ESTABLISHED+** member lock DREAM on a post (not their own, ≥ `min_post_conviction_stake`) to endorse it. While the stake is active, the EndBlocker streams per-tag forum reputation to the post's **author**, split evenly across the post's tags, at `post_conviction_stream_rate_per_block` — which is **per-DREAM-per-day** despite the legacy `_per_block` name (formula: `amount_dream * rate * elapsed_days`, then divided by the tag count). Per-`(author, tag)` accrual is capped per UTC-day epoch by `max_forum_rep_per_tag_per_epoch`; excess is silently dropped (no error, no refund).
+Forum has no stake of its own. A member backs a post or a reply with x/rep's `MsgStake` on `STAKE_TARGET_FORUM_CONTENT` and takes the DREAM back with `MsgUnstake`. The stake counts as conviction, and when the staker is **ESTABLISHED+** it also earns the post's **author** per-tag reputation once per rep epoch, capped per author. Rate, cap and eligibility are x/rep params and rules: see "Content reputation" in the [x/rep spec](../../docs/x-rep-spec.md).
 
-DREAM is locked for `post_conviction_lock_seconds`; `MsgReleasePostConviction` before `unlocks_at` is rejected. `LockDREAM` / `UnlockDREAM` bypass the 3% DREAM transfer tax (internal member-balance rebalance, not a transfer).
+Forum's part:
 
-On a **confirmed sentinel hide** (`ExpireHiddenPosts` finalizes an unappealed hide), the rep each stake produced is clawed back from the author per tag (`repKeeper.DeductForumRep`), and `post_conviction_staker_slash_bps` of the staker's locked DREAM is burned; the remainder is unlocked and the stake closed. At most 200 stakes are settled per pass; the post waits in `StakeSlashQueue` for the EndBlocker to finish it, and its stakes cannot be released or collected meanwhile.
+- `ContentRepInfo` tells x/rep the post's author, the tags to credit and whether the post is ACTIVE. A post with no tags of its own that is a reply takes its thread root's tags; with none there either, x/rep credits its reserved `untagged` bucket. Posts without tags can be backed.
+- When a sentinel hide stands (`ExpireHiddenPosts` finalizes an unappealed hide, or an appeal is UPHELD), forum calls `repKeeper.ClawBackContentRep`, which takes back exactly what the post earned its author. Stakers are not slashed.
 
-The forum-earned rep lives on the x/rep `Member.forum_rep_per_tag` map (counted toward PROVISIONAL/ESTABLISHED only — see the [x/rep spec](../../docs/x-rep-spec.md)); forum reaches into x/rep via `AddForumRep`, `DeductForumRep`, `LockDREAM`, `UnlockDREAM`, `BurnDREAM`, `DeductReputation`, and `IssueWarning`.
+The earlier forum-owned `PostConvictionStake` (`MsgStakePostConviction` / `MsgReleasePostConviction`, its five params, queries and EndBlocker passes) was retired by the x/forum v3 migration: every stake was unlocked back to its staker and the reputation it had credited was carried into x/rep's per-content record.
+
+The reputation lives on the x/rep `Member.forum_rep_per_tag` map (counted toward PROVISIONAL/ESTABLISHED only); forum reaches into x/rep via `ClawBackContentRep`, `LockDREAM`, `UnlockDREAM`, `BurnDREAM`, `DeductReputation`, and `IssueWarning`.
 
 ### Promoter & Author Accountability
 
@@ -150,8 +153,6 @@ Anonymous messages arrive with the shield module address as creator, shared by e
 | `PostFlag` | `postflag/value/{post_id}/{flagger}` | Flag record on a post |
 | `UserRateLimit` | `userratelimit/value/{address}` | Per-user daily post tracking + parallel MakePermanent counters |
 | `UserReactionLimit` | `userreactionlimit/value/{address}` | Per-user daily reaction tracking |
-| `PostConvictionStake` | `post_conviction/value/{stake_id}` | DREAM lock backing a post's author; tracks per-tag accrued rep |
-| `ForumRepEpochCounter` | `forum_rep_epoch/{author}/{tag}` | Per-(author, tag) UTC-day forum-rep accrual cap |
 
 Owned by x/rep (not forum): `Tag`, `ReservedTag`, `TagBudget`, `TagBudgetAward`, `TagReport`, `MemberReport`, `MemberWarning`, `GovActionAppeal`, `JuryParticipation`; salvation counters on the rep `Member` proto; sentinel bond/status/activity-stamp fields on the rep `SentinelActivity`.
 
@@ -202,8 +203,6 @@ Anonymous posts, replies, and reactions are submitted via `x/shield`'s `MsgShiel
 
 | Message | Description | Access |
 |---------|-------------|--------|
-| `MsgStakePostConviction` | Lock DREAM on another member's post to stream slashable per-tag rep to its author; returns `stake_id` | ESTABLISHED+ member (not the author) |
-| `MsgReleasePostConviction` | Close a stake after `post_conviction_lock_seconds` and unlock remaining DREAM | Original staker |
 
 ### Moderation
 
@@ -449,11 +448,6 @@ All operational (editable via `MsgUpdateOperationalParams`). Defaults are the sa
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `author_rep_slash` | LegacyDec | 5 | Per-tag rep deducted from a post's author on an unappealed hide finalization (floored at zero) |
-| `min_post_conviction_stake` | math.Int | 10,000,000 (10 DREAM) | Minimum uDREAM to open a conviction stake |
-| `post_conviction_lock_seconds` | int64 | 1,209,600 (14d) | DREAM-lock window before release is allowed |
-| `post_conviction_stream_rate_per_block` | LegacyDec | 0.05 | Rep accrual rate — **per-DREAM-per-day** despite the legacy name |
-| `max_forum_rep_per_tag_per_epoch` | LegacyDec | 5 | Per-(author, tag) rep cap per UTC-day epoch; excess silently dropped |
-| `post_conviction_staker_slash_bps` | uint64 | 2,500 (25%) | Basis-points of the staker's locked DREAM burned on a confirmed hide (0-10000) |
 
 ### Non-Operational (hardcoded defaults, not in `ForumOperationalParams`)
 
@@ -508,11 +502,9 @@ All operational (editable via `MsgUpdateOperationalParams`). Defaults are the sa
 Bounded passes executed per block (per-phase caps + persisted cursors for gas efficiency):
 
 1. **Ephemeral Post Pruning** (max 100/block) — remove expired TTL posts; check conviction renewal before pruning (extend TTL if conviction sufficient)
-2. **Hidden Post Expiration** — soft-delete posts hidden past `hidden_expiration` whose appeal window lapsed unappealed. Before tombstoning, three best-effort accountability hooks fire (failures log, never halt): author per-tag rep slash (`author_rep_slash`), post conviction-stake slash + author-rep clawback (`SlashStakesForPost`), and a `MemberWarning` against `promoted_by` (when set and not the author)
+2. **Hidden Post Expiration** — soft-delete posts hidden past `hidden_expiration` whose appeal window lapsed unappealed. Before tombstoning, three best-effort accountability hooks fire (failures log, never halt): author per-tag rep slash (`author_rep_slash`), content reputation clawback (`ClawBackContentRep`: what the post's backers earned the author), and a `MemberWarning` against `promoted_by` (when set and not the author)
 3. **Bounty Expiration** — mark expired bounties, refund escrowed amount
 4. **Tag Expiration** — remove unused tags past 30-day expiration (reserved tags exempt)
-5. **Post Conviction Accrual** (max 100 stakes/block, round-robin cursor) — stream per-tag forum rep to backed posts' authors, capped per (author, tag) per UTC-day epoch
-6. **Released-Stake GC** (max 100/block) — delete released `PostConvictionStake` records past the retention window (`post_conviction_lock_seconds + hide_appeal_cooldown + 1d`)
 
 ## Events
 
@@ -529,9 +521,9 @@ sparkdreamd tx forum edit-post 1 --content "Updated" --from alice
 sparkdreamd tx forum delete-post 1 --from alice
 sparkdreamd tx forum make-post-permanent 1 --from alice
 
-# Post conviction-stakes (ESTABLISHED+; not your own post; amount is bare uDREAM)
-sparkdreamd tx forum stake-post-conviction 1 10000000 --from bob
-sparkdreamd tx forum release-post-conviction 1 --from bob
+# Back a post (x/rep stake; not your own post; amount is bare uDREAM)
+sparkdreamd tx rep stake stake-target-forum-content 1 10000000 --from bob
+sparkdreamd q rep content-rep 5 1   # what post 1 earned its author this season
 
 # Thread following
 sparkdreamd tx forum follow-thread 1 --from alice

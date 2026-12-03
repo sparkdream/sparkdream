@@ -22,6 +22,7 @@ func TestGenesis_RoundTripMatchesLiveState(t *testing.T) {
 	k, ctx := f.keeper, f.ctx
 
 	require.NoError(t, k.RemoveReservedTag(ctx, types.ReservedTagServiceOperator))
+	require.NoError(t, k.RemoveReservedTag(ctx, types.ReservedTagUntagged))
 	require.NoError(t, k.SetReservedTag(ctx, types.ReservedTag{Name: "zenith", Authority: "gov"}))
 
 	indexed := types.JuryReview{Id: 1, InitiativeId: 3, Verdict: types.Verdict_VERDICT_PENDING}

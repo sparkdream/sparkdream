@@ -674,6 +674,13 @@ else
     echo ""
 fi
 
+# Content reputation: backing a collection earns its owner rep, and a hide
+# that stands takes it back. Guarded by the master RUN_TESTS switch so
+# `--no-tests` skips it.
+if [ "$RUN_TESTS" = true ]; then
+    run_test "Content Reputation Tests" "content_rep_test.sh"
+fi
+
 # ============================================================================
 # Final Summary
 # ============================================================================

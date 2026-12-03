@@ -229,60 +229,12 @@ message Params {
   // Bounded to [min_sentinel_rep_tier, 5]. 0 = use the default (4).
   uint64 lock_min_rep_tier = 48;
 
-  // ---------------------------------------------------------------------------
-  // Post conviction-stake (author-earned forum rep) config.
-  //
-  // ESTABLISHED+ members lock DREAM on a post to express endorsement. The
-  // EndBlocker streams per-tag rep to the author for as long as the stake is
-  // active; ExpireHiddenPosts claws back the rep and slashes the staker if the
-  // hide stands. See proto/sparkdream/forum/v1/types.proto:PostConvictionStake.
-  // ---------------------------------------------------------------------------
-
-  // min_post_conviction_stake is the minimum DREAM amount required to open a
-  // PostConvictionStake (math.Int string, e.g. "10000000" = 10 DREAM). Floors
-  // out sybil dust stakes that would otherwise farm the per-tag epoch cap with
-  // many tiny accounts.
-  string min_post_conviction_stake = 49 [
-    (gogoproto.customtype) = "cosmossdk.io/math.Int",
-    (gogoproto.nullable) = false
-  ];
-
-  // post_conviction_lock_seconds is the DREAM-lock duration in seconds. A
-  // staker cannot call MsgReleasePostConviction before staked_at + this many
-  // seconds. Longer lock = more skin-in-the-game per uDREAM committed.
-  int64 post_conviction_lock_seconds = 50;
-
-  // post_conviction_stream_rate_per_block is the per-DREAM-per-day rep
-  // accrual rate (math.LegacyDec). Despite the historical "per_block"
-  // suffix in the field name, the formula is unit-clean and time-based, not
-  // block-based:
-  //   amount_dream         = stake.amount_uDREAM / 1_000_000
-  //   elapsed_days         = (now - last_accrual_at) / 86400
-  //   rep_credited_total   = amount_dream * rate * elapsed_days
-  //   rep_credited_per_tag = rep_credited_total / len(post.tags)
-  // The author's per-tag credit is then capped by
-  // max_forum_rep_per_tag_per_epoch (one epoch = one UTC day).
-  string post_conviction_stream_rate_per_block = 51 [
-    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
-    (gogoproto.nullable) = false
-  ];
-
-  // max_forum_rep_per_tag_per_epoch caps the per-tag forum rep an author may
-  // earn from conviction stakes in a single epoch (math.LegacyDec). Prevents
-  // a single tag from being flooded by many simultaneous stakes — excess
-  // accrual is silently dropped (no error, no refund) so honest stakers do not
-  // suffer from saturation they could not have foreseen.
-  string max_forum_rep_per_tag_per_epoch = 52 [
-    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
-    (gogoproto.nullable) = false
-  ];
-
-  // post_conviction_staker_slash_bps is the basis-points slash applied to the
-  // staker's locked DREAM when ExpireHiddenPosts finalizes a hide on the post
-  // (0-10000; 2500 = 25%). The slashed DREAM is burned. The non-slashed
-  // portion is unlocked back to the staker on the next MsgReleasePostConviction
-  // and the stake is closed.
-  uint64 post_conviction_staker_slash_bps = 53;
+  // Tags 49-53 held the post conviction-stake params (minimum stake, lock,
+  // stream rate, per-tag daily cap, staker slash). Backing a post is now the
+  // x/rep content conviction stake, which earns the author reputation under
+  // x/rep's content_rep_* params (docs/x-rep-spec.md, "Content reputation").
+  reserved 49, 50, 51, 52, 53;
+  reserved "min_post_conviction_stake", "post_conviction_lock_seconds", "post_conviction_stream_rate_per_block", "max_forum_rep_per_tag_per_epoch", "post_conviction_staker_slash_bps";
 
   // ---------------------------------------------------------------------------
   // Sentinel curation-proposal config (Operations-Committee tunable; see
@@ -518,33 +470,9 @@ message ForumOperationalParams {
   // sentinel_slash_amount — see Params.sentinel_slash_amount.
   string sentinel_slash_amount = 42;
 
-  // ---------------------------------------------------------------------------
-  // Post conviction-stake (author-earned forum rep) config. See Params.
-  // ---------------------------------------------------------------------------
-
-  // min_post_conviction_stake — see Params.min_post_conviction_stake.
-  string min_post_conviction_stake = 43 [
-    (gogoproto.customtype) = "cosmossdk.io/math.Int",
-    (gogoproto.nullable) = false
-  ];
-
-  // post_conviction_lock_seconds — see Params.post_conviction_lock_seconds.
-  int64 post_conviction_lock_seconds = 44;
-
-  // post_conviction_stream_rate_per_block — see Params.post_conviction_stream_rate_per_block.
-  string post_conviction_stream_rate_per_block = 45 [
-    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
-    (gogoproto.nullable) = false
-  ];
-
-  // max_forum_rep_per_tag_per_epoch — see Params.max_forum_rep_per_tag_per_epoch.
-  string max_forum_rep_per_tag_per_epoch = 46 [
-    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
-    (gogoproto.nullable) = false
-  ];
-
-  // post_conviction_staker_slash_bps — see Params.post_conviction_staker_slash_bps.
-  uint64 post_conviction_staker_slash_bps = 47;
+  // Tags 43-47 held the post conviction-stake params; see Params.
+  reserved 43, 44, 45, 46, 47;
+  reserved "min_post_conviction_stake", "post_conviction_lock_seconds", "post_conviction_stream_rate_per_block", "max_forum_rep_per_tag_per_epoch", "post_conviction_staker_slash_bps";
 
   // ---------------------------------------------------------------------------
   // Sentinel curation-proposal config. See Params.

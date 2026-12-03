@@ -297,34 +297,14 @@ message ReactionRecord {
 // REMOVED — AnonymousReactionMetadata deleted. Private reactions now routed through
 // x/shield's MsgShieldedExec. Nullifier tracking managed by x/shield's centralized store.
 
-// PostConvictionStake records an ESTABLISHED+ member's DREAM lock backing a
-// post's author. While the stake is active, the EndBlocker streams per-tag
-// forum reputation to the author (split evenly across the post's tags). On a
-// confirmed sentinel hide (ExpireHiddenPosts), the accrued rep is clawed back
-// from the author per tag and post_conviction_staker_slash_bps of the staker's
-// locked DREAM is burned. Stakers cannot stake on their own posts.
-// (proto/sparkdream/forum/v1/types.proto)
-message PostConvictionStake {
-  uint64 id = 1;
-  string staker = 2 [(cosmos_proto.scalar) = "cosmos.AddressString"];
-  uint64 post_id = 3;
-  string amount = 4 [(gogoproto.customtype) = "cosmossdk.io/math.Int", (gogoproto.nullable) = false];  // uDREAM locked
-  int64 staked_at = 5;
-  int64 unlocks_at = 6;                                  // staked_at + post_conviction_lock_seconds
-  map<string, string> accrued_rep_per_tag = 7;          // tag -> LegacyDec; exact rep this stake minted to the author, so a hide can claw back precisely
-  int64 last_accrual_at = 8;                             // last EndBlocker tick that credited rep (init = staked_at)
-  bool released = 9;                                     // set on MsgReleasePostConviction; retained until GC after the hide-appeal window
-}
-
-// ForumRepEpochCounter caps per-(author, tag) forum rep earned in a single
-// UTC-day epoch (max_forum_rep_per_tag_per_epoch). Reset implicitly by
-// comparing epoch_id to floor(block_time / 86400) on read — a stale epoch_id
-// treats the accumulator as zero. Keyed by (author, tag).
-// (proto/sparkdream/forum/v1/types.proto)
-message ForumRepEpochCounter {
-  int64 epoch_id = 1;                                    // UTC-day index: floor(block_time / 86400)
-  string accumulated = 2 [(gogoproto.customtype) = "cosmossdk.io/math.LegacyDec", (gogoproto.nullable) = false];  // rep credited so far this epoch
-}
+// PostConvictionStake is the record of forum's retired "back author" stake.
+// Backing a post is now the x/rep content conviction stake (MsgStake on
+// STAKE_TARGET_FORUM_CONTENT), which earns the author reputation under x/rep's
+// rules (x-rep-spec.md "Content reputation"). The x/forum v3 migration
+// returned every stake and deleted the records (see §17.7); the message is
+// kept in proto/sparkdream/forum/v1/types.proto only so that migration can
+// decode what it removes. ForumRepEpochCounter (the per-tag daily cap) is
+// gone with it.
 
 // Sentinel bond status for recovery mode tracking
 // > **Implementation note:** `SentinelBondStatus` is defined in
@@ -888,11 +868,12 @@ message Params {
   uint64 lock_bond_multiplier = 46;
   string lock_backing_amount = 47;
   uint64 lock_min_rep_tier = 48;
-  string min_post_conviction_stake = 49;  // math.Int
-  int64 post_conviction_lock_seconds = 50;
-  string post_conviction_stream_rate_per_block = 51;  // math.LegacyDec
-  string max_forum_rep_per_tag_per_epoch = 52;  // math.LegacyDec
-  uint64 post_conviction_staker_slash_bps = 53;
+  // Tags 49-53 are reserved: they held the post conviction-stake params
+  // (min_post_conviction_stake, post_conviction_lock_seconds,
+  // post_conviction_stream_rate_per_block, max_forum_rep_per_tag_per_epoch,
+  // post_conviction_staker_slash_bps). ForumOperationalParams reserves 43-47
+  // for the same five.
+  reserved 49, 50, 51, 52, 53;
   string curation_dream_reward = 54;  // math.Int
   int64 accept_proposal_timeout = 55;
   uint32 max_accept_proposals_per_sentinel_per_thread = 56;
@@ -910,7 +891,7 @@ message Params {
 }
 ```
 
-> **Naming caveat:** `post_conviction_stream_rate_per_block` is **per-DREAM-per-day**, not per-block — the accrual formula is time-based and block-time-independent (see §7.2.1). The `_per_block` suffix is a legacy artifact retained for wire compatibility.
+> **Removed params:** backing a post no longer has forum params. The rate, the per-author cap and the minimum author bond are x/rep's `content_rep_per_dream_per_epoch`, `max_content_rep_per_author_per_epoch` and `content_rep_min_author_bond` (x-rep-spec.md "Content reputation"). There is no lock window and no staker slash.
 
 The module also defines `ForumOperationalParams` — a subset of `Params` that can be updated by the Commons Council Operations Committee via `MsgUpdateOperationalParams` without a full governance proposal. This excludes the three governance-only emergency controls (`forum_paused`, `moderation_paused`, `appeals_paused`).
 
@@ -1099,13 +1080,10 @@ reward_pool                   -> sdk.Coins
 total_tags                    -> uint64
 next_post_id                  -> uint64
 next_category_id              -> uint64
-# Post conviction-stakes (author-earned forum rep)
-post_conviction/value/{stake_id}              -> PostConvictionStake
-post_conviction/seq/                          -> uint64 (stake_id sequence)
-idx/post_conviction_by_post/{post_id}/{stake_id}     -> active-stake index by post
-idx/post_conviction_by_staker/{staker}/{stake_id}    -> active-stake index by staker
-forum_rep_epoch/{author}/{tag}                -> ForumRepEpochCounter (per-(author,tag) UTC-day cap)
-post_conviction/accrual_cursor/               -> uint64 (round-robin accrual resume cursor)
+# The post conviction-stake prefixes (post_conviction/..., idx/post_conviction_by_*,
+# forum_rep_epoch/, idx/released_stakes_by_post/, idx/released_stake_gc/,
+# stake_slash_queue/) are retired: the v3 migration cleared them and no new
+# collection may reuse them (types/keys.go, Legacy*Key).
 
 # New keys for anti-gaming protections
 tag_reports/{tag_name}        -> TagReport (active reports against tag)
@@ -2877,61 +2855,18 @@ Downvote a post (public reaction). Requires SPARK deposit which is burned immedi
 
 ---
 
-#### `MsgStakePostConviction`
+#### Backing a post (x/rep content conviction stake)
 
-Opens a `PostConvictionStake`: locks the staker's DREAM and starts EndBlocker-driven per-tag forum reputation accrual for the post's **author**. This is the author-earned, slashable forum-rep primitive — endorsement of someone else's content puts both the staker's DREAM and (on a confirmed hide) the author's rep at risk. Returns the new `stake_id`.
+Forum has no stake message of its own. `MsgStakePostConviction` and `MsgReleasePostConviction` were removed with the x/forum v3 migration (§17.7), as were the three stake queries (`GetPostConvictionStake`, `PostConvictionStakesByStaker`, `PostConvictionStakesByPost`).
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `creator` | `string` | Staker address (signer) |
-| `post_id` | `uint64` | Post to back |
-| `amount` | `string` (math.Int) | uDREAM to lock; must be ≥ `min_post_conviction_stake` |
+A member backs a post or a reply with x/rep's `MsgStake` on `STAKE_TARGET_FORUM_CONTENT` (`sparkdreamd tx rep stake stake-target-forum-content [post-id] [amount]`) and takes the DREAM back with `MsgUnstake`. The stake counts as content conviction for every active member. When the staker is ESTABLISHED or higher it also earns the post's author per-tag reputation once per rep epoch, up to x/rep's per-author cap. The full rules are in [x-rep-spec.md, "Content reputation"](x-rep-spec.md#content-reputation). Forum's part is two things:
 
-Response: `MsgStakePostConvictionResponse { uint64 stake_id }`.
+- **`ContentRepInfo`** (`keeper/forum_keeper_adapter.go`, x/rep's `ContentRepSource`): for a post id it returns the author, the tags the reputation is credited under and whether the post is live (`status == ACTIVE`). The tags are the post's own; a post with none that is a reply takes its thread root's tags, so a reply earns its author reputation in the topic of the thread it answers. With no tags there either the list is empty and x/rep credits its reserved `untagged` bucket. A post without tags can therefore be backed like any other.
+- **Clawback**: when a hide on a post stands (unappealed expiry, TTL prune of a hidden post, or an UPHELD appeal), the tombstone path calls `repKeeper.ClawBackContentRep(STAKE_TARGET_FORUM_CONTENT, post_id)`, which takes back exactly what the post earned its author. The staker is not slashed.
+- **Deletion forfeits**: `MsgDeletePost` calls `ClawBackContentRep` for the post before it soft-deletes it, and fails if that cannot run. A deleted post can no longer be hidden, so otherwise an author could keep the reputation by deleting the post before a sentinel acts. A post that reaches its TTL unhidden keeps what it earned.
+- **Replies follow their thread**: `ContentRepInfo` reports a reply live only while its thread root is ACTIVE too. Hiding, deleting or pruning a root leaves its replies ACTIVE, and they must not go on earning under a thread that is gone (nor under `untagged` once a deleted root's tags are cleared). They keep what they earned.
 
-**Authorization:** Active, ESTABLISHED+ member. PROVISIONAL/NEW members are rejected (the trust ladder must not be boostable by low-trust members staking on each other). The staker may **not** be the post's author.
-
-**State Transitions:**
-1. **Caller-policy validation (msg_server):**
-   - Fail if the staker is not an active member (`repKeeper.IsActiveMember`)
-   - Fail if `repKeeper.GetTrustLevel(staker) < ESTABLISHED`
-2. **Structural validation (keeper):**
-   - Fail if `amount` is non-positive or below `params.min_post_conviction_stake`
-   - Fail if `params.post_conviction_lock_seconds <= 0` (feature not configured)
-   - Load post; fail if missing, if `status != ACTIVE`, if `author == staker`, or if the post has no tags (nothing to credit)
-3. **Lock DREAM:**
-   - `repKeeper.LockDREAM(staker, amount)` — bypasses the 3% transfer tax (internal member-balance rebalance, not a transfer)
-4. **Persist stake:**
-   - Allocate `stake_id`; write `PostConvictionStake { staked_at = now, unlocks_at = now + post_conviction_lock_seconds, last_accrual_at = now, released = false }`
-   - Add `(post_id, stake_id)` and `(staker, stake_id)` secondary-index entries
-5. **Emit Event:** `post_conviction_staked` (`stake_id`, `post_id`, `staker`, `amount`, `unlocks_at`)
-
----
-
-#### `MsgReleasePostConviction`
-
-Closes a `PostConvictionStake` after the lock window has elapsed and unlocks the staker's remaining DREAM. Rep already credited to the author stays (it was the point of the stake) unless a confirmed hide later claws it back. Only the original staker may release; stakes already closed by a slash are rejected as already-released.
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `creator` | `string` | Staker address (signer) |
-| `stake_id` | `uint64` | Stake to release |
-
-Response: `MsgReleasePostConvictionResponse {}`.
-
-**Authorization:** The original staker only.
-
-**State Transitions:**
-1. **Validation:**
-   - Load stake; fail if missing
-   - Fail if `stake.released` is already true
-   - Fail if `caller != stake.staker`
-   - Fail if `now < stake.unlocks_at` (still locked)
-2. **Unlock DREAM:**
-   - `repKeeper.UnlockDREAM(caller, stake.amount)` for the remaining (non-slashed) amount — tax-exempt
-3. **Close stake:**
-   - Set `released = true`; remove the `(post_id, stake_id)` and `(staker, stake_id)` active-stake index entries. The record itself is retained until the EndBlocker GC pass collects it (see §7.2.1) so a late-arriving hide-finalization can still find and slash it.
-4. **Emit Event:** `post_conviction_released` (`stake_id`, `staker`, `post_id`, `amount`)
+A post by an anonymous author (the x/shield account) can be staked on for conviction and earns no reputation: the author is no member.
 
 ---
 
@@ -3637,7 +3572,7 @@ func (k Keeper) OnJuryInsufficientForAppeal(ctx sdk.Context, payload []byte) {
 
 ### 7.2. EndBlocker (GC + Reward Distribution)
 
-> **Implementation status:** The current EndBlocker (`x/forum/keeper/abci.go`) runs several bounded, independently-capped passes per block (ephemeral pruning, hidden-post expiration + accountability hooks, bounty expiration, tag expiration, post-conviction accrual, and released-stake GC). Epoch-based sentinel reward distribution + DREAM minting are implemented in the **x/rep** EndBlocker (not forum). Accuracy **freshness** — keeping a sentinel's reward accuracy reflective of recent behavior — is handled by a rolling window (`SentinelActivity.accuracy_window` ring + `SentinelAccuracyWindowEpochs`), **not** by the symmetric inactivity-decay pseudocode that previously appeared below. The decay design was abandoned (symmetric decay preserves the very ratio it feeds, so it was a no-op until an abrupt reset) in favor of the window; see [docs/sentinel-accuracy-window.md](sentinel-accuracy-window.md).
+> **Implementation status:** The current EndBlocker (`x/forum/keeper/abci.go`) runs several bounded, independently-capped passes per block (ephemeral pruning, hidden-post expiration + accountability hooks, bounty expiration, tag expiration). Epoch-based sentinel reward distribution + DREAM minting are implemented in the **x/rep** EndBlocker (not forum). Accuracy **freshness** — keeping a sentinel's reward accuracy reflective of recent behavior — is handled by a rolling window (`SentinelActivity.accuracy_window` ring + `SentinelAccuracyWindowEpochs`), **not** by the symmetric inactivity-decay pseudocode that previously appeared below. The decay design was abandoned (symmetric decay preserves the very ratio it feeds, so it was a no-op until an abrupt reset) in favor of the window; see [docs/sentinel-accuracy-window.md](sentinel-accuracy-window.md).
 
 #### 7.2.1. Current Implementation
 
@@ -3646,23 +3581,11 @@ Bounded passes per block (cursor/queue-driven so the remainder resumes next bloc
 1. **Ephemeral pruning** (max 100/block) — walk `ExpirationQueue` up to `now`, hard-delete expired-TTL posts; check conviction renewal first (extend TTL instead of tombstoning when conviction ≥ threshold).
 2. **Hidden-post expiration** (`ExpireHiddenPosts`) — finalize posts hidden past `hidden_expiration` that were never appealed (`HideRecord.appealed` records are skipped and finalized by the appeal outcome instead; an UPHELD verdict applies the same hooks). Before tombstoning, three best-effort accountability hooks fire against the **pre-tombstone** state (failures log, never halt the tombstone):
    - **Author rep slash** — for each tag the post carried, `repKeeper.DeductReputation(author, tag, params.author_rep_slash)`. Floored at zero, so an author with no rep in a tag takes no harm.
-   - **Post-conviction slash** (`SlashStakesForPost`) — for every active (or recently-released-but-not-GC'd) `PostConvictionStake` on the post: claw back the exact per-tag rep the stake produced via `repKeeper.DeductForumRep`, burn `post_conviction_staker_slash_bps` of the staker's locked DREAM straight out of the lock (`BurnLockedDREAM`, one step: a failed burn leaves the lock in place), unlock the remainder, and close the stake. The post (with its author) goes into `StakeSlashQueue` and at most 200 stakes are settled per pass: the finalizing tx or block does the first batch, each EndBlocker the next, until no stake is left. While a post is queued its stakes cannot be released (`MsgReleasePostConviction` fails) or garbage-collected, so each is slashed exactly once. The queue is exported in genesis (`pending_stake_slash_list`).
+   - **Content reputation clawback** — `repKeeper.ClawBackContentRep(STAKE_TARGET_FORUM_CONTENT, post_id)` takes back from the author exactly the reputation the post's conviction stakes earned (x/rep's per-content record, which also holds what the retired post conviction stakes had credited). Stakers are not slashed.
    - **Promoter warning** — if `post.promoted_by` is set and differs from the author, `repKeeper.IssueWarning(promoted_by, forumModuleAddr, "promoted_hidden_content", [post_id])` — the promoter vouched for rejected content.
 3. **Bounty expiration** — mark expired bounties, refund escrow.
-4. **Post-conviction accrual** (`AccruePostConvictions`, max 100 stakes/block via a persisted round-robin cursor) — stream per-tag forum rep to each backed post's author. Per stake:
 
-   ```
-   amount_dream         = stake.amount_uDREAM / 1_000_000
-   effectiveNow         = min(now, stake.unlocks_at)   // post-window time does not accrue
-   elapsed_days         = (effectiveNow - last_accrual_at) / 86400
-   rep_credited_total   = amount_dream * post_conviction_stream_rate_per_block * elapsed_days
-   rep_credited_per_tag = rep_credited_total / len(post.tags)
-   ```
-
-   Each per-tag credit is bounded by `max_forum_rep_per_tag_per_epoch` (epoch = `floor(block_time / 86400)`, tracked in `ForumRepEpochCounter`); excess is **silently dropped** — no error, no refund. The rep is written to the author's `forum_rep_per_tag` via `repKeeper.AddForumRep`; the credited amount is also recorded on the stake's `accrued_rep_per_tag` so a later slash claws back exactly what was credited. Per-stake errors log but never abort the loop.
-5. **Released-stake GC** (`GcReleasedPostConvictionStakes`, max 100/block) — delete `PostConvictionStake` records that are `released` and older than the retention window (`post_conviction_lock_seconds + hide_appeal_cooldown + 1 day`), past which no slash can still target them.
-
-> The forum-earned rep itself lives on the x/rep `Member.forum_rep_per_tag` map; x/rep's trust-ladder counts it toward the PROVISIONAL and ESTABLISHED thresholds only (see [`docs/x-rep-spec.md`](x-rep-spec.md)). The forum keeper reaches into x/rep through `AddForumRep` / `DeductForumRep`, `LockDREAM` / `UnlockDREAM` / `BurnDREAM` / `BurnLockedDREAM`, `DeductReputation`, and `IssueWarning`.
+> Forum's EndBlocker no longer accrues reputation or keeps stakes. Reputation for backed posts is credited by x/rep's per-epoch stake pass and lives on the x/rep `Member.forum_rep_per_tag` map, which the trust ladder counts toward PROVISIONAL and ESTABLISHED only (see [`docs/x-rep-spec.md`](x-rep-spec.md), "Content reputation"). The forum keeper reaches into x/rep through `ClawBackContentRep`, `LockDREAM` / `UnlockDREAM` / `BurnDREAM` / `BurnLockedDREAM`, `DeductReputation`, and `IssueWarning`.
 
 ```go
 // x/forum/keeper/abci.go (illustrative — ephemeral pruning shown)
@@ -6770,23 +6693,21 @@ Every sentinel reservation has exactly one terminal path:
   the prune is deferred to that time, so an ephemeral post gets the same
   appeal window as a permanent one and the hide is settled by the normal
   expiry pass; past the window, the hide is finalized like an expiry (author
-  slash, conviction-stake slash, reservation released) and the post pruned;
+  slash, content reputation clawback, reservation released) and the post pruned;
   appealed, the prune is deferred a day at a time until the verdict.
 - A hide on an anonymous post (author = the x/shield account) can never be
   appealed: nobody can act as that account and `MsgAppealPost` is not
-  shield-compatible. When it stands, its conviction stakes are closed and
-  unlocked without the `post_conviction_staker_slash_bps` burn, it is not
+  shield-compatible. When it stands, it is not
   deferred at the TTL (there is nobody to wait for), and it earns the sentinel
   no `unchallenged_hides` credit.
 - An OVERTURNED or TIMEOUT hide whose category was deleted meanwhile cannot
   bring the post back (no ACTIVE post in a deleted category). The post is
   soft-deleted instead of being left HIDDEN with no record, and the slashed
   author bond is returned as unlocked DREAM (a bond re-locked on a deleted
-  post would strand it). Conviction stakes on such a post are not settled by
-  the chain (the author won, so there is nothing to slash or claw back): they
-  stop accruing (the post is no longer ACTIVE), stay locked until each stake's
-  `unlocks_at`, and each staker releases their own with
-  `MsgReleasePostConviction`, which has no post-status gate.
+  post would strand it). Conviction stakes on such a post (x/rep content
+  stakes) stop earning the author reputation, since the post is no longer
+  ACTIVE; nothing is clawed back (the author won) and each staker takes
+  their DREAM back with x/rep's `MsgUnstake`.
 - Hard-deleting a post (TTL prune) releases any lock, move or pin reservation
   attached to it.
 - A sentinel's self-unhide (`MsgUnhidePost` by the hiding sentinel) releases
@@ -6924,24 +6845,49 @@ Every sentinel reservation has exactly one terminal path:
   to `MsgCreateBounty.amount` and to every `MsgIncreaseBounty.additional_amount`
   (`ErrBountyAmountTooSmall`).
 
-### 17.7. Post conviction stakes
-- Release moves a stake to `ReleasedStakesByPost` and a time-ordered GC queue
-  (`ReleasedStakeGc`). Retention is `hidden_expiration + appeal deadline + 1 d`
-  from release; GC defers stakes whose post still carries a hide.
-- `SlashStakesForPost` slashes released stakes too: the rep they produced is
-  clawed back exactly and `staker_slash_bps` is burned from the staker's
-  balance (best effort; the DREAM is liquid by then).
-- The slash is bounded: 200 stakes per pass through `StakeSlashQueue`, the
-  rest in later EndBlockers; a queued post's stakes can be neither released
-  nor collected.
-- Accrual skips posts that are not ACTIVE.
-- `MsgReleasePostConviction` is alias-aware (`CanActAs`): after a key
-  migration the new canonical key releases the old key's stakes.
+### 17.7. Post conviction stakes (retired, x/forum v3)
+Forum's own "back author" stake is gone. Backing a post is the x/rep content
+conviction stake; see "Backing a post" under Messages and x-rep-spec.md "Content
+reputation". What changed against the old mechanism: it works on posts with
+no tags, it is open to every content type, there is no lock window, the
+staker is never slashed, the author is capped per rep epoch across all tags
+instead of per tag, and the reputation is clawed back per post, not per stake.
+
+Removed: `MsgStakePostConviction`, `MsgReleasePostConviction`, the three stake
+queries, the params `min_post_conviction_stake`,
+`post_conviction_lock_seconds`, `post_conviction_stream_rate_per_block`,
+`max_forum_rep_per_tag_per_epoch` and `post_conviction_staker_slash_bps`, the
+genesis fields, the EndBlocker accrual, slash-queue and released-stake GC
+passes, and forum's member-zeroing hook (it only closed these stakes). Tags
+and names are reserved, never reused: `Params` 49-53, `ForumOperationalParams`
+43-47, `GenesisState` 18, 19, 21 and 22.
+
+The v2 → v3 migration, `MigratePostConvictionStakes`
+(`keeper/post_conviction_migration.go`), does this for every stored stake:
+- unlocks the DREAM still locked behind it, in full and whatever lock time
+  was left. A stake already released, or closed when its staker was zeroed,
+  holds no lock and is not unlocked;
+- adds the reputation the stake had credited the post's author, per tag, to
+  x/rep's per-content record (`AdoptContentRep`), so a hide that stands after
+  the upgrade still takes it back;
+- deletes the record and emits `post_conviction_stake_retired`.
+
+A post whose stood hide was still being settled against its stakes (the old
+`StakeSlashQueue`) has that reputation taken back in the migration
+(`ClawBackContentRep`); its remaining stakes are returned without the staker
+slash. The migration then clears every collection of the mechanism and
+rewrites the params, which drops the five removed values from the store. A
+stake that cannot be unlocked or carried over is logged and removed all the
+same, so one record cannot halt the upgrade. It reads no x/rep params and
+does not depend on x/rep's own migration having run.
+
+A node on the new binary cannot decode a historical transaction that carries
+one of the two removed messages.
 
 ### 17.8. EndBlocker cost
 Every EndBlocker pass walks a time-ordered index up to now: `ExpirationQueue`,
 `HideRecordExpiry`, `LockRecordExpiry` / `MoveRecordExpiry`,
-`BountiesByExpiry`, `ProposalAutoConfirmQueue` and `ReleasedStakeGc`. None
+`BountiesByExpiry` and `ProposalAutoConfirmQueue`. None
 scans a whole store. The promotion drain reads at most
 `max_promotions_per_block` queued authors and, per author, at most the
 remaining budget of `EphemeralByAuthor` entries per block. A DELETED root
@@ -6949,9 +6895,7 @@ leaves `RootsByCategory` (DELETED is terminal), so `HasPostInCategory` walks
 only roots that can still come back (ACTIVE, HIDDEN, ARCHIVED).
 
 ### 17.9. Genesis
-Genesis now carries `post_conviction_stake_list`,
-`post_conviction_stake_count`, `post_vote_list`,
-`forum_rep_epoch_counter_list` and `tag_prune_queue` (each in-flight tag
+Genesis carries `post_vote_list` and `tag_prune_queue` (each in-flight tag
 prune with its next post id; not derivable, since the registry no longer
 knows the removed tag). `ArchiveMetadata` gains `last_unarchived_at`.
 `InitGenesis` rebuilds every derived index from the records:
@@ -6963,8 +6907,9 @@ skipped), `LockedRoots` (every locked root, DELETED ones included: a soft
 delete leaves a locked thread in the index and the `LockedThreads` query
 filters on `locked` alone, so the import rebuilds what the live chain holds)
 (and the `ThreadFollow` key is the
-`<follower>:<thread_id>` key the handler writes), the active and released
-stake indexes, and `PostConvictionStakeSeq`.
+`<follower>:<thread_id>` key the handler writes). The post conviction stake
+fields (tags 18, 19, 21, 22) are reserved; a genesis file that still carries
+them does not decode.
 
 A member holds up to four `UserReactionLimit` records, one per daily budget:
 the shared reaction budget under the bare address and the flag, downvote and
@@ -6972,9 +6917,7 @@ follow budgets under `flag_<address>`, `downvote_<address>` and
 `follow_<address>`. Each record carries its `kind` (`ReactionLimitKind`), and
 `InitGenesis` stores it under `UserReactionLimitStoreKey(kind, user_address)`,
 so the round trip puts every record back under its own key (genesis validation
-de-duplicates on that key). The rolling `PostConvictionAccrualCursor` is not
-exported: after an import accrual restarts from the first stake, which only
-reorders one pass.
+de-duplicates on that key).
 
 ### 17.10. Invariant
 `ThreadLockConsistencyInvariant` checks that every lock record names an

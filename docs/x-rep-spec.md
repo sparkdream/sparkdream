@@ -97,14 +97,16 @@ message Member {
   uint32 epoch_salvations = 29;
   int64 last_salvation_epoch = 30;
 
-  // Forum-earned reputation (current season). Per-tag rep earned through
-  // conviction-staked endorsements on x/forum posts/replies. Stored SEPARATELY
+  // Content reputation (current season). Per-tag rep earned when other
+  // members back the member's content (posts, replies, dreams, collections)
+  // with a conviction stake; see "Content reputation". The field keeps its
+  // name from when only forum posts earned it. Stored SEPARATELY
   // from reputation_scores so the trust-level ladder can count it toward
   // PROVISIONAL and ESTABLISHED while EXCLUDING it from TRUSTED and CORE —
   // forum participation is a legitimate early-stage signal but cheaper to game
   // than verified initiative output, so it must not gate the council-adjacent
-  // tiers. Slashable on confirmed hide of the originating post. Map value is a
-  // decimal string (math.LegacyDec).
+  // tiers. Taken back when a verdict against the originating content stands.
+  // Map value is a decimal string (math.LegacyDec).
   map<string, string> forum_rep_per_tag = 31;
 
   // Forum-earned reputation (lifetime archive). On season transition,
@@ -189,8 +191,9 @@ by comparing two inputs against the per-tier thresholds in `TrustLevelConfig`:
 - **Verified-work rep** — the sum of `reputation_scores` across all tags. This
   is the rep earned from completed interims, initiatives, and reveals.
 - **Forum rep** — the sum of `forum_rep_per_tag` across all tags
-  (`SumForumRep`). This is rep earned through conviction-staked endorsements on
-  x/forum content.
+  (`SumForumRep`). This is rep earned when other members back the member's
+  content with a conviction stake (see [Content reputation](#content-reputation)).
+  The name dates from when only forum posts earned it.
 
 Whether forum rep counts depends on the target tier — this asymmetry is the
 core anti-gaming mechanism:
@@ -222,13 +225,15 @@ can never cross into TRUSTED without sufficient verified-work rep.
 
 #### Forum Reputation Keeper Surface
 
-x/forum credits and slashes forum rep through four exported keeper methods on
-x/rep (`keeper/forum_rep.go`), wired into x/forum's `RepKeeper` interface:
+Forum rep is read and written through four keeper methods in
+`keeper/forum_rep.go`. Only x/rep's own content reputation code
+(`keeper/content_rep.go`) credits and deducts it; no other module calls
+`AddForumRep` or `DeductForumRep`:
 
 | Method | Semantics |
 |--------|-----------|
-| `AddForumRep(ctx, memberAddr, tag, amount)` | Adds `amount` to `forum_rep_per_tag[tag]`. No-op on nil/zero, rejects negative (`ErrInvalidAmount`). Requires an ACTIVE member. Emits `forum_rep_added`. Called by x/forum's `PostConvictionStake` accrual loop, which records the credited amount on each stake's `accrued_rep_per_tag` so a later slash can be exact. |
-| `DeductForumRep(ctx, memberAddr, tag, amount)` | Subtracts `amount` from `forum_rep_per_tag[tag]`, **floored at zero** (never negative); deletes the tag entry when it hits zero. No-op on nil/zero or missing tag, rejects negative. Emits `forum_rep_deducted`. Called by x/forum's `SlashStakesForPost` / `ExpireHiddenPosts` to claw back exactly the rep each conviction stake produced (using its `accrued_rep_per_tag`) when the originating post is finalized as hidden. |
+| `AddForumRep(ctx, memberAddr, tag, amount)` | Adds `amount` to `forum_rep_per_tag[tag]`. No-op on nil/zero, rejects negative (`ErrInvalidAmount`). Requires an ACTIVE member. Emits `forum_rep_added`. Called by the content reputation accrual, which records the credited amount on the content item's `ContentRepRecord` so a later clawback is exact. |
+| `DeductForumRep(ctx, memberAddr, tag, amount)` | Subtracts `amount` from `forum_rep_per_tag[tag]`, **floored at zero** (never negative); deletes the tag entry when it hits zero. No-op on nil/zero or missing tag, rejects negative. Emits `forum_rep_deducted`. Called by `ClawBackContentRep` to take back exactly what a content item earned when a verdict against it stands. |
 | `GetForumRep(ctx, memberAddr, tag)` | Returns the member's forum rep in one tag (zero if absent or unregistered). |
 | `SumForumRep(ctx, memberAddr)` | Returns total forum rep across all tags. Used by `UpdateTrustLevel` for the PROVISIONAL/ESTABLISHED thresholds above. |
 
@@ -1216,6 +1221,10 @@ and a decay clock that re-applied an extra epoch. The decay pass in flight
 `decay_pass_stake_cursor`, EconomicState fields 16-19) travels too, so an
 export taken mid-pass resumes it instead of decaying the already-visited stake
 records a second time (REP-E-108); `Validate` refuses cursors without a pass.
+The same pass credits content reputation, so its two times travel as well
+(`content_rep_pass_start`, `content_rep_cutoff`, fields 20-21), with the
+per-content records and the per-author counters (`content_rep_record_list`,
+`content_rep_author_counter_list`, GenesisState fields 57-58).
 
 It also made `InitGenesis`'s "only seed an uninitialised pool" guard dead code —
 `SeasonalPoolRemaining` always read zero on import, so every import refilled a
@@ -1673,7 +1682,7 @@ enum CriteriaType {
 
 ### Tag and ReservedTag
 
-`DefaultGenesis()` seeds `reserved_tag_map` with `DefaultReservedTags()`: today the single `service-operator` tag that x/service writes operator reputation to (x-service-spec §6.6), so no member can create or squat it through `MsgCreateTag`. A network's `config.yml` may add reserved tags but should keep these.
+`DefaultGenesis()` seeds `reserved_tag_map` with `DefaultReservedTags()`: `untagged`, the bucket content reputation is credited under when content carries no tag (see "Content reputation"; a running network gets it from the x/rep v3 migration), and the `service-operator` tag that x/service writes operator reputation to (x-service-spec §6.6), so no member can create or squat it through `MsgCreateTag`. A network's `config.yml` may add reserved tags but should keep these.
 
 ```protobuf
 // proto/sparkdream/rep/v1/tag.proto
@@ -2197,7 +2206,7 @@ drops display-name report and appeal stakes (the case stays open and settles
 only the other side) and removes the member's support of retroactive funding
 nominations (no DREAM is locked behind that support; the nominations'
 supporter counts follow);
-x/forum closes post-conviction stakes; x/name closes the disputes the member
+x/name closes the disputes the member
 filed (returning a contesting owner's stake) and zeroes the member's contest
 stakes (the dispute stays with the council and settles only the claimant).
 Each hook runs in its own cache
@@ -5821,6 +5830,7 @@ service Query {
 
   // Content Staking
   rpc ContentConviction(QueryContentConvictionRequest) returns (QueryContentConvictionResponse);
+  rpc ContentRep(QueryContentRepRequest) returns (QueryContentRepResponse); // see "Content reputation"
   rpc AuthorBond(QueryAuthorBondRequest) returns (QueryAuthorBondResponse);
 
   // Challenges
@@ -6827,6 +6837,13 @@ message GenesisState {
 
   // Content initiative links for conviction propagation
   repeated ContentInitiativeLink content_initiative_links = 23 [(gogoproto.nullable) = false];
+
+  // ... (fields 24-56 omitted here; see proto/sparkdream/rep/v1/genesis.proto)
+
+  // Content reputation: what each content item earned its author this season
+  // and each author's credit in the current rep epoch.
+  repeated ContentRepRecord content_rep_record_list = 57 [(gogoproto.nullable) = false];
+  repeated ContentRepAuthorCounter content_rep_author_counter_list = 58 [(gogoproto.nullable) = false];
 }
 ```
 
@@ -6881,6 +6898,11 @@ var DefaultParams = Params{
     MaxCompletionBonusStakeMultiple: math.LegacyNewDec(3),            // completion bonus <= 3x the external stake behind it
     MaxContentStakePerMember:        math.NewInt(10_000_000_000),     // 10,000 DREAM on any one content item
     MaxTotalContentStakePerMember:   math.NewInt(20_000_000_000),     // 20,000 DREAM across all content items
+
+    // Content reputation (governance only; see "Content reputation")
+    ContentRepPerDreamPerEpoch:     math.LegacyNewDecWithPrec(5, 2), // 0.05 reputation per staked DREAM per epoch
+    MaxContentRepPerAuthorPerEpoch: math.LegacyNewDec(5),            // 5 reputation per author per epoch
+    ContentRepMinAuthorBond:        math.NewInt(100_000_000),        // 100 DREAM bond for a dream or dream reply to earn
 
     // Permissionless creation fees (burned on creation — anti-spam + deflationary pressure)
     ProjectCreationFee:               math.NewInt(5_000_000),   // 5 DREAM — burned when creating a permissionless project
@@ -7212,7 +7234,7 @@ Content staking provides two complementary mechanisms for economic quality signa
 
 | Mechanism | Who | Signal | Rewards |
 |-----------|-----|--------|---------|
-| **Community Conviction** | Any member (except author) | "We believe this is valuable" | None (conviction score only) |
+| **Community Conviction** | Any member (except author) | "We believe this is valuable" | No DREAM. A conviction score, and reputation for the author (see [Content reputation](#content-reputation)) |
 | **Author Bond** | Content author only | "I stand behind this" | None (DREAM returned or slashed) |
 
 ### Motivation
@@ -7235,7 +7257,7 @@ Both mechanisms identify content items via a `(target_type, target_id)` pair usi
 
 ### Community Conviction Staking
 
-Community conviction staking allows any active member to stake DREAM on content items as a quality signal. Unlike other stake types, content stakes do not earn DREAM rewards — they exist purely to signal conviction through economic commitment.
+Community conviction staking allows any active member to stake DREAM on content items as a quality signal. Unlike other stake types, content stakes do not earn the staker DREAM rewards. They signal conviction through economic commitment, and a stake from an ESTABLISHED or higher member also earns the content's author per-tag reputation each rep epoch (see [Content reputation](#content-reputation)). This is the one way to back content on the chain: x/forum's separate post conviction stake was retired in favour of it.
 
 **How it works:**
 
@@ -7244,7 +7266,7 @@ Community conviction staking allows any active member to stake DREAM on content 
 3. Conviction builds over time using the same half-life formula as initiative conviction, but with a separate `content_conviction_half_life_epochs` parameter (default 14 epochs = 2 weeks, slower decay than initiative conviction's 7 epochs)
 4. Any module can query `ContentConviction(target_type, target_id)` to get the current score
 5. When the member unstakes, DREAM is returned after `min_stake_duration_seconds` cooldown
-6. No DREAM rewards are minted — conviction is the only output
+6. No DREAM rewards are minted. The outputs are the conviction score and, under the rules of "Content reputation", reputation for the author
 
 **Constraints:**
 
@@ -7264,6 +7286,82 @@ conviction(t) = stake_amount * (1 - 2^(-t / half_life))
 ```
 
 Where `t` is the time in epochs since the stake was created. Total conviction for a content item is the sum of all individual stake convictions. Author bonds do NOT contribute to conviction score — the two signals are kept separate.
+
+### Content reputation
+
+A conviction stake on a content item is a signal that the content matters. It also earns the content's **author** reputation. This is the only stake there is for backing content: `MsgStake` on `STAKE_TARGET_BLOG_CONTENT`, `STAKE_TARGET_BLOG_REPLY_CONTENT`, `STAKE_TARGET_FORUM_CONTENT` or `STAKE_TARGET_COLLECTION_CONTENT`. Implementation: `keeper/content_rep.go`, `types/content_rep.go`.
+
+The reputation is the per-tag forum reputation of the member record (`forum_rep_per_tag`), so it counts toward PROVISIONAL and ESTABLISHED only (see "Trust-Level Progression and Forum Reputation").
+
+**When it is credited.** Once per rep epoch, in the per-epoch stake pass that also applies staked decay (`MaybeApplyBulkDecay` → `decayStakesBatch`). The pass runs when either decay or content reputation is on, and credits each batch of content stakes in its own cache context: a failure is logged and never holds up decay. Stakes are counted at the amount they had before that pass's decay.
+
+**Who earns.** All of these must hold at the accrual:
+
+| Condition | Detail |
+|-----------|--------|
+| The staker is active and ESTABLISHED or higher | Compiled (`ContentRepMinStakerTrustLevel`). This reputation lifts members to PROVISIONAL and ESTABLISHED, so members below ESTABLISHED must not be able to lift each other there. A stake from a lower member still counts as conviction |
+| The stake was held a whole epoch | A pass counts the stakes that existed when the previous pass started (`ContentRepPassStart` / `ContentRepCutoff`), so staking just before a pass earns nothing in it. The first pass ever counts every stake |
+| The author is an active member | Read through the alias, so a migrated author keeps earning. The author of anonymous content is the x/shield account, which is no member: anonymous content earns nothing |
+| The content is live | Hidden, deleted, archived or pending content earns nothing |
+| A dream or a dream reply has an author bond of at least `content_rep_min_author_bond` | `ContentRepRequiresBond`. Checked at every accrual. An author who unstakes the bond below the minimum forfeits what the content earned (see "Withdrawing the bond forfeits" below). Forum posts and collections need no bond |
+
+The bond rule follows from the clawback below: nobody but the author can hide a dream, so an upheld content challenge, which needs a bond, is the only verdict that can take a dream's reputation back. Content no verdict can reach earns nothing. A bond too small to be worth challenging would make the content unchallengeable in practice, hence the minimum.
+
+**How much.**
+
+```
+earned = eligible staked DREAM on the item * content_rep_per_dream_per_epoch
+```
+
+An author is credited at most `max_content_rep_per_author_per_epoch` per epoch across all content and all tags (`ContentRepAuthorCounter`, keyed by canonical author). Within a batch the items are credited in `(target type, id)` order, first come, first served; what exceeds the cap is not credited and not carried over. The amount credited is split evenly across the content's tags.
+
+**Tags.** x/rep asks the module that owns the content through `ContentRepSource.ContentRepInfo(targetType, id)`, which returns the author, the tags and whether the content is live. It reaches the source through the keepers it already holds for the self-stake check, by type assertion. The owning module decides the tags:
+
+- x/forum: the post's own tags; a reply with none uses its thread root's.
+- x/blog: the post's tags; a reply uses its post's, and is live only while its post is.
+- x/collect: the collection's tags.
+
+Content with no tag at all is credited under the reserved tag `untagged` (`ReservedTagUntagged`), which no post can carry by hand.
+
+**The per-content record.** What each item earned is kept in `ContentRepRecord`, keyed by `(target type, id)`: the author it was credited to, the season, and the amount per tag. The amounts belong to one season. Content reputation is reset with the season, so the first accrual of a later season starts the record over, as does a change of author to a different member. The same member under a migrated key keeps the record.
+
+**Clawback.** `ClawBackContentRep(targetType, id)` takes back from the author exactly what the item's record holds, per tag and floored at zero, and deletes the record. It accepts the content type or its author-bond type. It is called when a verdict against the content stands:
+
+- x/forum: a sentinel hide on a post that expires unappealed or is upheld on appeal.
+- x/collect: a collection deleted while HIDDEN (`deleteCollectionFull`), which is every path on which a hide on it stands: the unappealed expiry, an upheld appeal and the TTL prune of a hidden collection (the prune waits while an appeal is in flight). A hidden item leaves its collection's record alone.
+- x/rep: `UpholdContentChallenge`, for any bonded content. The item is then **barred** (`BarContentRep`): its record is replaced by one with `barred` set and no amounts, and it earns nothing again, in this season or a later one. An upheld challenge burns the bond but leaves a forum post or a collection live, and those need no bond to earn, so without the bar the same stakes would credit the author again from the next pass. A failed clawback or bar is logged and never blocks the verdict.
+
+**Deletion forfeits.** An author who deletes their own content gives up what it earned: `MsgDeletePost` in x/forum and x/blog, `MsgDeleteReply` in x/blog when the signer is the reply's author, and `MsgDeleteCollection` in x/collect all call `ClawBackContentRep` first, and fail if it cannot run. Deleted content can no longer be hidden or challenged, so otherwise deleting it ahead of a verdict would keep the reputation. Content removed by someone or something else forfeits nothing: a reply the post's author deletes, a post or a collection that reaches its TTL, and the replies under a deleted dream all keep what they earned and simply stop earning.
+
+**Withdrawing the bond forfeits.** A dream or a dream reply earns only while bonded, because the bond is what makes it challengeable. When its author unstakes the bond to nothing or below `content_rep_min_author_bond`, `RemoveStake` calls `ClawBackContentRep` for the content first and fails if that cannot run. Without this an author could earn, withdraw the bond, and keep reputation no challenge could reach, recycling the same DREAM across dreams. (Unstaking is already refused while a challenge is open.) A partial withdrawal that leaves the bond at or above the minimum forfeits nothing.
+
+**One epoch per pass.** A pass credits one epoch's worth, whatever it stands for. A pass that catches up several epochs (after a halt, or one that outlived its epoch) still credits one: the per-author cap is one epoch's, and scaling the rate alone would pay small authors for the missed epochs while capped ones lost them.
+
+**Trust level.** After a batch is credited, `UpdateTrustLevel` runs for every author credited in it (best effort). Content reputation counts toward PROVISIONAL and ESTABLISHED, and nothing else re-evaluates a member until their next completed interim or initiative, so without it an author whose completed work already qualifies would stay where they were, and with them the inviter's held invitation stake, the trust tree leaf and the season hook.
+
+A record of an earlier season is dropped without a deduction: the season reset already cleared that reputation. An author who is no longer an active member has nothing left to take. The staker is never slashed.
+
+`AdoptContentRep` adds reputation that was already credited to a record without crediting anything. The x/forum v3 migration uses it to carry over what forum's retired post conviction stakes had credited, so a later standing hide still takes that back. It reads no x/rep params. What it adopts per tag is bounded by what the author holds in that tag: a retired stake may have credited part of its total before the last season reset, and a record claiming reputation the reset already cleared would make a later verdict deduct what other content earned since.
+
+**Key migration.** The per-author cap counter is re-keyed with the member at finalization, so a migration landing between two batches of a pass does not give the new address a fresh cap for the same epoch.
+
+**Params** (governance only; `Params` tags 176-178):
+
+| Param | Default | Meaning |
+|-------|---------|---------|
+| `content_rep_per_dream_per_epoch` | 0.05 | Reputation one staked DREAM earns the author per rep epoch. Zero or unset turns content reputation off |
+| `max_content_rep_per_author_per_epoch` | 5 | Most one author is credited per rep epoch. Content alone then takes 10 days to supply the 50 reputation of PROVISIONAL and 40 days the 200 of ESTABLISHED. Zero or unset, nothing is credited |
+| `content_rep_min_author_bond` | 100 DREAM | Author bond a dream or a dream reply needs to earn |
+
+Unset values validate and read as off, so params stored before the fields existed keep validating. The x/rep v2 → v3 migration (`MigrateContentRep`) sets the three to the build's defaults and reserves the `untagged` tag; a member-created tag of that name stays on the posts that carry it and is only kept off new ones.
+
+**State and genesis.** `ContentRepRecord` and `ContentRepAuthorCounter` are exported as `content_rep_record_list` and `content_rep_author_counter_list` (GenesisState fields 57-58). The two pass times travel in `EconomicState` (`content_rep_pass_start`, `content_rep_cutoff`, fields 20-21).
+
+**Query.** `Query/ContentRep` (`sparkdreamd q rep content-rep [target-type] [target-id]`, REST `/sparkdream/rep/v1/content_rep/{target_type}/{target_id}`) returns the item's record for the current season and the total of its amounts; an item that earned nothing this season returns an empty record.
+
+**Events.** `content_rep_accrued` (`target_type`, `target_id`, `author`, `amount`, `epoch`) per credited item, `content_rep_clawed_back` (`target_type`, `target_id`, `author`, `amount`), plus `forum_rep_added` / `forum_rep_deducted` per tag.
+
+**Adding a content surface.** A module that owns stakeable content implements `ContentRepSource` and calls `ClawBackContentRep` wherever a verdict against its content stands. Content with no such verdict must be listed in `ContentRepRequiresBond`.
 
 ### Author Bond Staking
 
@@ -7332,7 +7430,7 @@ Modules use these for:
 - **No flash-staking**: Time-weighted conviction prevents flash-staking attacks on content renewal. A stake placed moments before a renewal check has near-zero conviction (`conviction(t) = stake_amount * (1 - 2^(-t / half_life))` with `t ≈ 0`). Sustaining content through renewal requires stakes that have been held for a meaningful duration relative to the half-life.
 - **Free unstaking**: Stakers can unstake at any time. If conviction drops below the renewal threshold, the content expires at the next renewal check. No lock-in mechanism is needed because time-weighting already ensures that only sustained commitment produces meaningful conviction.
 - **Conviction decay**: Old stakes lose conviction over time, preventing "set and forget" manipulation. Active, sustained community conviction is the only signal that persists.
-- **No rewards**: Neither content conviction staking nor author bonds earn DREAM rewards, eliminating yield-farming incentives. The only motivation is genuine belief in content quality.
+- **No DREAM rewards**: Neither content conviction staking nor author bonds earn DREAM rewards, eliminating yield-farming incentives. The staker gains nothing; what a stake earns goes to the content's author as reputation, gated and capped as described in "Content reputation".
 - **Separate signals**: Author bonds do NOT contribute to conviction score, preventing authors from inflating their own community signal. The two metrics are displayed and queried independently.
 - **Author exclusion from conviction**: Authors cannot create community conviction stakes on their own content — they must use author bonds instead.
 - **Cap per member**: The `max_content_stake_per_member` parameter prevents whale domination of any single content item's conviction score.

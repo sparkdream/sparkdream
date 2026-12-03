@@ -198,13 +198,14 @@ type RepKeeper interface {
 	// rep in the tag.
 	DeductReputation(ctx context.Context, memberAddr sdk.AccAddress, tag string, amount math.LegacyDec) error
 
-	// Forum-earned reputation (per-tag). Counted toward PROVISIONAL and
-	// ESTABLISHED trust thresholds in x/rep but excluded from TRUSTED and
-	// CORE — discourse is too cheap to game to gate council-adjacent tiers.
-	// Used by the PostConvictionStake accrual loop and ExpireHiddenPosts
-	// slash path.
-	AddForumRep(ctx context.Context, memberAddr sdk.AccAddress, tag string, amount math.LegacyDec) error
-	DeductForumRep(ctx context.Context, memberAddr sdk.AccAddress, tag string, amount math.LegacyDec) error
+	// Content reputation (x/rep keeper/content_rep.go). The conviction
+	// stakes on a post earn its author per-tag reputation, recorded per
+	// post. ClawBackContentRep takes back what a post earned when a hide on
+	// it stands. AdoptContentRep adds reputation that was already credited
+	// to a post's record without crediting anything; the v3 migration uses
+	// it to carry over what the retired post conviction stakes had credited.
+	ClawBackContentRep(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64) error
+	AdoptContentRep(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64, author string, amounts map[string]math.LegacyDec) error
 
 	// Member-accountability warnings. Called from ExpireHiddenPosts to
 	// record a MemberWarning against a post's promoter (who called

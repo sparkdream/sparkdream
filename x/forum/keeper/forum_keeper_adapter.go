@@ -15,6 +15,7 @@ import (
 
 // Compile-time assertion: Keeper satisfies the rep ForumKeeper contract.
 var _ reptypes.ForumKeeper = Keeper{}
+var _ reptypes.ContentRepSource = Keeper{}
 
 // Compile-time assertion: Keeper finalizes post hides on every terminal
 // appeal outcome (x/rep type-asserts its forum appeal target for this).
@@ -145,6 +146,44 @@ func (k Keeper) GetPostTags(ctx context.Context, postID uint64) ([]string, error
 		return nil, fmt.Errorf("post %d not found: %w", postID, err)
 	}
 	return post.Tags, nil
+}
+
+// ContentRepInfo describes a post to x/rep's content reputation
+// (reptypes.ContentRepSource): its author, the tags the reputation is
+// credited under and whether it is live. A reply that carries no tag of its
+// own is credited under its thread root's tags, so it earns its author
+// reputation in the topic of the thread it answers; with none there either
+// the list is empty and x/rep uses its "untagged" bucket.
+//
+// A reply is live only while its thread root is too, as a blog reply is
+// only while its post is. Hiding, deleting or pruning a root leaves its
+// replies ACTIVE; without the check they would go on earning under a thread
+// that is gone, and under "untagged" once a deleted root's tags are cleared.
+func (k Keeper) ContentRepInfo(ctx context.Context, targetType reptypes.StakeTargetType, postID uint64) (reptypes.ContentRepInfo, error) {
+	if targetType != reptypes.StakeTargetType_STAKE_TARGET_FORUM_CONTENT {
+		return reptypes.ContentRepInfo{}, fmt.Errorf("not a forum content target: %s", targetType)
+	}
+	post, err := k.Post.Get(ctx, postID)
+	if err != nil {
+		return reptypes.ContentRepInfo{}, fmt.Errorf("post %d not found: %w", postID, err)
+	}
+	info := reptypes.ContentRepInfo{
+		Author: post.Author,
+		Tags:   post.Tags,
+		Live:   post.Status == types.PostStatus_POST_STATUS_ACTIVE,
+	}
+	if post.RootId == 0 || post.RootId == post.PostId {
+		return info, nil
+	}
+	root, err := k.Post.Get(ctx, post.RootId)
+	if err != nil || root.Status != types.PostStatus_POST_STATUS_ACTIVE {
+		info.Live = false
+		return info, nil
+	}
+	if len(info.Tags) == 0 {
+		info.Tags = root.Tags
+	}
+	return info, nil
 }
 
 // findPinnedRecord locates the PinnedReplyRecord for a reply by deriving its

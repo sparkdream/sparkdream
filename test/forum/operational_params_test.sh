@@ -178,11 +178,6 @@ if [ "$QUERY_PARAMS_RESULT" == "PASS" ]; then
         then .max_promotions_per_block else 50 end
       ),
       author_rep_slash: (.author_rep_slash // "5" | dec),
-      min_post_conviction_stake: (.min_post_conviction_stake // "10000000"),
-      post_conviction_lock_seconds: (.post_conviction_lock_seconds // "1209600"),
-      post_conviction_stream_rate_per_block: (.post_conviction_stream_rate_per_block // "0.05" | dec),
-      max_forum_rep_per_tag_per_epoch: (.max_forum_rep_per_tag_per_epoch // "5" | dec),
-      post_conviction_staker_slash_bps: (.post_conviction_staker_slash_bps // "2500"),
       curation_dream_reward: (.curation_dream_reward // "5000000"),
       accept_proposal_timeout: (.accept_proposal_timeout // "172800"),
       max_accept_proposals_per_sentinel_per_thread: (.max_accept_proposals_per_sentinel_per_thread // 2)
@@ -382,11 +377,6 @@ if [ "$UPDATE_PARAMS_RESULT" == "PASS" ]; then
         then .max_promotions_per_block else 50 end
       ),
       author_rep_slash: (.author_rep_slash // "5" | dec),
-      min_post_conviction_stake: (.min_post_conviction_stake // "10000000"),
-      post_conviction_lock_seconds: (.post_conviction_lock_seconds // "1209600"),
-      post_conviction_stream_rate_per_block: (.post_conviction_stream_rate_per_block // "0.05" | dec),
-      max_forum_rep_per_tag_per_epoch: (.max_forum_rep_per_tag_per_epoch // "5" | dec),
-      post_conviction_staker_slash_bps: (.post_conviction_staker_slash_bps // "2500"),
       curation_dream_reward: (.curation_dream_reward // "5000000"),
       accept_proposal_timeout: (.accept_proposal_timeout // "172800"),
       max_accept_proposals_per_sentinel_per_thread: (.max_accept_proposals_per_sentinel_per_thread // 2)

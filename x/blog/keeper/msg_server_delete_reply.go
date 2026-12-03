@@ -3,6 +3,7 @@ package keeper
 import (
 	"context"
 	"fmt"
+	reptypes "sparkdream/x/rep/types"
 
 	"sparkdream/x/blog/types"
 
@@ -33,6 +34,18 @@ func (k msgServer) DeleteReply(ctx context.Context, msg *types.MsgDeleteReply) (
 	}
 	if !k.canActAs(ctx, msg.Creator, reply.Creator) && !k.canActAs(ctx, msg.Creator, post.Creator) {
 		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only reply author or post author can delete a reply")
+	}
+
+	// A reply deleted by its own author forfeits the reputation its
+	// conviction stakes earned (x/rep's per-content record). When the post's
+	// author deletes someone else's reply, the reply stops earning but its
+	// author keeps what it earned: one member must not be able to strip
+	// another's reputation by deleting their reply. It fails the delete when
+	// it cannot run.
+	if k.hasRep() && k.canActAs(ctx, msg.Creator, reply.Creator) {
+		if err := k.late.repKeeper.ClawBackContentRep(ctx, reptypes.StakeTargetType_STAKE_TARGET_BLOG_REPLY_CONTENT, reply.Id); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to forfeit content reputation")
+		}
 	}
 
 	sdkCtx := sdk.UnwrapSDKContext(ctx)

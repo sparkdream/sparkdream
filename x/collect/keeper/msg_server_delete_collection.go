@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"context"
+	reptypes "sparkdream/x/rep/types"
 
 	errorsmod "cosmossdk.io/errors"
 
@@ -31,6 +32,18 @@ func (k msgServer) DeleteCollection(ctx context.Context, msg *types.MsgDeleteCol
 	// status restores to ACTIVE and delete becomes available again.
 	if coll.Status == types.CollectionStatus_COLLECTION_STATUS_HIDDEN {
 		return nil, types.ErrCannotDeleteHidden
+	}
+
+	// An owner who deletes a collection forfeits the reputation its
+	// conviction stakes earned them (x/rep's per-content record). A deleted
+	// collection can no longer be hidden, so without this the owner could
+	// keep that reputation by deleting before a sentinel acts. Only this
+	// handler forfeits: a collection that simply reaches its TTL keeps what
+	// it earned. It fails the delete when it cannot run.
+	if k.late.repKeeper != nil {
+		if err := k.late.repKeeper.ClawBackContentRep(ctx, reptypes.StakeTargetType_STAKE_TARGET_COLLECTION_CONTENT, coll.Id); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to forfeit content reputation")
+		}
 	}
 
 	// Call deleteCollectionFull() helper

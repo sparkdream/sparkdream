@@ -143,16 +143,17 @@ type Member struct {
 	// salvation epoch window.
 	EpochSalvations    uint32 `protobuf:"varint,29,opt,name=epoch_salvations,json=epochSalvations,proto3" json:"epoch_salvations,omitempty"`
 	LastSalvationEpoch int64  `protobuf:"varint,30,opt,name=last_salvation_epoch,json=lastSalvationEpoch,proto3" json:"last_salvation_epoch,omitempty"`
-	// forum_rep_per_tag is per-tag reputation earned through forum activity
-	// (conviction-staked endorsements on posts and replies). Stored separately
-	// from reputation_scores so the trust-level ladder can include it for
-	// PROVISIONAL and ESTABLISHED tiers while excluding it from TRUSTED and
-	// CORE — forum participation is legitimate early-stage contribution but
+	// forum_rep_per_tag is per-tag content reputation: what the conviction
+	// stakes on the member's content (forum posts and replies, bonded dreams
+	// and dream replies, collections) earned them (content_rep.go). Stored
+	// separately from reputation_scores so the trust-level ladder can include
+	// it for PROVISIONAL and ESTABLISHED tiers while excluding it from TRUSTED
+	// and CORE — writing content is legitimate early-stage contribution but
 	// is cheaper to game than verified initiative output, so it must not gate
-	// the high-consequence council-adjacent tiers. Slashable on confirmed
-	// hide of the post that produced the rep (see x/forum
-	// PostConvictionStake.accrued_rep_per_tag). Map key is tag name, value is
-	// a decimal string (math.LegacyDec).
+	// the high-consequence council-adjacent tiers. Taken back when a verdict
+	// against the content that earned it stands (ContentRepRecord). The field
+	// keeps its first name; it began as forum-only. Map key is tag name, value
+	// is a decimal string (math.LegacyDec).
 	ForumRepPerTag map[string]string `protobuf:"bytes,31,rep,name=forum_rep_per_tag,json=forumRepPerTag,proto3" json:"forum_rep_per_tag,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 	// lifetime_forum_rep_per_tag accumulates forum_rep_per_tag across all
 	// completed seasons. Reset on season transition: forum_rep_per_tag is

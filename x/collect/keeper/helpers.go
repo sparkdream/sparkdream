@@ -331,6 +331,24 @@ func (k Keeper) GetCollectionOwner(ctx context.Context, collectionID uint64) (st
 	return coll.Owner, nil
 }
 
+// ContentRepInfo describes a collection to x/rep's content reputation
+// (reptypes.ContentRepSource): its owner, its tags and whether it is live.
+// A hidden or pending collection earns its owner nothing.
+func (k Keeper) ContentRepInfo(ctx context.Context, targetType reptypes.StakeTargetType, collectionID uint64) (reptypes.ContentRepInfo, error) {
+	if targetType != reptypes.StakeTargetType_STAKE_TARGET_COLLECTION_CONTENT {
+		return reptypes.ContentRepInfo{}, fmt.Errorf("not a collection content target: %s", targetType)
+	}
+	coll, err := k.Collection.Get(ctx, collectionID)
+	if err != nil {
+		return reptypes.ContentRepInfo{}, fmt.Errorf("collection %d not found: %w", collectionID, err)
+	}
+	return reptypes.ContentRepInfo{
+		Author: coll.Owner,
+		Tags:   coll.Tags,
+		Live:   coll.Status == types.CollectionStatus_COLLECTION_STATUS_ACTIVE,
+	}, nil
+}
+
 // GetCollectionForTarget resolves the parent collection for a target (collection or item).
 func (k Keeper) GetCollectionForTarget(ctx context.Context, targetType types.FlagTargetType, targetID uint64) (types.Collection, error) {
 	switch targetType {
@@ -627,6 +645,20 @@ func (k Keeper) deleteCollectionFull(ctx context.Context, coll types.Collection)
 	// Remove from the pending index by the stored deadline (no-op when the
 	// collection never entered, or already left, the endorsement stage).
 	k.clearEndorsementPending(ctx, &coll, coll.Status == types.CollectionStatus_COLLECTION_STATUS_PENDING)
+
+	// A collection deleted while HIDDEN is one whose hide stands (see the
+	// note on the endorser stake below: no caller reaches this point with a
+	// hide appeal in flight). That holds for every path here: the unappealed
+	// hide expiry, the UPHELD appeal and the TTL prune of a hidden
+	// collection. Take back the reputation its conviction stakes earned the
+	// owner (x/rep's per-content record). Best effort: a failure is logged
+	// and never blocks the delete.
+	if coll.Status == types.CollectionStatus_COLLECTION_STATUS_HIDDEN && k.late.repKeeper != nil {
+		if err := k.late.repKeeper.ClawBackContentRep(ctx, reptypes.StakeTargetType_STAKE_TARGET_COLLECTION_CONTENT, coll.Id); err != nil {
+			sdkCtx.Logger().Error("content reputation clawback failed for hidden collection",
+				"collection_id", coll.Id, "error", err)
+		}
+	}
 
 	// Handle endorsed collection: release endorser stake if not yet released.
 	//

@@ -443,9 +443,9 @@ func TestFRM14_CancelClearsActiveBountyIndex(t *testing.T) {
 	require.False(t, has)
 }
 
-// FRM-09 / FRM-15: a released stake is still slashed when a hide stands, and
-// a migrated staker can release.
-func TestFRM09_ReleasedStakeSlashedOnTombstone(t *testing.T) {
+// FRM-09: a hide that stands takes back the reputation the post's conviction
+// stakes earned the author, through x/rep's per-content record.
+func TestFRM09_StandingHideClawsBackContentRep(t *testing.T) {
 	f := initFixture(t)
 	f.at(reviewNow)
 	cat := f.createTestCategory(t, "stake")
@@ -454,28 +454,19 @@ func TestFRM09_ReleasedStakeSlashedOnTombstone(t *testing.T) {
 	post.Tags = []string{"go"}
 	require.NoError(t, f.keeper.Post.Set(f.ctx, post.PostId, post))
 
-	id, err := f.keeper.OpenPostConvictionStake(f.ctx, testCreator2Addr, post.PostId, math.NewInt(100_000_000))
-	require.NoError(t, err)
-	stake, _ := f.keeper.PostConvictionStake.Get(f.ctx, id)
-	stake.AccruedRepPerTag = map[string]string{"go": "3.000000000000000000"}
-	require.NoError(t, f.keeper.PostConvictionStake.Set(f.ctx, id, stake))
-
-	// FRM-15: B (the migrated key) releases A's stake.
-	migrated := sdk.AccAddress([]byte("zenith______________")).String()
-	f.repKeeper.CanActAsFn = func(_ context.Context, signer, stored string) bool {
-		return signer == stored || (signer == migrated && stored == testCreator2)
-	}
-	f.at(stake.UnlocksAt)
-	require.NoError(t, f.keeper.ReleasePostConvictionStake(f.ctx, id, sdk.MustAccAddressFromBech32(migrated)))
-
-	// A later standing hide still claws back the rep the stake produced.
 	f.createTestSentinel(t, testSentinel, "2000000000")
 	f.sentinelHide(t, testSentinel, post.PostId)
-	require.NoError(t, f.keeper.SlashStakesForPost(f.ctx, post.PostId))
-	require.NotEmpty(t, f.repKeeper.forumRepDeductCalls)
-	require.Equal(t, "go", f.repKeeper.forumRepDeductCalls[0].Tag)
-	_, err = f.keeper.PostConvictionStake.Get(f.ctx, id)
-	require.Error(t, err, "slashed released stake is removed")
+	require.Empty(t, f.repKeeper.clawBackCalls, "a hide that may still be appealed takes nothing back")
+
+	hr, err := f.keeper.HideRecord.Get(f.ctx, post.PostId)
+	require.NoError(t, err)
+	end := hr.HiddenAt + types.DefaultHiddenExpiration
+	f.at(end)
+	require.NoError(t, f.keeper.ExpireHiddenPosts(f.ctx, end))
+
+	require.Len(t, f.repKeeper.clawBackCalls, 1)
+	require.Equal(t, reptypes.StakeTargetType_STAKE_TARGET_FORUM_CONTENT, f.repKeeper.clawBackCalls[0].TargetType)
+	require.Equal(t, post.PostId, f.repKeeper.clawBackCalls[0].TargetID)
 }
 
 // FRM-10: a sentinel cannot curate their own reply or dismiss flags on their
@@ -519,7 +510,7 @@ func TestFRM10_SilentAuthorAutoConfirmUnrewarded(t *testing.T) {
 	require.Zero(t, f.repKeeper.roleActivity(testSentinel).UpheldActions[reptypes.ActionKindForumCuration])
 }
 
-// FRM-12: genesis round-trips conviction stakes, votes and derived indexes.
+// FRM-12: genesis round-trips votes and derived indexes.
 func TestFRM12_GenesisRoundTrip(t *testing.T) {
 	f := initFixture(t)
 	f.at(reviewNow)
@@ -530,31 +521,21 @@ func TestFRM12_GenesisRoundTrip(t *testing.T) {
 	post.ExpirationTime = reviewNow + 100
 	require.NoError(t, f.keeper.Post.Set(f.ctx, post.PostId, post))
 	reply := f.createTestPost(t, testCreator2, post.PostId, cat.CategoryId)
-	id, err := f.keeper.OpenPostConvictionStake(f.ctx, testCreator2Addr, post.PostId, math.NewInt(100_000_000))
-	require.NoError(t, err)
 	require.NoError(t, f.keeper.PostVote.Set(f.ctx, collections.Join(post.PostId, testCreator2)))
 
 	gen, err := f.keeper.ExportGenesis(f.ctx)
 	require.NoError(t, err)
-	require.Len(t, gen.PostConvictionStakeList, 1)
 	require.Len(t, gen.PostVoteList, 1)
 
 	g := initFixture(t)
 	g.at(reviewNow)
 	require.NoError(t, g.keeper.InitGenesis(g.ctx, *gen))
-	_, err = g.keeper.PostConvictionStake.Get(g.ctx, id)
-	require.NoError(t, err)
-	has, _ := g.keeper.PostConvictionStakesByPost.Has(g.ctx, collections.Join(post.PostId, id))
-	require.True(t, has)
-	has, _ = g.keeper.PostVote.Has(g.ctx, collections.Join(post.PostId, testCreator2))
+	has, _ := g.keeper.PostVote.Has(g.ctx, collections.Join(post.PostId, testCreator2))
 	require.True(t, has)
 	has, _ = g.keeper.ExpirationQueue.Has(g.ctx, collections.Join(post.ExpirationTime, post.PostId))
 	require.True(t, has)
 	has, _ = g.keeper.PostsByRoot.Has(g.ctx, collections.Join(post.PostId, reply.PostId))
 	require.True(t, has)
-	next, err := g.keeper.PostConvictionStakeSeq.Peek(g.ctx)
-	require.NoError(t, err)
-	require.Greater(t, next, id)
 }
 
 // FRM-13: the integer sliding window agrees with exact rational arithmetic at

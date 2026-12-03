@@ -2288,6 +2288,8 @@ Each block, processes the hide expiry index for hide records where `appeal_deadl
 
 Respects `max_prune_per_block` cap shared with TTL pruning.
 
+**Content reputation clawback.** `deleteCollectionFull`, which every deletion of a collection goes through, calls `repKeeper.ClawBackContentRep(STAKE_TARGET_COLLECTION_CONTENT, collection_id)` when the collection is HIDDEN at that point: the reputation the collection's conviction stakes earned its owner is taken back exactly (§16.7a). HIDDEN at deletion means the hide stands, on this path, on the UPHELD appeal path (§10.3a) and on the §10.1 TTL prune of a hidden collection, which waits while an appeal is in flight. An ACTIVE collection that reaches its TTL keeps what it earned, and a hidden item leaves its collection's record alone. An owner who deletes a collection with `MsgDeleteCollection` forfeits what it earned: the handler calls `ClawBackContentRep` before the delete and fails if that cannot run.
+
 **Failed delete (retry).** The collection delete is atomic (§10.1) and can fail, e.g. on a refund the module account cannot cover. The record is already settled at that point (bond released, `resolved = true`) and every other exit is closed (`MsgUnhideContent` refuses a resolved record, `MsgDeleteCollection` refuses HIDDEN), so the EndBlocker re-indexes the record at `HideRecord/expiry/{current_block + 1}/{id}` and emits `hidden_target_delete_deferred`. The next block's walk finds a resolved, non-self-corrected record and retries the delete while the collection is still HIDDEN; it defers again on failure or while a newer hide on the collection is under appeal, and drops the entry if the collection is gone or was restored by a later verdict. The bond is never released a second time. Genesis import re-indexes a resolved, unappealed record whose collection is still HIDDEN at its `appeal_deadline` so the retry survives a restart. Item deletes are best-effort and never fail.
 
 ### 10.3a. Appeal Timeout (owned by x/rep)
@@ -2921,6 +2923,13 @@ if collection.InitiativeId > 0 and repKeeper is not nil:
 | **Curation reviews** | Curation quality ratings are independent of initiative linking — a collection can be highly rated by curators and also propagate conviction to an initiative. |
 
 ---
+
+### 16.7a. Content Reputation (x/rep)
+
+Backing a collection is x/rep's content conviction stake: `MsgStake` on `STAKE_TARGET_COLLECTION_CONTENT`. Besides counting as conviction it earns the collection's owner per-tag reputation once per rep epoch, under x/rep's rules (staker ESTABLISHED or higher, owner an active member, a per-author cap per epoch; see [x-rep-spec.md, "Content reputation"](x-rep-spec.md#content-reputation)). A collection needs no author bond for this, because a sentinel can hide it whether bonded or not.
+
+- x/collect implements x/rep's `ContentRepSource` (`Keeper.ContentRepInfo`, `keeper/helpers.go`): it reports the collection's owner, its tags and whether it is live. A collection is live only while `COLLECTION_STATUS_ACTIVE`: a PENDING or HIDDEN collection earns its owner nothing. A collection with no tags is credited under x/rep's reserved `untagged` tag. An anonymous collection (owner = the x/shield account) earns nothing.
+- When a hide on a collection stands (unappealed expiry, §10.3, an UPHELD appeal, or the TTL prune of a hidden collection), `deleteCollectionFull` calls `ClawBackContentRep`, which takes back exactly what the collection earned. This is separate from the flat `author_rep_penalty` applied at hide time and restored on a reversal; an OVERTURNED or timed-out hide claws nothing back.
 
 ## 17. CLI Commands
 

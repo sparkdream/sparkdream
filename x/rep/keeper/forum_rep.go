@@ -11,8 +11,9 @@ import (
 
 // AddForumRep credits per-tag forum reputation to a member. Mirrors
 // AddReputation but writes to Member.ForumRepPerTag, which the trust-level
-// ladder counts toward PROVISIONAL and ESTABLISHED only. Used by x/forum's
-// PostConvictionStake accrual loop.
+// ladder counts toward PROVISIONAL and ESTABLISHED only. This is the
+// reputation content earns its author (content_rep.go); the name dates from
+// when only forum posts earned it.
 func (k Keeper) AddForumRep(ctx context.Context, memberAddr sdk.AccAddress, tag string, amount math.LegacyDec) error {
 	if amount.IsNil() || amount.IsZero() {
 		return nil
@@ -58,8 +59,8 @@ func (k Keeper) AddForumRep(ctx context.Context, memberAddr sdk.AccAddress, tag 
 }
 
 // DeductForumRep removes per-tag forum reputation from a member, floored at
-// zero. Used by ExpireHiddenPosts to claw back the exact rep that a
-// conviction stake produced when the underlying post is finalized as hidden.
+// zero. Used by ClawBackContentRep to take back the reputation a content
+// item earned when a verdict against it stands.
 func (k Keeper) DeductForumRep(ctx context.Context, memberAddr sdk.AccAddress, tag string, amount math.LegacyDec) error {
 	if amount.IsNil() || amount.IsZero() {
 		return nil

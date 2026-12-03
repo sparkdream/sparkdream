@@ -308,28 +308,6 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				},
 
 				{
-					RpcMethod:      "GetPostConvictionStake",
-					Use:            "get-post-conviction-stake [id]",
-					Short:          "Query a single post-conviction stake by id",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "id"}},
-				},
-
-				{
-					RpcMethod:      "PostConvictionStakesByStaker",
-					Use:            "post-conviction-stakes-by-staker [staker]",
-					Short:          "List a staker's open post-conviction stakes",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "staker"}},
-				},
-
-				{
-					RpcMethod:      "PostConvictionStakesByPost",
-					Use:            "post-conviction-stakes-by-post [post-id]",
-					Short:          "List all active stakes backing a post",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}},
-				},
-
-				// this line is used by ignite scaffolding # autocli/query
-				{
 					RpcMethod:      "PostContent",
 					Use:            "post-content [post-id]",
 					Short:          "Full content of one forum post, including media-flagged content withheld from list and show queries",
@@ -451,18 +429,6 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Use:            "downvote-post [post-id]",
 					Short:          "Send a downvote-post tx",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}},
-				},
-				{
-					RpcMethod:      "StakePostConviction",
-					Use:            "stake-post-conviction [post-id] [amount]",
-					Short:          "Lock DREAM as a PostConvictionStake to credit the author's per-tag forum rep",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}, {ProtoField: "amount"}},
-				},
-				{
-					RpcMethod:      "ReleasePostConviction",
-					Use:            "release-post-conviction [stake-id]",
-					Short:          "Close a PostConvictionStake and unlock the remaining DREAM after the lock window",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "stake_id"}},
 				},
 				{
 					RpcMethod:      "FlagPost",

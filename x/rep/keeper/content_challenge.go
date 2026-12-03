@@ -269,6 +269,24 @@ func (k Keeper) UpholdContentChallenge(ctx context.Context, ccID uint64) error {
 		}
 	}
 
+	// The verdict stands against the content: take back the reputation its
+	// conviction stakes earned the author (content_rep.go). In a cache
+	// context and logged on failure: the bond is already burned above, so a
+	// clawback that cannot run must not undo or block the verdict.
+	// The item is then barred from earning again: the verdict leaves a forum
+	// post or a collection live, and those need no bond to earn.
+	clawCtx, writeClaw := sdkCtx.CacheContext()
+	clawErr := k.ClawBackContentRep(clawCtx, cc.TargetType, cc.TargetId)
+	if clawErr == nil {
+		clawErr = k.BarContentRep(clawCtx, cc.TargetType, cc.TargetId, cc.Author)
+	}
+	if clawErr != nil {
+		sdkCtx.Logger().Error("content reputation clawback failed on upheld content challenge",
+			"content_challenge_id", ccID, "target_type", cc.TargetType.String(), "target_id", cc.TargetId, "error", clawErr)
+	} else {
+		writeClaw()
+	}
+
 	// Update content challenge status
 	oldStatus := cc.Status
 	cc.Status = types.ContentChallengeStatus_CONTENT_CHALLENGE_STATUS_UPHELD

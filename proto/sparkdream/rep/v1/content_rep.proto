@@ -1,0 +1,59 @@
+syntax = "proto3";
+package sparkdream.rep.v1;
+
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+import "sparkdream/rep/v1/stake.proto";
+
+option go_package = "sparkdream/x/rep/types";
+
+// ContentRepTagAmount is the reputation one content item earned its author
+// in one tag.
+message ContentRepTagAmount {
+  string tag = 1;
+  string amount = 2 [
+    (cosmos_proto.scalar) = "cosmos.Dec",
+    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
+    (gogoproto.nullable) = false
+  ];
+}
+
+// ContentRepRecord is the reputation the conviction stakes on one content
+// item have earned its author, per tag, in one season. It is what a standing
+// verdict against the content takes back (ClawBackContentRep): a sentinel
+// hide that stands on a forum post or a collection, or an upheld content
+// challenge on any bonded content.
+//
+// The amounts belong to `season`. Content reputation is reset with the
+// season, so a record of an earlier season is never clawed back and is
+// started over by the first accrual of a later one.
+message ContentRepRecord {
+  // target_type is the content conviction target type (BLOG_CONTENT,
+  // BLOG_REPLY_CONTENT, FORUM_CONTENT or COLLECTION_CONTENT).
+  StakeTargetType target_type = 1;
+  uint64 target_id = 2;
+  // author is the member the reputation was credited to, as a canonical
+  // address at the time of the credit.
+  string author = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 season = 4;
+  repeated ContentRepTagAmount amounts = 5 [(gogoproto.nullable) = false];
+  // barred is set when a content challenge against the item was upheld. The
+  // item earns nothing from then on, in this season or a later one, even
+  // where it stays live (an upheld challenge burns the bond but does not
+  // hide a forum post or a collection). A barred record carries no amounts:
+  // what the item had earned was taken back with the verdict.
+  bool barred = 6;
+}
+
+// ContentRepAuthorCounter is the content reputation credited to one author in
+// one rep epoch, the counter behind max_content_rep_per_author_per_epoch. A
+// counter of an earlier epoch reads as zero.
+message ContentRepAuthorCounter {
+  string author = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 epoch = 2;
+  string credited = 3 [
+    (cosmos_proto.scalar) = "cosmos.Dec",
+    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
+    (gogoproto.nullable) = false
+  ];
+}

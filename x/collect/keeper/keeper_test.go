@@ -133,6 +133,12 @@ type repDeductionCall struct {
 	amount math.LegacyDec
 }
 
+// clawBackContentRepCall records a ClawBackContentRep invocation.
+type clawBackContentRepCall struct {
+	targetType reptypes.StakeTargetType
+	targetID   uint64
+}
+
 // restoreAuthorBondCall records a RestoreAuthorBond invocation so tests can
 // assert the sentinel self-correct path restored the snapshotted bond.
 type restoreAuthorBondCall struct {
@@ -165,7 +171,9 @@ type mockRepKeeper struct {
 	// the call recorders capture the restore side.
 	getAuthorBondFn        func(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64) (reptypes.Stake, error)
 	restoreAuthorBondCalls []restoreAuthorBondCall
-	addReputationCalls     []repDeductionCall
+	// clawBackContentRepCalls records ClawBackContentRep invocations.
+	clawBackContentRepCalls []clawBackContentRepCall
+	addReputationCalls      []repDeductionCall
 
 	// Per-tag score map used at hide time to snapshot the ACTUAL rep
 	// deduction (min(score, penalty)). Default: empty map — every
@@ -326,6 +334,11 @@ func (m *mockRepKeeper) GetAuthorBond(ctx context.Context, targetType reptypes.S
 		return m.getAuthorBondFn(ctx, targetType, targetID)
 	}
 	return reptypes.Stake{}, reptypes.ErrAuthorBondNotFound
+}
+
+func (m *mockRepKeeper) ClawBackContentRep(_ context.Context, targetType reptypes.StakeTargetType, targetID uint64) error {
+	m.clawBackContentRepCalls = append(m.clawBackContentRepCalls, clawBackContentRepCall{targetType: targetType, targetID: targetID})
+	return nil
 }
 
 func (m *mockRepKeeper) RestoreAuthorBond(ctx context.Context, author sdk.AccAddress, targetType reptypes.StakeTargetType, targetID uint64, amount math.Int) error {

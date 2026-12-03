@@ -9,6 +9,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/runtime"
 
 	"sparkdream/x/blog/types"
+	reptypes "sparkdream/x/rep/types"
 )
 
 func (k Keeper) AppendPost(ctx context.Context, post types.Post) uint64 {
@@ -98,4 +99,37 @@ func (k Keeper) GetReplyAuthor(ctx context.Context, id uint64) (string, error) {
 		return "", fmt.Errorf("blog reply %d not found", id)
 	}
 	return reply.Creator, nil
+}
+
+// ContentRepInfo describes a post or a reply to x/rep's content reputation
+// (reptypes.ContentRepSource): its author, the tags the reputation is
+// credited under and whether it is live. A reply carries no tags of its own
+// and is credited under its post's; it is live only while its post is.
+func (k Keeper) ContentRepInfo(ctx context.Context, targetType reptypes.StakeTargetType, id uint64) (reptypes.ContentRepInfo, error) {
+	switch targetType {
+	case reptypes.StakeTargetType_STAKE_TARGET_BLOG_CONTENT:
+		post, found := k.GetPost(ctx, id)
+		if !found {
+			return reptypes.ContentRepInfo{}, fmt.Errorf("blog post %d not found", id)
+		}
+		return reptypes.ContentRepInfo{
+			Author: post.Creator,
+			Tags:   post.Tags,
+			Live:   post.Status == types.PostStatus_POST_STATUS_ACTIVE,
+		}, nil
+	case reptypes.StakeTargetType_STAKE_TARGET_BLOG_REPLY_CONTENT:
+		reply, found := k.GetReply(ctx, id)
+		if !found {
+			return reptypes.ContentRepInfo{}, fmt.Errorf("blog reply %d not found", id)
+		}
+		info := reptypes.ContentRepInfo{Author: reply.Creator}
+		if post, ok := k.GetPost(ctx, reply.PostId); ok {
+			info.Tags = post.Tags
+			info.Live = reply.Status == types.ReplyStatus_REPLY_STATUS_ACTIVE &&
+				post.Status == types.PostStatus_POST_STATUS_ACTIVE
+		}
+		return info, nil
+	default:
+		return reptypes.ContentRepInfo{}, fmt.Errorf("not a blog content target: %s", targetType)
+	}
 }

@@ -80,27 +80,29 @@ var (
 	BountiesByExpiryKey = collections.NewPrefix("idx/bounties_expiry/")
 )
 
-// Post conviction-stake collections (see x/forum/keeper/post_conviction.go
-// for accrual and slash semantics).
+// Prefixes of forum's retired post conviction stakes ("back author"). The
+// x/forum v3 migration (keeper/post_conviction_migration.go) returns every
+// stake and clears them; nothing else reads or writes them. They stay listed
+// so the migration can find the records and so no new collection reuses a
+// prefix that old state may sit under.
 var (
-	// PostConvictionStake: (stake_id) -> PostConvictionStake.
-	PostConvictionStakeKey    = collections.NewPrefix("post_conviction/value/")
-	PostConvictionStakeSeqKey = collections.NewPrefix("post_conviction/seq/")
-	// PostConvictionStakesByPost indexes active stakes for a post for the
-	// EndBlocker accrual loop and ExpireHiddenPosts slash path.
-	// (post_id, stake_id).
-	PostConvictionStakesByPostKey = collections.NewPrefix("idx/post_conviction_by_post/")
-	// PostConvictionStakesByStaker indexes a staker's open stakes for queries
-	// and bulk release. (staker, stake_id).
-	PostConvictionStakesByStakerKey = collections.NewPrefix("idx/post_conviction_by_staker/")
-	// ForumRepEpochCounter: (author, tag) -> ForumRepEpochCounter. Used by
-	// the post-conviction accrual loop to enforce
-	// max_forum_rep_per_tag_per_epoch.
-	ForumRepEpochCounterKey = collections.NewPrefix("forum_rep_epoch/")
-	// PostConvictionAccrualCursor: stake_id at which the next AccruePostConvictions
-	// pass should resume. Persists round-robin progress across blocks so the
-	// per-block cap can't starve high-id stakes.
-	PostConvictionAccrualCursorKey = collections.NewPrefix("post_conviction/accrual_cursor/")
+	// (stake_id) -> PostConvictionStake.
+	LegacyPostConvictionStakeKey    = collections.NewPrefix("post_conviction/value/")
+	LegacyPostConvictionStakeSeqKey = collections.NewPrefix("post_conviction/seq/")
+	// (post_id, stake_id) and (staker, stake_id) for active stakes.
+	LegacyPostConvictionStakesByPostKey   = collections.NewPrefix("idx/post_conviction_by_post/")
+	LegacyPostConvictionStakesByStakerKey = collections.NewPrefix("idx/post_conviction_by_staker/")
+	// (author, tag) -> the per-tag daily cap counter.
+	LegacyForumRepEpochCounterKey = collections.NewPrefix("forum_rep_epoch/")
+	// The accrual pass's resume cursor.
+	LegacyPostConvictionAccrualCursorKey = collections.NewPrefix("post_conviction/accrual_cursor/")
+	// (post_id, stake_id) for released stakes and their (gc_at, stake_id)
+	// collection queue.
+	LegacyReleasedStakesByPostKey = collections.NewPrefix("idx/released_stakes_by_post/")
+	LegacyReleasedStakeGcKey      = collections.NewPrefix("idx/released_stake_gc/")
+	// post_id -> author for posts whose stood hide was still being settled
+	// against their stakes.
+	LegacyStakeSlashQueueKey = collections.NewPrefix("stake_slash_queue/")
 )
 
 // Lifecycle indexes added by the 2026-10 security review. All are derived
@@ -122,20 +124,10 @@ var (
 	// (the action stood unchallenged).
 	LockRecordExpiryKey = collections.NewPrefix("idx/lock_record_expiry/")
 	MoveRecordExpiryKey = collections.NewPrefix("idx/move_record_expiry/")
-	// ReleasedStakesByPost: (post_id, stake_id) for released-but-not-GC'd
-	// PostConvictionStakes, so a late tombstone can still claw back the rep
-	// they produced (PostConvictionStakesByPost holds only active stakes).
-	ReleasedStakesByPostKey = collections.NewPrefix("idx/released_stakes_by_post/")
-	// ReleasedStakeGc: (gc_at, stake_id) — time-ordered GC queue of released
-	// stakes, so the GC pass never scans active stakes.
-	ReleasedStakeGcKey = collections.NewPrefix("idx/released_stake_gc/")
 	// RootsByCategory: (category_id, root_post_id) for every thread root, so
 	// category-deletion checks walk one category's threads, not every post.
 	// Derived; rebuilt at genesis.
 	RootsByCategoryKey = collections.NewPrefix("idx/roots_by_category/")
-	// StakeSlashQueue: post_id -> author for every post whose stood hide is
-	// still being settled against its conviction stakes.
-	StakeSlashQueueKey = collections.NewPrefix("stake_slash_queue/")
 	// LockedRoots: root post ids of locked threads (LockedThreads query).
 	LockedRootsKey = collections.NewPrefix("idx/locked_roots/")
 )

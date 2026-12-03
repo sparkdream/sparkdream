@@ -414,7 +414,6 @@ func New(
 	// the whole balance, locks included, when it zeroes a member).
 	app.RepKeeper.AddMemberZeroingHook(revealmodulekeeper.NewZeroingHook(&app.RevealKeeper))
 	app.RepKeeper.AddMemberZeroingHook(seasonmodulekeeper.NewZeroingHook(&app.SeasonKeeper))
-	app.RepKeeper.AddMemberZeroingHook(forummodulekeeper.NewZeroingHook(&app.ForumKeeper))
 	app.RepKeeper.AddMemberZeroingHook(namemodulekeeper.NewZeroingHook(&app.NameKeeper))
 
 	// Wire DistrKeeper into Split after depinject (adapter adds GetCommunityPool).

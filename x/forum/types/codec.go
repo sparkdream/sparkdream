@@ -95,13 +95,9 @@ func RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 		&MsgDownvotePost{},
 	)
 
-	registrar.RegisterImplementations((*sdk.Msg)(nil),
-		&MsgStakePostConviction{},
-	)
+	registrar.RegisterImplementations((*sdk.Msg)(nil))
 
-	registrar.RegisterImplementations((*sdk.Msg)(nil),
-		&MsgReleasePostConviction{},
-	)
+	registrar.RegisterImplementations((*sdk.Msg)(nil))
 
 	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgUpvotePost{},

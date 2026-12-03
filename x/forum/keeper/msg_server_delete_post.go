@@ -41,6 +41,17 @@ func (k msgServer) DeletePost(ctx context.Context, msg *types.MsgDeletePost) (*t
 		return nil, types.ErrPostArchived
 	}
 
+	// Deleting a post forfeits the reputation its conviction stakes earned
+	// the author (x/rep's per-content record). A deleted post can no longer
+	// be hidden, so without this an author could keep that reputation by
+	// deleting the post before a sentinel acts on it. It fails the delete
+	// when it cannot run, so the forfeit cannot be skipped.
+	if k.repKeeper != nil {
+		if err := k.repKeeper.ClawBackContentRep(ctx, reptypes.StakeTargetType_STAKE_TARGET_FORUM_CONTENT, msg.PostId); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to forfeit content reputation")
+		}
+	}
+
 	// Remove initiative link if post references an initiative
 	if post.InitiativeId > 0 && k.repKeeper != nil {
 		sdkCtx := sdk.UnwrapSDKContext(ctx)

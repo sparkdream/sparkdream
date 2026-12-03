@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"cosmossdk.io/collections"
-	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"sparkdream/x/forum/types"
 )
@@ -182,45 +181,8 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 			return err
 		}
 	}
-	// Post conviction stakes: active stakes keep DREAM locked in x/rep, so
-	// the record (and its indexes) must survive export/import.
-	now := sdk.UnwrapSDKContext(ctx).BlockTime().Unix()
-	stakeSeq := genState.PostConvictionStakeCount
-	for _, elem := range genState.PostConvictionStakeList {
-		if err := k.PostConvictionStake.Set(ctx, elem.Id, elem); err != nil {
-			return err
-		}
-		if elem.Released {
-			if err := k.indexReleasedStake(ctx, elem, now); err != nil {
-				return err
-			}
-		} else {
-			if err := k.PostConvictionStakesByPost.Set(ctx, collections.Join(elem.PostId, elem.Id)); err != nil {
-				return err
-			}
-			if err := k.PostConvictionStakesByStaker.Set(ctx, collections.Join(elem.Staker, elem.Id)); err != nil {
-				return err
-			}
-		}
-		if elem.Id >= stakeSeq {
-			stakeSeq = elem.Id + 1
-		}
-	}
-	if err := k.PostConvictionStakeSeq.Set(ctx, stakeSeq); err != nil {
-		return err
-	}
 	for _, elem := range genState.PostVoteList {
 		if err := k.PostVote.Set(ctx, collections.Join(elem.PostId, elem.Voter)); err != nil {
-			return err
-		}
-	}
-	for _, elem := range genState.ForumRepEpochCounterList {
-		if err := k.ForumRepEpochCounter.Set(ctx, collections.Join(elem.Author, elem.Tag), elem.Counter); err != nil {
-			return err
-		}
-	}
-	for _, elem := range genState.PendingStakeSlashList {
-		if err := k.StakeSlashQueue.Set(ctx, elem.PostId, elem.Author); err != nil {
 			return err
 		}
 	}
@@ -380,37 +342,8 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	}); err != nil {
 		return nil, err
 	}
-	if err := k.PostConvictionStake.Walk(ctx, nil, func(_ uint64, val types.PostConvictionStake) (stop bool, err error) {
-		genesis.PostConvictionStakeList = append(genesis.PostConvictionStakeList, val)
-		return false, nil
-	}); err != nil {
-		return nil, err
-	}
-	genesis.PostConvictionStakeCount, err = k.PostConvictionStakeSeq.Peek(ctx)
-	if err != nil {
-		return nil, err
-	}
 	if err := k.PostVote.Walk(ctx, nil, func(key collections.Pair[uint64, string]) (stop bool, err error) {
 		genesis.PostVoteList = append(genesis.PostVoteList, types.PostVoteEntry{PostId: key.K1(), Voter: key.K2()})
-		return false, nil
-	}); err != nil {
-		return nil, err
-	}
-	if err := k.ForumRepEpochCounter.Walk(ctx, nil, func(key collections.Pair[string, string], val types.ForumRepEpochCounter) (stop bool, err error) {
-		genesis.ForumRepEpochCounterList = append(genesis.ForumRepEpochCounterList, types.ForumRepEpochCounterEntry{
-			Author:  key.K1(),
-			Tag:     key.K2(),
-			Counter: val,
-		})
-		return false, nil
-	}); err != nil {
-		return nil, err
-	}
-	if err := k.StakeSlashQueue.Walk(ctx, nil, func(postID uint64, author string) (bool, error) {
-		genesis.PendingStakeSlashList = append(genesis.PendingStakeSlashList, types.PendingStakeSlash{
-			PostId: postID,
-			Author: author,
-		})
 		return false, nil
 	}); err != nil {
 		return nil, err

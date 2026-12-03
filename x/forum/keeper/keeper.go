@@ -64,9 +64,6 @@ type Keeper struct {
 	// LockedRoots indexes locked thread roots for the LockedThreads query
 	// (the ThreadLockRecord goes once the appeal window closes). Derived.
 	LockedRoots collections.KeySet[uint64]
-	// StakeSlashQueue: post_id -> post author for posts whose conviction
-	// stakes are still being slashed, a bounded batch per block (FRM-26).
-	StakeSlashQueue collections.Map[uint64, string]
 
 	// Membership-driven promotion indexes (see promotion_queue.go).
 	EphemeralByAuthor collections.KeySet[collections.Pair[string, uint64]]
@@ -82,27 +79,11 @@ type Keeper struct {
 	// the per-sentinel-per-thread proposal cap (see proposeAcceptedReply).
 	ProposalCountByThreadSentinel collections.Map[collections.Pair[uint64, string], uint64]
 
-	// Post conviction-stake state (see post_conviction.go).
-	PostConvictionStake          collections.Map[uint64, types.PostConvictionStake]
-	PostConvictionStakeSeq       collections.Sequence
-	PostConvictionStakesByPost   collections.KeySet[collections.Pair[uint64, uint64]]
-	PostConvictionStakesByStaker collections.KeySet[collections.Pair[string, uint64]]
-	// ForumRepEpochCounter: (author, tag) -> per-epoch accumulated rep, used
-	// by AccruePostConvictions to enforce the per-(author, tag, epoch) cap.
-	ForumRepEpochCounter collections.Map[collections.Pair[string, string], types.ForumRepEpochCounter]
-	// PostConvictionAccrualCursor holds the stake_id where the next
-	// AccruePostConvictions pass should resume. Round-robin progress that
-	// prevents the per-block cap from starving high-id stakes when the
-	// active set exceeds maxAccrualPerBlock.
-	PostConvictionAccrualCursor collections.Item[uint64]
-
 	// Lifecycle indexes (derived; rebuilt in InitGenesis). See types/keys.go.
-	PostsByRoot          collections.KeySet[collections.Pair[uint64, uint64]]
-	HideRecordExpiry     collections.KeySet[collections.Pair[int64, uint64]]
-	LockRecordExpiry     collections.KeySet[collections.Pair[int64, uint64]]
-	MoveRecordExpiry     collections.KeySet[collections.Pair[int64, uint64]]
-	ReleasedStakesByPost collections.KeySet[collections.Pair[uint64, uint64]]
-	ReleasedStakeGc      collections.KeySet[collections.Pair[int64, uint64]]
+	PostsByRoot      collections.KeySet[collections.Pair[uint64, uint64]]
+	HideRecordExpiry collections.KeySet[collections.Pair[int64, uint64]]
+	LockRecordExpiry collections.KeySet[collections.Pair[int64, uint64]]
+	MoveRecordExpiry collections.KeySet[collections.Pair[int64, uint64]]
 	// TagPruneQueue: removed tag -> next post id to scan (see
 	// PruneTagReferences).
 	TagPruneQueue collections.Map[string, uint64]
@@ -184,8 +165,6 @@ func NewKeeper(
 			collections.PairKeyCodec(collections.Uint64Key, collections.Uint64Key)),
 		RootsByCategory: collections.NewKeySet(sb, types.RootsByCategoryKey, "rootsByCategory",
 			collections.PairKeyCodec(collections.Uint64Key, collections.Uint64Key)),
-		StakeSlashQueue: collections.NewMap(sb, types.StakeSlashQueueKey, "stakeSlashQueue",
-			collections.Uint64Key, collections.StringValue),
 		LockedRoots: collections.NewKeySet(sb, types.LockedRootsKey, "lockedRoots", collections.Uint64Key),
 		PostsByUpvotes: collections.NewKeySet(sb, types.PostsByUpvotesKey, "postsByUpvotes",
 			collections.PairKeyCodec(collections.Uint64Key, collections.Uint64Key)),
@@ -207,19 +186,6 @@ func NewKeeper(
 		ProposalAutoConfirmQueue: collections.NewKeySet(sb, types.ProposalAutoConfirmQueueKey, "proposalAutoConfirmQueue",
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
 
-		PostConvictionStake: collections.NewMap(sb, types.PostConvictionStakeKey, "postConvictionStake",
-			collections.Uint64Key, codec.CollValue[types.PostConvictionStake](cdc)),
-		PostConvictionStakeSeq: collections.NewSequence(sb, types.PostConvictionStakeSeqKey, "postConvictionStakeSequence"),
-		PostConvictionStakesByPost: collections.NewKeySet(sb, types.PostConvictionStakesByPostKey, "postConvictionStakesByPost",
-			collections.PairKeyCodec(collections.Uint64Key, collections.Uint64Key)),
-		PostConvictionStakesByStaker: collections.NewKeySet(sb, types.PostConvictionStakesByStakerKey, "postConvictionStakesByStaker",
-			collections.PairKeyCodec(collections.StringKey, collections.Uint64Key)),
-		ForumRepEpochCounter: collections.NewMap(sb, types.ForumRepEpochCounterKey, "forumRepEpochCounter",
-			collections.PairKeyCodec(collections.StringKey, collections.StringKey),
-			codec.CollValue[types.ForumRepEpochCounter](cdc)),
-		PostConvictionAccrualCursor: collections.NewItem(sb, types.PostConvictionAccrualCursorKey,
-			"postConvictionAccrualCursor", collections.Uint64Value),
-
 		PostsByRoot: collections.NewKeySet(sb, types.PostsByRootKey, "postsByRoot",
 			collections.PairKeyCodec(collections.Uint64Key, collections.Uint64Key)),
 		HideRecordExpiry: collections.NewKeySet(sb, types.HideRecordExpiryKey, "hideRecordExpiry",
@@ -227,10 +193,6 @@ func NewKeeper(
 		LockRecordExpiry: collections.NewKeySet(sb, types.LockRecordExpiryKey, "lockRecordExpiry",
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
 		MoveRecordExpiry: collections.NewKeySet(sb, types.MoveRecordExpiryKey, "moveRecordExpiry",
-			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
-		ReleasedStakesByPost: collections.NewKeySet(sb, types.ReleasedStakesByPostKey, "releasedStakesByPost",
-			collections.PairKeyCodec(collections.Uint64Key, collections.Uint64Key)),
-		ReleasedStakeGc: collections.NewKeySet(sb, types.ReleasedStakeGcKey, "releasedStakeGc",
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
 		TagPruneQueue: collections.NewMap(sb, types.TagPruneQueueKey, "tagPruneQueue",
 			collections.StringKey, collections.Uint64Value),

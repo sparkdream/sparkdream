@@ -372,6 +372,11 @@ func DefaultParams() Params {
 		MaxRoleRewardPerHolderPerEpoch: getMaxRoleRewardPerHolderPerEpoch(),
 		// One member's share of the season's initiative mint cap.
 		MaxMemberInitiativeRewardShare: DefaultMaxMemberInitiativeRewardShare,
+		// Content reputation (content_rep.go): what a conviction stake on a
+		// content item earns the item's author.
+		ContentRepPerDreamPerEpoch:     DefaultContentRepPerDreamPerEpoch,
+		MaxContentRepPerAuthorPerEpoch: DefaultMaxContentRepPerAuthorPerEpoch,
+		ContentRepMinAuthorBond:        DefaultContentRepMinAuthorBond,
 		// What a NEW or PROVISIONAL staker adds to external conviction; 1
 		// (no discount) in the test build.
 		NewMemberExternalConvictionWeight:         getNewMemberExternalConvictionWeight(),
@@ -676,6 +681,10 @@ func (p Params) Validate() error {
 	}
 	if err := ValidateEconomicLimits(p.MaxRoleRewardPerHolderPerEpoch, p.MaxMemberInitiativeRewardShare,
 		p.NewMemberExternalConvictionWeight, p.ProvisionalMemberExternalConvictionWeight); err != nil {
+		return err
+	}
+	if err := ValidateContentRepParams(p.ContentRepPerDreamPerEpoch, p.MaxContentRepPerAuthorPerEpoch,
+		p.ContentRepMinAuthorBond); err != nil {
 		return err
 	}
 	if p.MaxCuratorRewardPool.IsNil() || p.MaxCuratorRewardPool.IsNegative() {

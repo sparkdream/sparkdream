@@ -702,6 +702,160 @@ else
 fi
 
 # ========================================================================
+# TEST 15: an upheld challenge takes back the reputation the dream earned
+#
+# Backing a bonded dream earns its author per-tag reputation each rep epoch
+# (x/rep keeper/content_rep.go). The dream must carry at least
+# content_rep_min_author_bond, because an upheld content challenge is the
+# only verdict that can take that reputation back. Here bob (ESTABLISHED)
+# backs a bonded dream by alice, the dream earns, the challenger challenges
+# it, alice never answers, and the unanswered challenge is upheld at the
+# response deadline: the bond is burned and the reputation is gone.
+# ========================================================================
+echo "--- TEST 15: Upheld challenge claws back content reputation ---"
+
+CR_TAG="nullifier"  # a registered tag nothing else in this suite credits alice under
+CR_MIN_BOND=$($BINARY query rep params --output json 2>/dev/null | jq -r '.params.content_rep_min_author_bond // "0"')
+cr_forum_rep() {
+    $BINARY query rep get-member "$ALICE_ADDR" --output json 2>/dev/null \
+        | jq -r --arg t "$CR_TAG" '.member.forum_rep_per_tag[$t] // "0"'
+}
+cr_total() {
+    $BINARY query rep content-rep 4 "$1" --output json 2>/dev/null | jq -r '.total // "0"'
+}
+cr_gt() { awk -v a="$1" -v b="$2" 'BEGIN{exit !(a+0 > b+0)}'; }
+
+CR_OK=true
+CR_POST_ID=""
+if [ -z "$CR_MIN_BOND" ] || [ "$CR_MIN_BOND" == "0" ]; then
+    echo "  content_rep_min_author_bond is unset"
+    CR_OK=false
+else
+    TX_RES=$($BINARY tx blog create-post \
+        "Backed Dream for Clawback Test" \
+        "A bonded dream that earns its author reputation, then loses a challenge." \
+        --tags "$CR_TAG" \
+        --author-bond "$CR_MIN_BOND" \
+        --from alice \
+        --chain-id $CHAIN_ID \
+        --keyring-backend test \
+        --fees 50000${BOND_DENOM} \
+        --gas 500000 \
+        -y \
+        --output json 2>&1)
+    if submit_tx_and_wait "$TX_RES" && check_tx_success "$TX_RESULT"; then
+        CR_POST_ID=$(extract_event_value "$TX_RESULT" "blog.post.created" "post_id")
+        echo "  Bonded dream created: ID=$CR_POST_ID (bond $CR_MIN_BOND)"
+    else
+        echo "  Failed to create the bonded dream: $(echo "$TX_RESULT" | jq -r '.raw_log' 2>/dev/null)"
+        CR_OK=false
+    fi
+fi
+
+if [ "$CR_OK" == "true" ]; then
+    CR_REP_BEFORE=$(cr_forum_rep)
+    TX_RES=$($BINARY tx rep stake --gas 500000 \
+        "stake-target-blog-content" "$CR_POST_ID" "20000000" \
+        --from bob \
+        --chain-id $CHAIN_ID \
+        --keyring-backend test \
+        --fees 50000${BOND_DENOM} \
+        -y \
+        --output json 2>&1)
+    if ! submit_tx_and_wait "$TX_RES" || ! check_tx_success "$TX_RESULT"; then
+        echo "  bob could not back the dream: $(echo "$TX_RESULT" | jq -r '.raw_log' 2>/dev/null)"
+        CR_OK=false
+    fi
+fi
+
+if [ "$CR_OK" == "true" ]; then
+    # A stake earns from the second per-epoch pass that sees it (10-block
+    # epochs here), so poll for up to three epochs.
+    echo "  Waiting up to 240s for the dream to earn..."
+    CR_WAITED=0
+    while [ $CR_WAITED -lt 240 ] && ! cr_gt "$(cr_total "$CR_POST_ID")" "0"; do
+        sleep 6
+        CR_WAITED=$((CR_WAITED + 6))
+    done
+    CR_EARNED=$(cr_total "$CR_POST_ID")
+    CR_REP_EARNING=$(cr_forum_rep)
+    echo "  dream earned $CR_EARNED; alice forum_rep[$CR_TAG]: $CR_REP_BEFORE -> $CR_REP_EARNING"
+    if ! cr_gt "$CR_EARNED" "0" || ! cr_gt "$CR_REP_EARNING" "$CR_REP_BEFORE"; then
+        echo "  the bonded dream earned nothing within the wait"
+        CR_OK=false
+    fi
+fi
+
+if [ "$CR_OK" == "true" ]; then
+    TX_RES=$($BINARY tx rep challenge-content \
+        7 \
+        "$CR_POST_ID" \
+        "Backed dream does not hold up" \
+        "$MIN_CHALLENGE_STAKE" \
+        --evidence "https://example.com/evidence-clawback" \
+        --from challenger \
+        --chain-id $CHAIN_ID \
+        --keyring-backend test \
+        --fees 50000${BOND_DENOM} \
+        -y \
+        --output json 2>&1)
+    if submit_tx_and_wait "$TX_RES" && check_tx_success "$TX_RESULT"; then
+        CR_CHALLENGE_ID=$(extract_event_value "$TX_RESULT" "content_challenge_created" "content_challenge_id")
+        echo "  Challenge $CR_CHALLENGE_ID filed; alice does not answer"
+    else
+        echo "  Failed to challenge the dream: $(echo "$TX_RESULT" | jq -r '.raw_log' 2>/dev/null)"
+        CR_OK=false
+    fi
+fi
+
+if [ "$CR_OK" == "true" ]; then
+    # Unanswered, the challenge is upheld at the response deadline
+    # (challenge_response_deadline_epochs * epoch_blocks = ~10 blocks).
+    echo "  Waiting up to 180s for the unanswered challenge to be upheld..."
+    CR_WAITED=0
+    CR_STATUS=""
+    while [ $CR_WAITED -lt 180 ]; do
+        CR_STATUS=$($BINARY query rep get-content-challenge "$CR_CHALLENGE_ID" --output json 2>/dev/null \
+            | jq -r '.content_challenge.status // ""')
+        if [ "$CR_STATUS" == "CONTENT_CHALLENGE_STATUS_UPHELD" ]; then
+            break
+        fi
+        sleep 6
+        CR_WAITED=$((CR_WAITED + 6))
+    done
+    CR_TOTAL_AFTER=$(cr_total "$CR_POST_ID")
+    CR_REP_AFTER=$(cr_forum_rep)
+    CR_BOND_AFTER=$($BINARY query rep author-bond 7 "$CR_POST_ID" --output json 2>&1 | jq -r '.bond_amount // "0"' 2>/dev/null)
+    echo "  challenge status: $CR_STATUS; record total now $CR_TOTAL_AFTER; alice forum_rep[$CR_TAG] now $CR_REP_AFTER (was $CR_REP_BEFORE before the dream); bond now ${CR_BOND_AFTER:-0}"
+    if [ "$CR_STATUS" != "CONTENT_CHALLENGE_STATUS_UPHELD" ]; then
+        echo "  the challenge was not upheld"
+        CR_OK=false
+    fi
+    if cr_gt "$CR_TOTAL_AFTER" "0"; then
+        echo "  the dream's record survived the upheld challenge"
+        CR_OK=false
+    fi
+    # The upheld challenge also bars the dream from earning again.
+    CR_BARRED=$($BINARY query rep content-rep 4 "$CR_POST_ID" --output json 2>/dev/null | jq -r '.record.barred // false')
+    if [ "$CR_BARRED" != "true" ]; then
+        echo "  the dream is not barred after the upheld challenge (barred=$CR_BARRED)"
+        CR_OK=false
+    fi
+    # Everything the dream earned is taken back, so the tag is where it was
+    # before the dream was backed.
+    if cr_gt "$CR_REP_AFTER" "$CR_REP_BEFORE"; then
+        echo "  alice kept reputation the dream earned"
+        CR_OK=false
+    fi
+fi
+
+if [ "$CR_OK" == "true" ]; then
+    record_result "Upheld challenge claws back content reputation" "PASS"
+else
+    record_result "Upheld challenge claws back content reputation" "FAIL"
+fi
+
+# ========================================================================
 # SUMMARY
 # ========================================================================
 echo "============================================"

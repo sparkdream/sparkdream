@@ -524,6 +524,10 @@ if [ "$RUN_TESTS" = true ]; then
     # Content expiry tests (P3)
     run_test "Content Expiry Tests" "expiry_test.sh"
 
+    # Content reputation: backing a bonded dream earns its author rep.
+    # Before the rate limit tests, which leave posting accounts at their cap.
+    run_test "Content Reputation Tests" "content_rep_test.sh"
+
     # Rate limit tests (P1)
     run_test "Rate Limit Tests" "rate_limit_test.sh"
 fi

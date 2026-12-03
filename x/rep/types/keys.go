@@ -397,4 +397,18 @@ var (
 	// the window closes unappealed. Removed when an appeal is filed (the
 	// record then lives until the appeal's terminal outcome).
 	MemberActionRestorationExpiryKey = collections.NewPrefix("memberActionRestoration/expiry/")
+	// ContentRepRecordKey: (content conviction target type, content id) ->
+	// the reputation that content earned its author this season, per tag
+	// (keeper/content_rep.go).
+	ContentRepRecordKey = collections.NewPrefix("contentRep/record/")
+	// ContentRepAuthorCounterKey: canonical author -> content reputation
+	// credited in one rep epoch, the per-author cap counter.
+	ContentRepAuthorCounterKey = collections.NewPrefix("contentRep/authorCounter/")
+	// ContentRepPassStartKey: block time (unix seconds) the latest per-epoch
+	// stake pass started. ContentRepCutoffKey: the creation time up to which
+	// the pass in flight counts a stake, which is the start of the pass
+	// before it, so a stake earns reputation only once it has been held for
+	// a whole epoch.
+	ContentRepPassStartKey = collections.NewPrefix("contentRep/passStart")
+	ContentRepCutoffKey    = collections.NewPrefix("contentRep/cutoff")
 )

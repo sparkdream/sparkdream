@@ -27,8 +27,6 @@ const (
 	opsMaxRenewalPeriod      = int64(90 * 86400)  // 90 days
 	opsMaxUnhideWindow       = int64(7 * 86400)   // 7 days
 	opsMinRoleCooldown       = int64(86400)       // 1 day (unbond / demotion)
-	opsMinConvictionLock     = int64(86400)       // 1 day
-	opsMaxConvictionLock     = int64(90 * 86400)  // 90 days
 	opsMinProposalTimeout    = int64(3600)        // 1 hour
 	opsMaxProposalTimeout    = int64(30 * 86400)  // 30 days
 	opsMaxCancellationFeePct = uint64(50)
@@ -36,14 +34,11 @@ const (
 )
 
 var (
-	opsMinSentinelBond      = math.NewInt(100_000_000)     // 100 DREAM
-	opsMaxSentinelBond      = math.NewInt(100_000_000_000) // 100,000 DREAM
-	opsMinSentinelSlash     = math.NewInt(1_000_000)       // 1 DREAM
-	opsMaxCurationReward    = math.NewInt(50_000_000)      // 50 DREAM
-	opsMaxStreamRate        = math.LegacyOneDec()          // rep per DREAM per day
-	opsMaxForumRepPerEpoch  = math.LegacyNewDec(100)
-	opsMaxAuthorRepSlash    = math.LegacyNewDec(100)
-	opsMaxConvictionMinimum = math.NewInt(10_000_000_000) // 10,000 DREAM
+	opsMinSentinelBond   = math.NewInt(100_000_000)     // 100 DREAM
+	opsMaxSentinelBond   = math.NewInt(100_000_000_000) // 100,000 DREAM
+	opsMinSentinelSlash  = math.NewInt(1_000_000)       // 1 DREAM
+	opsMaxCurationReward = math.NewInt(50_000_000)      // 50 DREAM
+	opsMaxAuthorRepSlash = math.LegacyNewDec(100)
 )
 
 // ValidateCommitteeBounds checks the operational params against the compiled
@@ -102,9 +97,6 @@ func (p ForumOperationalParams) ValidateCommitteeBounds() error {
 	if p.SentinelDemotionCooldown < clockFloor(opsMinRoleCooldown) {
 		return fmt.Errorf("sentinel_demotion_cooldown must be >= %d: %d", opsMinRoleCooldown, p.SentinelDemotionCooldown)
 	}
-	if err := boundInt64("post_conviction_lock_seconds", p.PostConvictionLockSeconds, clockFloor(opsMinConvictionLock), opsMaxConvictionLock); err != nil {
-		return err
-	}
 	if err := boundInt64("accept_proposal_timeout", p.AcceptProposalTimeout, clockFloor(opsMinProposalTimeout), opsMaxProposalTimeout); err != nil {
 		return err
 	}
@@ -122,15 +114,6 @@ func (p ForumOperationalParams) ValidateCommitteeBounds() error {
 	}
 	if !p.CurationDreamReward.IsNil() && p.CurationDreamReward.GT(opsMaxCurationReward) {
 		return fmt.Errorf("curation_dream_reward must be <= %s: %s", opsMaxCurationReward, p.CurationDreamReward)
-	}
-	if !p.MinPostConvictionStake.IsNil() && p.MinPostConvictionStake.GT(opsMaxConvictionMinimum) {
-		return fmt.Errorf("min_post_conviction_stake must be <= %s: %s", opsMaxConvictionMinimum, p.MinPostConvictionStake)
-	}
-	if !p.PostConvictionStreamRatePerBlock.IsNil() && p.PostConvictionStreamRatePerBlock.GT(opsMaxStreamRate) {
-		return fmt.Errorf("post_conviction_stream_rate_per_block must be <= %s: %s", opsMaxStreamRate, p.PostConvictionStreamRatePerBlock)
-	}
-	if !p.MaxForumRepPerTagPerEpoch.IsNil() && p.MaxForumRepPerTagPerEpoch.GT(opsMaxForumRepPerEpoch) {
-		return fmt.Errorf("max_forum_rep_per_tag_per_epoch must be <= %s: %s", opsMaxForumRepPerEpoch, p.MaxForumRepPerTagPerEpoch)
 	}
 	if !p.AuthorRepSlash.IsNil() && p.AuthorRepSlash.GT(opsMaxAuthorRepSlash) {
 		return fmt.Errorf("author_rep_slash must be <= %s: %s", opsMaxAuthorRepSlash, p.AuthorRepSlash)

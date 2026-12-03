@@ -55,6 +55,11 @@ type RepKeeper interface {
 	GetContentStakes(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64) ([]reptypes.Stake, error)
 	CreateAuthorBond(ctx context.Context, author sdk.AccAddress, targetType reptypes.StakeTargetType, targetID uint64, amount math.Int) (uint64, error)
 	SlashAuthorBond(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64) error
+	// ClawBackContentRep takes back the reputation a post's or reply's
+	// conviction stakes earned its author (x/rep keeper/content_rep.go).
+	// Called when the author deletes it: deleted content forfeits what it
+	// earned.
+	ClawBackContentRep(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64) error
 	GetAuthorBond(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64) (reptypes.Stake, error)
 
 	// Initiative reference validation and linking for conviction propagation

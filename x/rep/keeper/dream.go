@@ -231,14 +231,23 @@ func (k Keeper) decayStakesBatch(ctx context.Context, from uint64, budget int, e
 	if err != nil {
 		return from, false, err
 	}
-	stakedRate := params.StakedDecayRate
-	if stakedRate.IsNil() || !stakedRate.IsPositive() {
-		return from, true, nil
-	}
 	if epochs == 0 {
 		epochs = 1
 	}
-	multiplier := math.LegacyOneDec().Sub(stakedRate).Power(epochs)
+	// The walk also feeds content reputation (content_rep.go), so it runs
+	// with either of the two on; with decay off the stakes are only read.
+	stakedRate := params.StakedDecayRate
+	decayOn := !stakedRate.IsNil() && stakedRate.IsPositive()
+	contentRepOn := params.ContentRepEnabled()
+	if !decayOn && !contentRepOn {
+		return from, true, nil
+	}
+	multiplier := math.LegacyOneDec()
+	if decayOn {
+		multiplier = math.LegacyOneDec().Sub(stakedRate).Power(epochs)
+	}
+	// Content conviction stakes of this batch, as they stood before decay.
+	var contentStakes []types.Stake
 
 	currentEpoch := epochAt(ctx, params)
 
@@ -310,12 +319,15 @@ func (k Keeper) decayStakesBatch(ctx context.Context, from uint64, budget int, e
 			//
 			// updateStakePoolTotals routes these to adjustMemberContentStaked,
 			// so the per-member content aggregate moves in lockstep.
+			if contentRepOn && !stake.Amount.IsNil() && stake.Amount.IsPositive() {
+				contentStakes = append(contentStakes, stake)
+			}
 
 		default:
 			// Author bonds keep face value: slashable escrow cannot erode.
 			return false, nil
 		}
-		if stake.Amount.IsNil() || !stake.Amount.IsPositive() {
+		if !decayOn || stake.Amount.IsNil() || !stake.Amount.IsPositive() {
 			return false, nil
 		}
 
@@ -355,6 +367,13 @@ func (k Keeper) decayStakesBatch(ctx context.Context, from uint64, budget int, e
 	})
 	if err != nil {
 		return from, false, err
+	}
+
+	// Content reputation for the content stakes of this batch. Best effort:
+	// it runs in its own cache context and a failure is logged, never
+	// returned, so it cannot hold up decay.
+	if len(contentStakes) > 0 {
+		k.accrueContentRepBestEffort(ctx, params, contentStakes)
 	}
 
 	for _, d := range pending {

@@ -74,6 +74,10 @@ type RepKeeper interface {
 	SlashAuthorBond(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64) error
 	GetAuthorBond(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64) (reptypes.Stake, error)
 
+	// ClawBackContentRep takes back the reputation a collection's conviction
+	// stakes earned its owner (x/rep keeper/content_rep.go). Called when a
+	// hide on the collection stands.
+	ClawBackContentRep(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64) error
 	// RestoreAuthorBond is the inverse of SlashAuthorBond, used by the
 	// sentinel self-correct path (MsgUnhideContent). Mints the snapshotted
 	// amount back to the author and re-locks it as a fresh bond. Idempotent

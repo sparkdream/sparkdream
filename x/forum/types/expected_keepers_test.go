@@ -180,10 +180,10 @@ func (stubRepKeeper) CurrentSentinelRewardEpoch(context.Context) uint64 { return
 func (stubRepKeeper) DeductReputation(context.Context, sdk.AccAddress, string, math.LegacyDec) error {
 	return nil
 }
-func (stubRepKeeper) AddForumRep(context.Context, sdk.AccAddress, string, math.LegacyDec) error {
+func (stubRepKeeper) ClawBackContentRep(context.Context, reptypes.StakeTargetType, uint64) error {
 	return nil
 }
-func (stubRepKeeper) DeductForumRep(context.Context, sdk.AccAddress, string, math.LegacyDec) error {
+func (stubRepKeeper) AdoptContentRep(context.Context, reptypes.StakeTargetType, uint64, string, map[string]math.LegacyDec) error {
 	return nil
 }
 func (stubRepKeeper) IssueWarning(context.Context, string, string, string, []uint64) error {

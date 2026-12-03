@@ -31,7 +31,6 @@ import (
 
 	blogtypes "sparkdream/x/blog/types"
 	federationtypes "sparkdream/x/federation/types"
-	forumtypes "sparkdream/x/forum/types"
 	reptypes "sparkdream/x/rep/types"
 	seasontypes "sparkdream/x/season/types"
 	servicetypes "sparkdream/x/service/types"
@@ -277,9 +276,6 @@ func TestAppImportExport(t *testing.T) {
 			reptypes.SubmittedCheckCursorKey,  // rolling SUBMITTED-initiative check cursor
 			reptypes.RoleBondSweepEpochKey,    // idle-bond sweep marker: an import restarts the count at its own epoch, so nobody is charged for an epoch the sweep did not watch (SweepRoleBonds)
 			[]byte("due/"),                    // lazily drained deadline queues: import enqueues live records only; a stale entry left by an early resolution is dropped
-		},
-		forumtypes.StoreKey: {
-			forumtypes.PostConvictionAccrualCursorKey, // rolling accrual cursor; restarts from stake 0
 		},
 		federationtypes.StoreKey: {
 			[]byte("fed/rate/"), // sliding-window and per-block rate counters restart at import

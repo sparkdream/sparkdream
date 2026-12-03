@@ -500,3 +500,41 @@ func TestHasActiveContentChallenge_NoneExists(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, hasActive)
 }
+
+// An upheld challenge takes back the reputation the challenged content's
+// conviction stakes earned its author; a rejected one leaves it.
+func TestContentChallengeVerdict_ContentRep(t *testing.T) {
+	blog := types.StakeTargetType_STAKE_TARGET_BLOG_CONTENT
+	bond := types.StakeTargetType_STAKE_TARGET_BLOG_AUTHOR_BOND
+	earned := map[string]math.LegacyDec{"golang": math.LegacyNewDec(3)}
+
+	for _, uphold := range []bool{true, false} {
+		f, authorAddr, challengerAddr := setupContentChallengeFixture(t)
+		k := f.keeper
+		// The bonded post (id 1) earned its author 3 reputation, on top of 2
+		// from elsewhere.
+		require.NoError(t, k.AddForumRep(f.ctx, authorAddr, "golang", math.LegacyNewDec(5)))
+		require.NoError(t, k.AdoptContentRep(f.ctx, blog, 1, authorAddr.String(), earned))
+
+		ccID, err := k.CreateContentChallenge(f.ctx, challengerAddr, bond, 1, "Inaccurate", nil, math.NewInt(100000000))
+		require.NoError(t, err)
+
+		if uphold {
+			require.NoError(t, k.UpholdContentChallenge(f.ctx, ccID))
+			require.True(t, math.LegacyNewDec(2).Equal(k.GetForumRep(f.ctx, authorAddr, "golang")),
+				"an upheld challenge takes back what the post earned, and only that")
+			record, found, err := k.GetContentRepRecord(f.ctx, blog, 1)
+			require.NoError(t, err)
+			require.True(t, found)
+			require.True(t, record.Barred, "the post is barred from earning again")
+			require.Empty(t, record.Amounts)
+		} else {
+			require.NoError(t, k.RejectContentChallenge(f.ctx, ccID))
+			require.True(t, math.LegacyNewDec(5).Equal(k.GetForumRep(f.ctx, authorAddr, "golang")),
+				"a rejected challenge leaves the reputation")
+			_, found, err := k.GetContentRepRecord(f.ctx, blog, 1)
+			require.NoError(t, err)
+			require.True(t, found)
+		}
+	}
+}

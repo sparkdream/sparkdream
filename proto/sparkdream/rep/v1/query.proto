@@ -4,12 +4,14 @@ package sparkdream.rep.v1;
 
 import "amino/amino.proto";
 import "cosmos/base/query/v1beta1/pagination.proto";
+import "cosmos_proto/cosmos.proto";
 import "gogoproto/gogo.proto";
 import "google/api/annotations.proto";
 import "sparkdream/rep/v1/acceptance_criteria.proto";
 import "sparkdream/rep/v1/bonded_role.proto";
 import "sparkdream/rep/v1/challenge.proto";
 import "sparkdream/rep/v1/content_challenge.proto";
+import "sparkdream/rep/v1/content_rep.proto";
 import "sparkdream/rep/v1/gov_action_appeal.proto";
 import "sparkdream/rep/v1/initiative.proto";
 import "sparkdream/rep/v1/initiative_bounty.proto";
@@ -248,6 +250,12 @@ service Query {
   // ContentConviction queries the total conviction score for a content item
   rpc ContentConviction(QueryContentConvictionRequest) returns (QueryContentConvictionResponse) {
     option (google.api.http).get = "/sparkdream/rep/v1/content_conviction/{target_type}/{target_id}";
+  }
+
+  // ContentRep queries the reputation the conviction stakes on a content
+  // item have earned its author this season, per tag.
+  rpc ContentRep(QueryContentRepRequest) returns (QueryContentRepResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/content_rep/{target_type}/{target_id}";
   }
 
   // AuthorBond queries the author bond for a content item
@@ -1971,4 +1979,25 @@ message SponsorshipReclaimStatus {
   // False whenever the initiative is not OPEN, regardless of height: an
   // assignee is working on the strength of the sponsorship.
   bool reclaimable = 4;
+}
+
+// QueryContentRepRequest defines the request for the reputation a content
+// item earned its author.
+message QueryContentRepRequest {
+  uint64 target_type = 1; // StakeTargetType (4=BLOG_CONTENT, 5=FORUM_CONTENT, 6=COLLECTION_CONTENT, 11=BLOG_REPLY_CONTENT)
+  uint64 target_id = 2; // Content ID (post ID, reply ID, collection ID)
+}
+
+// QueryContentRepResponse defines the response for the reputation a content
+// item earned its author.
+message QueryContentRepResponse {
+  // record is the stored record; empty (no author, no amounts) when the
+  // content has earned nothing this season.
+  ContentRepRecord record = 1 [(gogoproto.nullable) = false];
+  // total is the sum of record.amounts.
+  string total = 2 [
+    (cosmos_proto.scalar) = "cosmos.Dec",
+    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
+    (gogoproto.nullable) = false
+  ];
 }

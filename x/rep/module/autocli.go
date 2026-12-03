@@ -560,6 +560,12 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Short:          "Show the SPARK sponsors escrowed against an initiative for its assignee",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "initiative_id"}},
 				},
+				{
+					RpcMethod:      "ContentRep",
+					Use:            "content-rep [target-type] [target-id]",
+					Short:          "Show the reputation the conviction stakes on a content item earned its author this season",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "target_type"}, {ProtoField: "target_id"}},
+				},
 			},
 		},
 		Tx: &autocliv1.ServiceCommandDescriptor{

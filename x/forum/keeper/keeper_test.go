@@ -204,13 +204,14 @@ type mockRepKeeper struct {
 	// mintDreamErr, when set, makes MintDREAM fail (exercises reward-failure paths).
 	mintDreamErr error
 
-	// forumRepBalances tracks per-(addr, tag) forum rep credited via
-	// AddForumRep so the conviction-stake accrual test can assert exact
-	// values. DeductForumRep deducts and floors at zero.
-	forumRepBalances map[string]math.LegacyDec
-	// forumRepDeductCalls observes DeductForumRep invocations for the
-	// hide-finalization slash test.
-	forumRepDeductCalls []mockDeductCall
+	// clawBackCalls observes ClawBackContentRep invocations (a hide that
+	// stands takes back the reputation the post's stakes earned).
+	clawBackCalls []mockContentRepCall
+	// adoptCalls observes AdoptContentRep invocations (the v3 migration
+	// carrying over what retired stakes had credited).
+	adoptCalls []mockContentRepCall
+	// unlockDreamErr, when set, makes UnlockDREAM fail for that address.
+	unlockDreamErr map[string]error
 	// burnDreamCalls observes BurnDREAM invocations so the slash test can
 	// assert the staker's portion was burned.
 	burnDreamCalls []mockBurnDreamCall
@@ -232,10 +233,6 @@ type mockLockDreamCall struct {
 type mockMintDreamCall struct {
 	Addr   string
 	Amount math.Int
-}
-
-func forumRepKey(addr, tag string) string {
-	return addr + "|" + tag
 }
 
 type mockDeductCall struct {
@@ -337,6 +334,9 @@ func (m *mockRepKeeper) LockDREAM(ctx context.Context, addr sdk.AccAddress, amou
 }
 
 func (m *mockRepKeeper) UnlockDREAM(ctx context.Context, addr sdk.AccAddress, amount math.Int) error {
+	if err := m.unlockDreamErr[addr.String()]; err != nil {
+		return err
+	}
 	m.unlockDreamCalls = append(m.unlockDreamCalls, mockLockDreamCall{Addr: addr.String(), Amount: amount})
 	return nil
 }
@@ -729,33 +729,21 @@ func (m *mockRepKeeper) DeductReputation(_ context.Context, addr sdk.AccAddress,
 	return nil
 }
 
-func (m *mockRepKeeper) AddForumRep(_ context.Context, addr sdk.AccAddress, tag string, amount math.LegacyDec) error {
-	if m.forumRepBalances == nil {
-		m.forumRepBalances = make(map[string]math.LegacyDec)
-	}
-	key := forumRepKey(addr.String(), tag)
-	prior, ok := m.forumRepBalances[key]
-	if !ok {
-		prior = math.LegacyZeroDec()
-	}
-	m.forumRepBalances[key] = prior.Add(amount)
+// mockContentRepCall records one ClawBackContentRep or AdoptContentRep call.
+type mockContentRepCall struct {
+	TargetType reptypes.StakeTargetType
+	TargetID   uint64
+	Author     string
+	Amounts    map[string]math.LegacyDec
+}
+
+func (m *mockRepKeeper) ClawBackContentRep(_ context.Context, targetType reptypes.StakeTargetType, targetID uint64) error {
+	m.clawBackCalls = append(m.clawBackCalls, mockContentRepCall{TargetType: targetType, TargetID: targetID})
 	return nil
 }
 
-func (m *mockRepKeeper) DeductForumRep(_ context.Context, addr sdk.AccAddress, tag string, amount math.LegacyDec) error {
-	m.forumRepDeductCalls = append(m.forumRepDeductCalls, mockDeductCall{
-		Addr: addr.String(), Tag: tag, Amount: amount,
-	})
-	if m.forumRepBalances != nil {
-		key := forumRepKey(addr.String(), tag)
-		if prior, ok := m.forumRepBalances[key]; ok {
-			next := prior.Sub(amount)
-			if next.IsNegative() {
-				next = math.LegacyZeroDec()
-			}
-			m.forumRepBalances[key] = next
-		}
-	}
+func (m *mockRepKeeper) AdoptContentRep(_ context.Context, targetType reptypes.StakeTargetType, targetID uint64, author string, amounts map[string]math.LegacyDec) error {
+	m.adoptCalls = append(m.adoptCalls, mockContentRepCall{TargetType: targetType, TargetID: targetID, Author: author, Amounts: amounts})
 	return nil
 }
 

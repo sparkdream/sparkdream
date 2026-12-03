@@ -204,45 +204,11 @@ var (
 	// contributors without zeroing a marginal one in a single bad post.
 	DefaultAuthorRepSlash = math.LegacyNewDec(5)
 
-	// DefaultMinPostConvictionStake is the minimum DREAM (in uDREAM) required
-	// to open a PostConvictionStake. 10 DREAM = 10_000_000 uDREAM floors out
-	// sybil dust stakes that would otherwise farm the per-tag epoch cap with
-	// many tiny accounts.
-	DefaultMinPostConvictionStake = math.NewInt(10_000_000)
-
-	// DefaultPostConvictionRepPerDreamPerDay is the per-DREAM-per-day rep
-	// accrual rate. 0.05 means a 10-DREAM stake held for 14 days accrues
-	// 10 * 14 * 0.05 = 7 forum-rep total, split across the post's tags.
-	// Sized so a meaningful endorsement nudges ESTABLISHED admission but
-	// no single stake catapults anyone there.
-	DefaultPostConvictionRepPerDreamPerDay = math.LegacyMustNewDecFromStr("0.05")
-
-	// DefaultMaxForumRepPerTagPerEpoch caps per-(author, tag) forum-rep
-	// accrual per UTC day. 5.0 lets a popular post saturate the cap from a
-	// few coordinated stakers without enabling unbounded farming. Excess is
-	// silently dropped (no error, no refund) per the spec — honest stakers
-	// cannot foresee saturation.
-	DefaultMaxForumRepPerTagPerEpoch = math.LegacyNewDec(5)
-
 	// DefaultCurationDreamReward is the DREAM minted to a sentinel when their
 	// accepted-reply proposal is confirmed (by the author or via auto-confirm).
 	// 5 DREAM = 5_000_000 uDREAM — a modest reward for surfacing the best answer,
 	// well below the moderation slash so curation stays a low-stakes nudge.
 	DefaultCurationDreamReward = math.NewInt(5_000_000)
-)
-
-const (
-	// DefaultPostConvictionLockSeconds is the default DREAM-lock window for
-	// a PostConvictionStake. 14 days mirrors common slash-cooldown windows
-	// elsewhere in the protocol and is long enough that the staker has real
-	// skin in the game while the hide-appeal window completes.
-	DefaultPostConvictionLockSeconds = int64(14 * 86400)
-
-	// DefaultPostConvictionStakerSlashBps is the staker slash applied (in
-	// basis points) when SlashStakesForPost runs on a confirmed hide.
-	// 25% of locked DREAM is burned — meaningful skin in the game without
-	// being so punitive that ESTABLISHED+ members refuse to stake.
-	DefaultPostConvictionStakerSlashBps = uint64(2500)
 )
 
 // NewParams creates a new Params instance.
@@ -298,11 +264,6 @@ func NewParams() Params {
 		LockBondMultiplier:                     DefaultLockBondMultiplier,
 		LockBackingAmount:                      DefaultLockBackingAmount.String(),
 		LockMinRepTier:                         DefaultMinRepTierThreadLock,
-		MinPostConvictionStake:                 DefaultMinPostConvictionStake,
-		PostConvictionLockSeconds:              DefaultPostConvictionLockSeconds,
-		PostConvictionStreamRatePerBlock:       DefaultPostConvictionRepPerDreamPerDay,
-		MaxForumRepPerTagPerEpoch:              DefaultMaxForumRepPerTagPerEpoch,
-		PostConvictionStakerSlashBps:           DefaultPostConvictionStakerSlashBps,
 		CurationDreamReward:                    DefaultCurationDreamReward,
 		AcceptProposalTimeout:                  DefaultAcceptProposalTimeout,
 		MaxAcceptProposalsPerSentinelPerThread: DefaultMaxAcceptProposalsPerSentinelPerThread,
@@ -360,21 +321,6 @@ func (p Params) Validate() error {
 	}
 	if !p.AuthorRepSlash.IsNil() && p.AuthorRepSlash.IsNegative() {
 		return fmt.Errorf("author_rep_slash cannot be negative: %s", p.AuthorRepSlash)
-	}
-	if !p.MinPostConvictionStake.IsNil() && p.MinPostConvictionStake.IsNegative() {
-		return fmt.Errorf("min_post_conviction_stake cannot be negative: %s", p.MinPostConvictionStake)
-	}
-	if p.PostConvictionLockSeconds < 0 {
-		return fmt.Errorf("post_conviction_lock_seconds cannot be negative: %d", p.PostConvictionLockSeconds)
-	}
-	if !p.PostConvictionStreamRatePerBlock.IsNil() && p.PostConvictionStreamRatePerBlock.IsNegative() {
-		return fmt.Errorf("post_conviction_stream_rate_per_block cannot be negative: %s", p.PostConvictionStreamRatePerBlock)
-	}
-	if !p.MaxForumRepPerTagPerEpoch.IsNil() && p.MaxForumRepPerTagPerEpoch.IsNegative() {
-		return fmt.Errorf("max_forum_rep_per_tag_per_epoch cannot be negative: %s", p.MaxForumRepPerTagPerEpoch)
-	}
-	if p.PostConvictionStakerSlashBps > 10000 {
-		return fmt.Errorf("post_conviction_staker_slash_bps must be <= 10000: %d", p.PostConvictionStakerSlashBps)
 	}
 	if !p.CurationDreamReward.IsNil() && p.CurationDreamReward.IsNegative() {
 		return fmt.Errorf("curation_dream_reward cannot be negative: %s", p.CurationDreamReward)
@@ -520,11 +466,6 @@ func DefaultForumOperationalParams() ForumOperationalParams {
 		MaxSentinelLocksPerEpoch:               DefaultMaxSentinelLocksPerEpoch,
 		MaxSentinelMovesPerEpoch:               DefaultMaxSentinelMovesPerEpoch,
 		SentinelSlashAmount:                    math.NewInt(DefaultSentinelSlashAmount).String(),
-		MinPostConvictionStake:                 DefaultMinPostConvictionStake,
-		PostConvictionLockSeconds:              DefaultPostConvictionLockSeconds,
-		PostConvictionStreamRatePerBlock:       DefaultPostConvictionRepPerDreamPerDay,
-		MaxForumRepPerTagPerEpoch:              DefaultMaxForumRepPerTagPerEpoch,
-		PostConvictionStakerSlashBps:           DefaultPostConvictionStakerSlashBps,
 		CurationDreamReward:                    DefaultCurationDreamReward,
 		AcceptProposalTimeout:                  DefaultAcceptProposalTimeout,
 		MaxAcceptProposalsPerSentinelPerThread: DefaultMaxAcceptProposalsPerSentinelPerThread,
@@ -558,21 +499,6 @@ func (p ForumOperationalParams) Validate() error {
 	}
 	if !p.AuthorRepSlash.IsNil() && p.AuthorRepSlash.IsNegative() {
 		return fmt.Errorf("author_rep_slash cannot be negative: %s", p.AuthorRepSlash)
-	}
-	if !p.MinPostConvictionStake.IsNil() && p.MinPostConvictionStake.IsNegative() {
-		return fmt.Errorf("min_post_conviction_stake cannot be negative: %s", p.MinPostConvictionStake)
-	}
-	if p.PostConvictionLockSeconds < 0 {
-		return fmt.Errorf("post_conviction_lock_seconds cannot be negative: %d", p.PostConvictionLockSeconds)
-	}
-	if !p.PostConvictionStreamRatePerBlock.IsNil() && p.PostConvictionStreamRatePerBlock.IsNegative() {
-		return fmt.Errorf("post_conviction_stream_rate_per_block cannot be negative: %s", p.PostConvictionStreamRatePerBlock)
-	}
-	if !p.MaxForumRepPerTagPerEpoch.IsNil() && p.MaxForumRepPerTagPerEpoch.IsNegative() {
-		return fmt.Errorf("max_forum_rep_per_tag_per_epoch cannot be negative: %s", p.MaxForumRepPerTagPerEpoch)
-	}
-	if p.PostConvictionStakerSlashBps > 10000 {
-		return fmt.Errorf("post_conviction_staker_slash_bps must be <= 10000: %d", p.PostConvictionStakerSlashBps)
 	}
 	if !p.CurationDreamReward.IsNil() && p.CurationDreamReward.IsNegative() {
 		return fmt.Errorf("curation_dream_reward cannot be negative: %s", p.CurationDreamReward)
@@ -678,11 +604,6 @@ func (p Params) ApplyOperationalParams(op ForumOperationalParams) Params {
 	// NB: lock_bond_multiplier / lock_backing_amount / lock_min_rep_tier are
 	// governance-only (Params) and are deliberately NOT copied from the
 	// operational params, so an Operations-Committee update leaves them intact.
-	p.MinPostConvictionStake = op.MinPostConvictionStake
-	p.PostConvictionLockSeconds = op.PostConvictionLockSeconds
-	p.PostConvictionStreamRatePerBlock = op.PostConvictionStreamRatePerBlock
-	p.MaxForumRepPerTagPerEpoch = op.MaxForumRepPerTagPerEpoch
-	p.PostConvictionStakerSlashBps = op.PostConvictionStakerSlashBps
 	p.CurationDreamReward = op.CurationDreamReward
 	p.AcceptProposalTimeout = op.AcceptProposalTimeout
 	p.MaxAcceptProposalsPerSentinelPerThread = op.MaxAcceptProposalsPerSentinelPerThread
@@ -734,11 +655,6 @@ func (p Params) ExtractOperationalParams() ForumOperationalParams {
 		MaxSentinelLocksPerEpoch:               p.MaxSentinelLocksPerEpoch,
 		MaxSentinelMovesPerEpoch:               p.MaxSentinelMovesPerEpoch,
 		SentinelSlashAmount:                    p.SentinelSlashAmount,
-		MinPostConvictionStake:                 p.MinPostConvictionStake,
-		PostConvictionLockSeconds:              p.PostConvictionLockSeconds,
-		PostConvictionStreamRatePerBlock:       p.PostConvictionStreamRatePerBlock,
-		MaxForumRepPerTagPerEpoch:              p.MaxForumRepPerTagPerEpoch,
-		PostConvictionStakerSlashBps:           p.PostConvictionStakerSlashBps,
 		CurationDreamReward:                    p.CurationDreamReward,
 		AcceptProposalTimeout:                  p.AcceptProposalTimeout,
 		MaxAcceptProposalsPerSentinelPerThread: p.MaxAcceptProposalsPerSentinelPerThread,

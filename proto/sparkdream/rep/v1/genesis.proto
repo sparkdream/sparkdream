@@ -8,6 +8,7 @@ import "gogoproto/gogo.proto";
 import "sparkdream/rep/v1/bonded_role.proto";
 import "sparkdream/rep/v1/challenge.proto";
 import "sparkdream/rep/v1/content_challenge.proto";
+import "sparkdream/rep/v1/content_rep.proto";
 import "sparkdream/rep/v1/gov_action_appeal.proto";
 import "sparkdream/rep/v1/initiative.proto";
 import "sparkdream/rep/v1/initiative_bounty.proto";
@@ -157,6 +158,11 @@ message GenesisState {
   // dropping them on import would strand the escrow with nothing able to pay
   // or refund it.
   repeated InitiativeSponsorship initiative_sponsorship_list = 56 [(gogoproto.nullable) = false];
+  // Content reputation: what each content item earned its author this
+  // season (the amounts a standing verdict takes back) and each author's
+  // credit in the current rep epoch (the per-author cap counter).
+  repeated ContentRepRecord content_rep_record_list = 57 [(gogoproto.nullable) = false];
+  repeated ContentRepAuthorCounter content_rep_author_counter_list = 58 [(gogoproto.nullable) = false];
 }
 
 // TagBudgetAwarderEpochSpend is the amount awarder awarded from budget_id in
@@ -213,6 +219,13 @@ message EconomicState {
   string decay_pass_member_cursor = 17;
   bool decay_pass_stake_phase = 18;
   uint64 decay_pass_stake_cursor = 19;
+  // Content reputation is credited by the same pass, to stakes that were
+  // already there when the previous pass started. content_rep_pass_start is
+  // the block time (unix seconds) the latest pass started and
+  // content_rep_cutoff the time the pass in flight counts stakes up to; 0
+  // when no pass has run.
+  int64 content_rep_pass_start = 20;
+  int64 content_rep_cutoff = 21;
 }
 
 // GiftRecordEntry is one (sender, recipient) lifetime gift ledger, flattened

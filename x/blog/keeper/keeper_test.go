@@ -83,6 +83,10 @@ func (m *mockIdentityKeeper) DreamDenom(_ context.Context) string { return "udre
 
 // mockRepKeeper implements types.RepKeeper for testing
 type mockRepKeeper struct {
+	// clawBackContentRepCalls records ClawBackContentRep invocations;
+	// clawBackContentRepErr, when set, makes it fail.
+	clawBackContentRepCalls          []clawBackContentRepCall
+	clawBackContentRepErr            error
 	AllAddressesOfFn                 func(member string) []string
 	IsActiveMemberFn                 func(ctx context.Context, addr sdk.AccAddress) bool
 	GetTrustLevelFn                  func(ctx context.Context, addr sdk.AccAddress) (reptypes.TrustLevel, error)
@@ -184,6 +188,17 @@ func (m *mockRepKeeper) CreateAuthorBond(ctx context.Context, author sdk.AccAddr
 		return m.CreateAuthorBondFn(ctx, author, targetType, targetID, amount)
 	}
 	return 1, nil
+}
+
+// clawBackContentRepCall records one ClawBackContentRep invocation.
+type clawBackContentRepCall struct {
+	targetType reptypes.StakeTargetType
+	targetID   uint64
+}
+
+func (m *mockRepKeeper) ClawBackContentRep(_ context.Context, targetType reptypes.StakeTargetType, targetID uint64) error {
+	m.clawBackContentRepCalls = append(m.clawBackContentRepCalls, clawBackContentRepCall{targetType: targetType, targetID: targetID})
+	return m.clawBackContentRepErr
 }
 
 func (m *mockRepKeeper) SlashAuthorBond(ctx context.Context, targetType reptypes.StakeTargetType, targetID uint64) error {

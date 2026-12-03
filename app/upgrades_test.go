@@ -366,7 +366,8 @@ func TestForumCategoryIndexUpgradePrunes(t *testing.T) {
 
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
-	require.Equal(t, uint64(2), after[forumtypes.ModuleName])
+	// RunMigrations goes on to v3: the post conviction stakes are retired.
+	require.Equal(t, uint64(3), after[forumtypes.ModuleName])
 }
 
 // forum-category-index on a chain at x/commons v4 runs the v4 -> v5
@@ -449,8 +450,11 @@ func TestUpgradeSetsRoleBondLimits(t *testing.T) {
 	require.NoError(t, err)
 	for _, name := range modules {
 		want := uint64(2)
-		if name == reptypes.ModuleName {
+		switch name {
+		case reptypes.ModuleName:
 			want = 3 // RunMigrations goes on to v3: the epoch_blocks copy
+		case forumtypes.ModuleName:
+			want = 3 // and to forum v3: the post conviction stakes are retired
 		}
 		require.Equal(t, want, after[name], name)
 	}
@@ -677,6 +681,8 @@ func TestUpgradeSetsPreUpgradeHardening(t *testing.T) {
 			want = 3 // v2 -> v3: nominations as one member, one voice
 		case reptypes.ModuleName:
 			want = 3 // v2 -> v3: the epoch_blocks copy beside the params
+		case forumtypes.ModuleName:
+			want = 3 // v2 -> v3: the post conviction stakes are retired
 		}
 		require.Equal(t, want, after[mod], mod)
 	}
@@ -852,4 +858,115 @@ func TestUpgradeWritesRepEpochBlocksCopy(t *testing.T) {
 	epoch, err = app.RepKeeper.GetCurrentEpoch(ctx)
 	require.NoError(t, err)
 	require.Equal(t, int64(25), epoch)
+}
+
+// scanner-session-profile on a chain at x/forum v2 and x/rep v2 makes
+// backing content one stake: forum's own post conviction stakes are returned
+// to their stakers and removed (x/forum v3), the reputation they had
+// credited is carried into x/rep's per-content record, and x/rep v3 sets the
+// content reputation params and reserves the tag untagged content is
+// credited under.
+func TestUpgradeUnifiesContentBacking(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 1000}).
+		WithHeaderInfo(header.Info{Height: 1000})
+
+	// Params as a v2 binary stored them: the content reputation values unset.
+	params := reptypes.DefaultParams()
+	params.ContentRepPerDreamPerEpoch = math.LegacyDec{}
+	params.MaxContentRepPerAuthorPerEpoch = math.LegacyDec{}
+	params.ContentRepMinAuthorBond = math.Int{}
+	require.NoError(t, app.RepKeeper.Params.Set(ctx, params))
+	require.NoError(t, app.RepKeeper.RemoveReservedTag(ctx, reptypes.ReservedTagUntagged))
+	require.NoError(t, app.ForumKeeper.Params.Set(ctx, forumtypes.DefaultParams()))
+
+	member := func(name string) sdk.AccAddress {
+		addr := sdk.AccAddress(name)
+		bal, staked, lifetime := math.NewInt(100_000_000), math.ZeroInt(), math.ZeroInt()
+		require.NoError(t, app.RepKeeper.Member.Set(ctx, addr.String(), reptypes.Member{
+			Address:        addr.String(),
+			Status:         reptypes.MemberStatus_MEMBER_STATUS_ACTIVE,
+			DreamBalance:   &bal,
+			StakedDream:    &staked,
+			LifetimeEarned: &lifetime,
+			LifetimeBurned: &lifetime,
+			TrustLevel:     reptypes.TrustLevel_TRUST_LEVEL_ESTABLISHED,
+		}))
+		return addr
+	}
+	author := member("upgrade_post_author_")
+	staker := member("upgrade_post_backer_")
+	// Content reputation is kept per season.
+	require.NoError(t, app.SeasonKeeper.Season.Set(ctx, seasontypes.Season{
+		Number: 3, Name: "Season 3", EndBlock: 100_000, Status: seasontypes.SeasonStatus_SEASON_STATUS_ACTIVE,
+	}))
+
+	const postID = uint64(1)
+	require.NoError(t, app.ForumKeeper.Post.Set(ctx, postID, forumtypes.Post{
+		PostId: postID, CategoryId: 1, Author: author.String(), Status: forumtypes.PostStatus_POST_STATUS_ACTIVE,
+		Tags: []string{"golang"},
+	}))
+
+	// One stake the old way: 40 DREAM locked on the post, 3 reputation
+	// credited to its author so far, the lock still running.
+	amount := math.NewInt(40_000_000)
+	require.NoError(t, app.RepKeeper.LockDREAM(ctx, staker, amount))
+	require.NoError(t, app.RepKeeper.AddForumRep(ctx, author, "golang", math.LegacyNewDec(3)))
+	stake := forumtypes.PostConvictionStake{
+		Id: 1, Staker: staker.String(), PostId: postID, Amount: amount,
+		StakedAt: 1, UnlocksAt: 1 << 40,
+		AccruedRepPerTag: map[string]string{"golang": "3.000000000000000000"},
+	}
+	forumStore := ctx.KVStore(app.GetKey(forumtypes.StoreKey))
+	stakeKey := append(forumtypes.LegacyPostConvictionStakeKey.Bytes(), sdk.Uint64ToBigEndian(stake.Id)...)
+	forumStore.Set(stakeKey, app.AppCodec().MustMarshal(&stake))
+	indexKey := append(forumtypes.LegacyPostConvictionStakesByPostKey.Bytes(),
+		append(sdk.Uint64ToBigEndian(postID), sdk.Uint64ToBigEndian(stake.Id)...)...)
+	forumStore.Set(indexKey, []byte{})
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[forumtypes.ModuleName] = 2
+	vm[reptypes.ModuleName] = 2
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "scanner-session-profile", Height: 1000}))
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(3), after[forumtypes.ModuleName])
+	require.Equal(t, uint64(3), after[reptypes.ModuleName])
+
+	// The stake is back with its staker and gone from the forum store.
+	unlocked, err := app.RepKeeper.Member.Get(ctx, staker.String())
+	require.NoError(t, err)
+	require.True(t, unlocked.StakedDream.IsZero(), "staked DREAM after the upgrade: %s", unlocked.StakedDream)
+	require.False(t, forumStore.Has(stakeKey))
+	require.False(t, forumStore.Has(indexKey))
+
+	// What it credited sits in the post's record, so a hide that stands
+	// later still takes it back.
+	record, found, err := app.RepKeeper.GetContentRepRecord(ctx, reptypes.StakeTargetType_STAKE_TARGET_FORUM_CONTENT, postID)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, author.String(), record.Author)
+	require.True(t, math.LegacyNewDec(3).Equal(record.Total()), "carried over: %s", record.Total())
+	require.True(t, math.LegacyNewDec(3).Equal(app.RepKeeper.GetForumRep(ctx, author, "golang")), "nothing is credited twice")
+	require.NoError(t, app.RepKeeper.ClawBackContentRep(ctx, reptypes.StakeTargetType_STAKE_TARGET_FORUM_CONTENT, postID))
+	require.True(t, app.RepKeeper.GetForumRep(ctx, author, "golang").IsZero())
+
+	// x/rep v3: the params are set and the bucket tag reserved.
+	got, err := app.RepKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, got.Validate())
+	require.True(t, got.ContentRepEnabled())
+	require.True(t, reptypes.DefaultContentRepPerDreamPerEpoch.Equal(got.ContentRepPerDreamPerEpoch))
+	require.True(t, reptypes.DefaultMaxContentRepPerAuthorPerEpoch.Equal(got.MaxContentRepPerAuthorPerEpoch))
+	require.True(t, reptypes.DefaultContentRepMinAuthorBond.Equal(got.ContentRepMinAuthorBond))
+	reserved, err := app.RepKeeper.IsReservedTag(ctx, reptypes.ReservedTagUntagged)
+	require.NoError(t, err)
+	require.True(t, reserved)
+
+	// The forum params no longer carry the removed values and still validate.
+	forumParams, err := app.ForumKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, forumParams.Validate())
 }

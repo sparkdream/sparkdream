@@ -1294,6 +1294,15 @@ RepKeeper.GetContentStakes(ctx context.Context, targetType reptypes.StakeTargetT
 
 **Design note:** x/blog has no external moderation (no sentinel system), so `SlashAuthorBond` is never called from x/blog handlers. Author bonds are purely voluntary skin-in-the-game. If cross-module council moderation is added later, slash wiring can be added at that point.
 
+### 7.6b. Content Reputation (x/rep)
+
+Backing a dream is x/rep's content conviction stake: `MsgStake` on `STAKE_TARGET_BLOG_CONTENT`, or `STAKE_TARGET_BLOG_REPLY_CONTENT` for a reply. Besides counting as conviction it earns the author per-tag reputation once per rep epoch, under x/rep's rules (staker ESTABLISHED or higher, author an active member, a per-author cap per epoch; see [x-rep-spec.md, "Content reputation"](x-rep-spec.md#content-reputation)). Two things are specific to blog:
+
+- **Only bonded dreams earn.** Nobody but the author can hide a dream, so an upheld x/rep content challenge is the only verdict that can take the reputation back, and a challenge needs an author bond. A post or a reply earns only while its author bond (§7.6a) is at least x/rep's `content_rep_min_author_bond` (default 100 DREAM). The bond is read at every accrual: withdrawn below the minimum, the dream stops earning and keeps what it earned. An unbonded dream can still be staked on for conviction (TTL renewal, initiative propagation) and earns its author nothing. A bond can only be attached when the post or reply is created.
+- **Tags.** x/blog implements x/rep's `ContentRepSource` (`Keeper.ContentRepInfo`, `keeper/post.go`): a post reports its creator, its tags and whether it is `ACTIVE`. A reply carries no tags and is credited under its post's; it is live only while both it and its post are `ACTIVE`. A post with no tags is credited under x/rep's reserved `untagged` tag.
+
+On a verdict x/blog makes no clawback call of its own: x/rep's `UpholdContentChallenge` takes back what the dream earned (`ClawBackContentRep`) when it burns the bond. Anonymous dreams earn nothing, since the author is the x/shield account. Deletion is different: `MsgDeletePost` calls `ClawBackContentRep(STAKE_TARGET_BLOG_CONTENT, id)` before it tombstones the post, and `MsgDeleteReply` calls it for the reply when the signer is the reply's own author, so an author who deletes their content forfeits what it earned (the delete fails if the forfeit cannot run). A reply the post's author deletes, and the replies under a deleted post, keep what they earned and stop earning. Taking the author bond to nothing or below `content_rep_min_author_bond` forfeits the same way (x/rep's `RemoveStake`), since the bond is what keeps the content challengeable.
+
 ### 7.7. Rate Limit Check
 
 ```go

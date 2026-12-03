@@ -424,6 +424,26 @@ func (k Keeper) RemoveStake(ctx context.Context, stakeID uint64, stakerAddr sdk.
 		}
 
 		remainingAmount := currentStakeAmount.Sub(amount)
+		// Content that earns only while bonded (a dream, a dream reply)
+		// forfeits what it earned when its author takes the bond below
+		// content_rep_min_author_bond. The bond is what makes the content
+		// challengeable, so withdrawing it would otherwise put the
+		// reputation out of every verdict's reach, and the same DREAM could
+		// be recycled across dreams (content_rep.go). It fails the unstake
+		// when it cannot run, so the forfeit cannot be skipped.
+		if contentType := types.AuthorBondTypeToContentType(stake.TargetType); types.IsAuthorBondType(stake.TargetType) &&
+			types.ContentRepRequiresBond(contentType) {
+			bondParams, err := k.Params.Get(ctx)
+			if err != nil {
+				return err
+			}
+			minBond := bondParams.ContentRepMinAuthorBond
+			if remainingAmount.IsZero() || (!minBond.IsNil() && remainingAmount.LT(minBond)) {
+				if err := k.ClawBackContentRep(ctx, contentType, stake.TargetId); err != nil {
+					return fmt.Errorf("failed to forfeit content reputation: %w", err)
+				}
+			}
+		}
 		if remainingAmount.IsZero() {
 			if err := k.RemoveStakeFromTargetIndex(ctx, stake); err != nil {
 				sdk.UnwrapSDKContext(ctx).Logger().Debug("failed to remove stake from target index", "error", err)

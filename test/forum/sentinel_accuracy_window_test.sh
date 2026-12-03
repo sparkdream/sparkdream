@@ -201,7 +201,7 @@ echo "  baseline windowed up/ov: $B_WIN_UP/$B_WIN_OV ; lifetime hides up/ov: $B_
 # Every resolve in this test is UPHELD on purpose. An OVERTURNED resolve puts
 # the sentinel in a 24h overturn cooldown (ErrSentinelCooldown) that persists
 # for the rest of the suite, breaking every later forum test that hides with the
-# shared sentinel1 (promoter_warning, post_conviction, ...). The OVERTURNED ring
+# shared sentinel1 (promoter_warning, content_rep, ...). The OVERTURNED ring
 # path is byte-identical wiring (bumpAccuracyWindow with upheld=false) and is
 # covered by the Go unit tests; exercising it here is not worth contaminating a
 # shared moderator.

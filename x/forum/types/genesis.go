@@ -248,14 +248,5 @@ func (gs GenesisState) Validate() error {
 		}
 	}
 
-	// Pending stake slashes are keyed by post: one entry per post.
-	pendingSlash := make(map[uint64]bool, len(gs.PendingStakeSlashList))
-	for _, ps := range gs.PendingStakeSlashList {
-		if pendingSlash[ps.PostId] {
-			return fmt.Errorf("duplicate pending stake slash for post %d", ps.PostId)
-		}
-		pendingSlash[ps.PostId] = true
-	}
-
 	return gs.Params.Validate()
 }

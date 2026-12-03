@@ -36,6 +36,18 @@ func (k msgServer) DeletePost(ctx context.Context, msg *types.MsgDeletePost) (*t
 		k.RemoveEphemeralAuthorIndex(ctx, val.Creator, EphemeralKindPost, val.Id)
 	}
 
+	// Deleting a post forfeits the reputation its conviction stakes earned
+	// the author (x/rep's per-content record). Nobody but the author can
+	// remove a dream, so without this the author could keep that reputation
+	// by deleting the dream before a challenge is filed. Replies under the
+	// post stop earning with it but keep what they earned: their authors
+	// did not delete them. It fails the delete when it cannot run.
+	if k.hasRep() {
+		if err := k.late.repKeeper.ClawBackContentRep(ctx, reptypes.StakeTargetType_STAKE_TARGET_BLOG_CONTENT, val.Id); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to forfeit content reputation")
+		}
+	}
+
 	// Remove initiative link if post references an initiative
 	if val.InitiativeId > 0 && k.hasRep() {
 		if err := k.late.repKeeper.RemoveContentInitiativeLink(ctx, val.InitiativeId, int32(reptypes.StakeTargetType_STAKE_TARGET_BLOG_CONTENT), val.Id); err != nil {

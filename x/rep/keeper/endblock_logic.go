@@ -89,7 +89,8 @@ const maxDecayRecordsPerBlock = 500
 
 // MaybeApplyBulkDecay runs the per-epoch decay pass: the unstaked decay of
 // every member, then the staked decay of every reward-bearing stake record
-// (decayStakesBatch). REP-E-10: the pass is split across blocks, at most
+// (decayStakesBatch), which also credits content reputation for the content
+// conviction stakes it visits (content_rep.go). REP-E-10: the pass is split across blocks, at most
 // maxDecayRecordsPerBlock records per block, resuming at a persisted cursor
 // (DecayPassEpoch / DecayPassMemberCursor / DecayPassStakeCursor), so no
 // block's cost scales with the member or stake count.
@@ -138,6 +139,9 @@ func (k Keeper) applyBulkDecayStep(ctx context.Context) error {
 		}
 		passEpoch = uint64(currentEpoch)
 		if err := k.DecayPassEpoch.Set(ctx, passEpoch); err != nil {
+			return err
+		}
+		if err := k.startContentRepPass(ctx); err != nil {
 			return err
 		}
 		if err := k.DecayPassMemberCursor.Remove(ctx); err != nil {

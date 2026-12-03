@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"cosmossdk.io/collections"
-	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/stretchr/testify/require"
@@ -50,9 +49,8 @@ func TestEphemeralHideNearTTLKeepsAppealWindow(t *testing.T) {
 }
 
 // FRM-102: a hide on an anonymous post can never be appealed, so when it
-// stands the stakers are not slashed and the sentinel earns no unchallenged
-// credit.
-func TestUnappealableAnonymousHideDoesNotSlashStakers(t *testing.T) {
+// stands the sentinel earns no unchallenged credit.
+func TestUnappealableAnonymousHideEarnsNoUnchallengedCredit(t *testing.T) {
 	f := initFixture(t)
 	f.at(reviewNow)
 	cat := f.createTestCategory(t, "anon-hide")
@@ -63,11 +61,6 @@ func TestUnappealableAnonymousHideDoesNotSlashStakers(t *testing.T) {
 	p.Author = shieldAddr
 	require.NoError(t, f.keeper.Post.Set(f.ctx, p.PostId, p))
 
-	stake := types.PostConvictionStake{Id: 1, Staker: testCreator, PostId: p.PostId, Amount: math.NewInt(1_000_000), StakedAt: reviewNow}
-	require.NoError(t, f.keeper.PostConvictionStake.Set(f.ctx, stake.Id, stake))
-	require.NoError(t, f.keeper.PostConvictionStakesByPost.Set(f.ctx, collections.Join(p.PostId, stake.Id)))
-	require.NoError(t, f.keeper.PostConvictionStakesByStaker.Set(f.ctx, collections.Join(stake.Staker, stake.Id)))
-
 	f.sentinelHide(t, testSentinel, p.PostId)
 	hr, err := f.keeper.HideRecord.Get(f.ctx, p.PostId)
 	require.NoError(t, err)
@@ -75,10 +68,6 @@ func TestUnappealableAnonymousHideDoesNotSlashStakers(t *testing.T) {
 	f.at(end)
 	require.NoError(t, f.keeper.ExpireHiddenPosts(f.ctx, end))
 
-	got, err := f.keeper.PostConvictionStake.Get(f.ctx, stake.Id)
-	require.NoError(t, err)
-	require.True(t, got.Released, "the stake is closed")
-	require.Empty(t, f.repKeeper.burnDreamCalls, "no staker slash")
 	act, err := f.keeper.SentinelActivity.Get(f.ctx, testSentinel)
 	require.NoError(t, err)
 	require.Zero(t, act.UnchallengedHides, "no unchallenged credit for an unappealable hide")

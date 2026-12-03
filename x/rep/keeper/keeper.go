@@ -98,9 +98,20 @@ type Keeper struct {
 	// InitiativeSponsorship is SPARK sponsors escrowed against an initiative,
 	// paid to its assignee on completion and refunded otherwise.
 	InitiativeSponsorship collections.Map[uint64, types.InitiativeSponsorship]
-	InterimSeq            collections.Sequence
-	Interim               collections.Map[uint64, types.Interim]
-	GiftRecord            collections.Map[collections.Pair[string, string], types.GiftRecord]
+	// ContentRepRecord is the reputation a content item's conviction stakes
+	// earned its author this season, per tag: what a standing verdict
+	// against the content takes back (content_rep.go).
+	ContentRepRecord collections.Map[collections.Pair[int32, uint64], types.ContentRepRecord]
+	// ContentRepAuthorCounter is the content reputation credited to an
+	// author in one rep epoch (max_content_rep_per_author_per_epoch).
+	ContentRepAuthorCounter collections.Map[string, types.ContentRepAuthorCounter]
+	// ContentRepPassStart / ContentRepCutoff: when the latest stake pass
+	// started, and the stake creation time the pass in flight counts up to.
+	ContentRepPassStart collections.Item[int64]
+	ContentRepCutoff    collections.Item[int64]
+	InterimSeq          collections.Sequence
+	Interim             collections.Map[uint64, types.Interim]
+	GiftRecord          collections.Map[collections.Pair[string, string], types.GiftRecord]
 
 	// Secondary indexes for efficient lookups (avoid full table scans in EndBlocker)
 	// Key: (status, id) - allows iteration by status
@@ -318,6 +329,13 @@ func NewKeeper(
 			collections.Uint64Key, codec.CollValue[types.InitiativeBounty](cdc)),
 		InitiativeSponsorship: collections.NewMap(sb, types.InitiativeSponsorshipKey, "initiativeSponsorship",
 			collections.Uint64Key, codec.CollValue[types.InitiativeSponsorship](cdc)),
+		ContentRepRecord: collections.NewMap(sb, types.ContentRepRecordKey, "contentRepRecord",
+			collections.PairKeyCodec(collections.Int32Key, collections.Uint64Key),
+			codec.CollValue[types.ContentRepRecord](cdc)),
+		ContentRepAuthorCounter: collections.NewMap(sb, types.ContentRepAuthorCounterKey, "contentRepAuthorCounter",
+			collections.StringKey, codec.CollValue[types.ContentRepAuthorCounter](cdc)),
+		ContentRepPassStart: collections.NewItem(sb, types.ContentRepPassStartKey, "contentRepPassStart", collections.Int64Value),
+		ContentRepCutoff:    collections.NewItem(sb, types.ContentRepCutoffKey, "contentRepCutoff", collections.Int64Value),
 		InitiativeReview: collections.NewMap(sb, types.InitiativeReviewKey, "initiativeReview",
 			collections.TripleKeyCodec(collections.Uint64Key, collections.Uint32Key, collections.StringKey),
 			codec.CollValue[types.InitiativeReview](cdc)),

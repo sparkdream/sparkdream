@@ -47,7 +47,7 @@ RUN_ANON=true
 RUN_MAKE_PERMANENT=true
 RUN_PROMOTION_QUEUE=true
 RUN_PROMOTER_WARNING=true
-RUN_POST_CONVICTION=true
+RUN_CONTENT_REP=true
 # Master gate for the entire test-execution loop. Three later invocations
 # (pause_flags_test, content_status_test, archive_cycle_test) sit at column
 # 0 with no per-test gate; this master flag lets `--no-tests` skip them too,
@@ -98,8 +98,8 @@ for arg in "$@"; do
         --no-promoter-warning)
             RUN_PROMOTER_WARNING=false
             ;;
-        --no-post-conviction)
-            RUN_POST_CONVICTION=false
+        --no-content-rep)
+            RUN_CONTENT_REP=false
             ;;
         --only-setup)
             RUN_POST=false
@@ -114,7 +114,7 @@ for arg in "$@"; do
             RUN_MAKE_PERMANENT=false
             RUN_PROMOTION_QUEUE=false
             RUN_PROMOTER_WARNING=false
-            RUN_POST_CONVICTION=false
+            RUN_CONTENT_REP=false
             ;;
         --save-setup)
             SAVE_SETUP=true
@@ -131,7 +131,7 @@ for arg in "$@"; do
             RUN_MAKE_PERMANENT=false
             RUN_PROMOTION_QUEUE=false
             RUN_PROMOTER_WARNING=false
-            RUN_POST_CONVICTION=false
+            RUN_CONTENT_REP=false
             ;;
         --restore-setup)
             RESTORE_SETUP=true
@@ -151,7 +151,7 @@ for arg in "$@"; do
             RUN_MAKE_PERMANENT=false
             RUN_PROMOTION_QUEUE=false
             RUN_PROMOTER_WARNING=false
-            RUN_POST_CONVICTION=false
+            RUN_CONTENT_REP=false
             ;;
         --help|-h)
             echo "Usage: $0 [OPTIONS]"
@@ -170,7 +170,7 @@ for arg in "$@"; do
             echo "  --no-make-permanent  Skip make-post-permanent tests"
             echo "  --no-promotion-queue Skip membership-driven promotion-queue tests"
             echo "  --no-promoter-warning Skip promoter-warning + author-rep-slash on unappealed-hide tests"
-            echo "  --no-post-conviction Skip PostConvictionStake accrual + slash e2e"
+            echo "  --no-content-rep Skip content reputation (backing a post) e2e"
             echo "  --only-setup     Run only setup (skip all tests)"
             echo "  --save-setup     Run setup, save chain state, then exit"
             echo "  --restore-setup  Restore saved setup state, then run tests"
@@ -627,17 +627,16 @@ else
     echo ""
 fi
 
-# PostConvictionStake e2e: ESTABLISHED+ members lock DREAM to credit an
-# author's per-tag forum reputation (counted toward PROVISIONAL +
-# ESTABLISHED only, excluded from TRUSTED + CORE). Covers error paths
-# (self-stake / below-min / non-member), the accrual loop (EndBlocker
-# phase 4), the release happy path, and the slash linkage in
-# ExpireHiddenPosts (clawback + 25% staker DREAM burn). Depends on
-# sentinel_test.sh having bonded sentinel1 for the slash sequence.
-if [ "$RUN_POST_CONVICTION" = true ]; then
-    run_test "Post Conviction Tests" "post_conviction_test.sh"
+# Content reputation e2e: backing a post is the x/rep content conviction
+# stake, which also earns the post's author per-tag reputation each rep
+# epoch (counted toward PROVISIONAL + ESTABLISHED only). Covers the tag
+# fallbacks (thread root, then the "untagged" bucket), the ESTABLISHED
+# staker gate and the clawback when a hide stands. Depends on
+# sentinel_test.sh having bonded sentinel1 for the hide.
+if [ "$RUN_CONTENT_REP" = true ]; then
+    run_test "Content Reputation Tests" "content_rep_test.sh"
 else
-    echo "Skipping post-conviction tests (--no-post-conviction)"
+    echo "Skipping content reputation tests (--no-content-rep)"
     echo ""
 fi
 

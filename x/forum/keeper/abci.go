@@ -87,28 +87,7 @@ func (k Keeper) EndBlocker(ctx context.Context) error {
 		sdkCtx.Logger().Error("error pruning curation limits", "error", err)
 	}
 
-	// Phase 4: Stream forum reputation to post authors from active
-	// PostConvictionStakes. Per-stake errors log but never abort the loop.
-	if err := k.AccruePostConvictions(ctx); err != nil {
-		sdkCtx.Logger().Error("error accruing post conviction stakes", "error", err)
-	}
-
-	// Phase 4b: Finish slashing the conviction stakes of posts whose hide
-	// stood, a bounded batch per block. Runs before GC so a queued post's
-	// released stakes are settled, never collected.
-	if err := k.ProcessStakeSlashQueue(ctx); err != nil {
-		sdkCtx.Logger().Error("error slashing queued post conviction stakes", "error", err)
-	}
-
-	// Phase 5: GC released-and-retained PostConvictionStakes whose retention
-	// window has passed (lock_window + hide_appeal_cooldown + 1d). Bounded
-	// per block by maxStakeGcPerBlock so a large backlog never dominates
-	// gas.
-	if err := k.GcReleasedPostConvictionStakes(ctx); err != nil {
-		sdkCtx.Logger().Error("error gc'ing released post conviction stakes", "error", err)
-	}
-
-	// Phase 6: Strip removed tags from posts, a capped batch per block.
+	// Phase 4: Strip removed tags from posts, a capped batch per block.
 	if err := k.ProcessTagPruneQueue(ctx); err != nil {
 		sdkCtx.Logger().Error("error pruning removed tag references", "error", err)
 	}
@@ -461,7 +440,7 @@ func (k Keeper) ExpireHiddenPosts(ctx context.Context, now int64) error {
 // tombstoneHiddenPost finalizes a hide that stood — an unappealed hide past
 // hidden_expiration (ExpireHiddenPosts) or an appealed hide whose appeal was
 // UPHELD (OnAppealOutcome). It applies the accountability consequences (author
-// per-tag rep slash, post-conviction stake slash, promoter warning) against the
+// per-tag rep slash, content reputation clawback, promoter warning) against the
 // pre-tombstone state, then soft-deletes the post. It does NOT touch the
 // sentinel bond, the sentinel counters or the HideRecord: those differ per
 // caller (x/rep already released the bond on UPHELD). cause labels the logs.
@@ -491,19 +470,16 @@ func (k Keeper) tombstoneHiddenPost(ctx context.Context, postID uint64, post typ
 		}
 	}
 
-	// Tier 0b: post conviction-stake slash. Every active (or
-	// recently-released-but-not-GC'd) PostConvictionStake on this post
-	// gets:
-	//   - exact author forum-rep clawback per tag (uses each stake's
-	//     accrued_rep_per_tag, so we deduct precisely what was credited
-	//     — no over-slashing the author beyond what stakes produced)
-	//   - staker_slash_bps burn on the staker's locked DREAM
-	//   - remaining locked DREAM unlocked + stake closed
-	// Best-effort: SlashStakesForPost logs per-stake errors but never
-	// halts the tombstone path.
-	if err := k.SlashStakesForPost(ctx, postID); err != nil {
-		sdkCtx.Logger().Warn("post conviction slash failed on hidden-post finalize", "cause", cause,
-			"post_id", postID, "error", err)
+	// Tier 0b: content reputation clawback. The reputation this post's
+	// conviction stakes earned the author (x/rep's per-content record,
+	// which also holds what forum's retired post conviction stakes had
+	// credited) is taken back exactly. Best-effort: a failure is logged and
+	// never halts the tombstone path.
+	if k.repKeeper != nil {
+		if err := k.repKeeper.ClawBackContentRep(ctx, reptypes.StakeTargetType_STAKE_TARGET_FORUM_CONTENT, postID); err != nil {
+			sdkCtx.Logger().Warn("content reputation clawback failed on hidden-post finalize", "cause", cause,
+				"post_id", postID, "error", err)
+		}
 	}
 
 	// Tier 1: promoter MemberWarning. The member who called

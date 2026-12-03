@@ -230,6 +230,41 @@ var All = []Upgrade{
 	// several rep paths stop reading the params twice, and RecentAddressesOf
 	// reads the epoch only for a member who migrated keys.
 	//
+	// Content reputation (x/rep/keeper/content_rep.go, docs/x-rep-spec.md
+	// "Content reputation"): backing content is one stake everywhere. A
+	// conviction stake (MsgStake on a blog post, a blog reply, a forum post
+	// or a collection) now also earns the content's author per-tag
+	// reputation each rep epoch when the staker is ESTABLISHED or higher,
+	// the author is an active member, the content is live and, for dreams
+	// and dream replies, the author bond is at least
+	// content_rep_min_author_bond; one author is credited at most
+	// max_content_rep_per_author_per_epoch per epoch. What each item earned
+	// is kept per item (new prefixes in the rep store: the per-item
+	// record, the per-author cap counter and the two pass times) and taken back
+	// when a verdict against the content stands: a sentinel hide on a forum
+	// post or a collection, or an upheld content challenge, which also bars
+	// the item from earning again. An author who deletes their own post,
+	// reply or collection, or takes a dream's bond below the minimum,
+	// forfeits what it earned. A post with no
+	// tags is credited under its thread root's tags, else under the
+	// reserved tag "untagged". The x/rep v3 migration sets the three new
+	// governance params, which decode as unset (unset, nothing is
+	// credited), and reserves that tag.
+	//
+	// x/forum v3 retires forum's own post conviction stake, which this
+	// replaces: MsgStakePostConviction, MsgReleasePostConviction and the
+	// three stake queries are gone, as are the five stake params and the
+	// stake genesis fields (tags reserved). The migration unlocks every
+	// stake back to its staker in full, whatever lock time was left and
+	// without the staker slash, adds the reputation each stake had credited
+	// to x/rep's per-content record (bounded by what the author holds, and
+	// skipping stakes a standing hide had already slashed) so a later
+	// standing hide still takes it back, takes it back at once for posts
+	// whose hide had already stood,
+	// and clears the mechanism's collections. A node on this binary cannot
+	// decode a historical transaction that carries one of the two removed
+	// messages.
+	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.
 	{
