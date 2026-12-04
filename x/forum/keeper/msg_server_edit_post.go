@@ -52,6 +52,11 @@ func (k msgServer) EditPost(ctx context.Context, msg *types.MsgEditPost) (*types
 		return nil, types.ErrPostArchived
 	}
 
+	// A thread root that is the question of a poll with votes is fixed.
+	if err := k.checkPollAllowsEdit(ctx, post); err != nil {
+		return nil, err
+	}
+
 	// Check edit window
 	editMaxWindow := params.EditMaxWindow
 	if editMaxWindow == 0 {

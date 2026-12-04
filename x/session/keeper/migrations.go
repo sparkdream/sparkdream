@@ -29,6 +29,22 @@ func (k Keeper) MigrateV1ToV2(ctx context.Context) error {
 	return k.Params.Set(ctx, params)
 }
 
+// MigrateV2ToV3 admits the x/forum member poll messages
+// (types.ForumPollMsgTypes), new with this release, to the ceiling and the
+// active list of a running chain, as MigrateV1ToV2 did for its lists.
+func (k Keeper) MigrateV2ToV3(ctx context.Context) error {
+	params, err := k.Params.Get(ctx)
+	if err != nil {
+		return err
+	}
+	params.MaxAllowedMsgTypes = appendMissing(params.MaxAllowedMsgTypes, types.ForumPollMsgTypes)
+	params.AllowedMsgTypes = appendMissing(params.AllowedMsgTypes, types.ForumPollMsgTypes)
+	if err := params.Validate(); err != nil {
+		return err
+	}
+	return k.Params.Set(ctx, params)
+}
+
 // appendMissing appends the entries of add that list does not hold yet,
 // keeping the order of both.
 func appendMissing(list, add []string) []string {

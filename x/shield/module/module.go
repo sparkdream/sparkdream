@@ -89,6 +89,13 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		}); err != nil {
 			return err
 		}
+		// v2 -> v3: register /sparkdream.forum.v1.MsgVotePoll, the
+		// secret-ballot vote on an x/forum member poll.
+		if err := cfg.RegisterMigration(types.ModuleName, 2, func(ctx sdk.Context) error {
+			return am.keeper.MigrateV2ToV3(ctx)
+		}); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -150,7 +157,7 @@ func (am AppModule) ExportGenesis(ctx sdk.Context, _ codec.JSONCodec) json.RawMe
 // ConsensusVersion is a sequence number for state-breaking change of the module.
 // It should be incremented on each consensus-breaking change introduced by the module.
 // To avoid wrong/empty versions, the initial version should be set to 1.
-func (AppModule) ConsensusVersion() uint64 { return 2 }
+func (AppModule) ConsensusVersion() uint64 { return 3 }
 
 // GetTxCmd returns custom transaction commands that can't be handled by autocli
 // (e.g., shielded-exec which takes an Any-typed inner message as JSON).

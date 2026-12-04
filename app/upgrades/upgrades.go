@@ -265,6 +265,17 @@ var All = []Upgrade{
 	// decode a historical transaction that carries one of the two removed
 	// messages.
 	//
+	// Member polls (docs/x-forum-spec.md §18): a member at
+	// poll_min_trust_level opens a non-binding poll attached to a thread
+	// (MsgOpenPoll), other members at the poll's own trust level vote once
+	// (MsgVotePoll, open or through x/shield) and the EndBlocker closes it
+	// at its deadline (new prefixes in the forum store). The x/forum v3
+	// migration also sets poll_min_trust_level, whose zero value would let
+	// any member open one. x/shield v3 registers MsgVotePoll as a shielded
+	// operation (nullifier domain 13, scoped to the poll) and x/session v3
+	// admits the three poll messages to the session allowlist, whose
+	// ceiling only an upgrade can raise.
+	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.
 	{

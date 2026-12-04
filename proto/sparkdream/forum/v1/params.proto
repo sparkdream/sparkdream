@@ -320,6 +320,11 @@ message Params {
   // curations earn DREAM per sentinel per season (default 100). Zero = no
   // season cap. Governance only.
   uint32 max_rewarded_curations_per_season = 64;
+
+  // poll_min_trust_level is the x/rep trust level (0-4) an active member
+  // needs to open a member poll (MsgOpenPoll). Default ESTABLISHED (2): a
+  // poll asks for the attention of every member it targets.
+  uint32 poll_min_trust_level = 65;
 }
 
 // ForumOperationalParams defines the operational parameters that can be updated
@@ -490,4 +495,7 @@ message ForumOperationalParams {
   // max_accept_proposals_per_sentinel_per_thread —
   // see Params.max_accept_proposals_per_sentinel_per_thread.
   uint32 max_accept_proposals_per_sentinel_per_thread = 50;
+
+  // poll_min_trust_level — see Params.poll_min_trust_level.
+  uint32 poll_min_trust_level = 51;
 }

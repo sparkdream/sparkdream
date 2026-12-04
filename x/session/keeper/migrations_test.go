@@ -51,3 +51,39 @@ func TestMigrateV1ToV2AdmitsRepAndStorageMessages(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, got, again)
 }
+
+// The v2 -> v3 migration admits the x/forum member poll messages on a chain
+// whose allowlist predates them, keeps what was there, and is harmless to
+// run on a list that already holds them.
+func TestMigrateV2ToV3AdmitsForumPollMessages(t *testing.T) {
+	f := initFixture(t)
+	added := map[string]bool{}
+	for _, m := range types.ForumPollMsgTypes {
+		added[m] = true
+	}
+	require.Len(t, added, 3)
+
+	params := types.DefaultParams()
+	var old []string
+	for _, m := range params.MaxAllowedMsgTypes {
+		if !added[m] {
+			old = append(old, m)
+		}
+	}
+	require.Len(t, old, len(params.MaxAllowedMsgTypes)-3, "the poll messages are in the default ceiling")
+	params.MaxAllowedMsgTypes = old
+	params.AllowedMsgTypes = append([]string(nil), old[:3]...)
+	require.NoError(t, params.Validate())
+	require.NoError(t, f.keeper.Params.Set(f.ctx, params))
+
+	require.NoError(t, f.keeper.MigrateV2ToV3(f.ctx))
+	got, err := f.keeper.Params.Get(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, append(append([]string(nil), old...), types.ForumPollMsgTypes...), got.MaxAllowedMsgTypes)
+	require.Equal(t, append(append([]string(nil), old[:3]...), types.ForumPollMsgTypes...), got.AllowedMsgTypes)
+
+	require.NoError(t, f.keeper.MigrateV2ToV3(f.ctx))
+	again, err := f.keeper.Params.Get(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, got, again)
+}

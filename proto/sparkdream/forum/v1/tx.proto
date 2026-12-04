@@ -140,6 +140,17 @@ service Msg {
 
   // SetThreadProposalsLock defines the SetThreadProposalsLock RPC.
   rpc SetThreadProposalsLock(MsgSetThreadProposalsLock) returns (MsgSetThreadProposalsLockResponse);
+
+  // OpenPoll creates a thread and the member poll attached to it
+  // (docs/x-forum-spec.md §18).
+  rpc OpenPoll(MsgOpenPoll) returns (MsgOpenPollResponse);
+
+  // VotePoll casts one final vote on a member poll. Wrapped in x/shield's
+  // MsgShieldedExec it is a secret-ballot vote.
+  rpc VotePoll(MsgVotePoll) returns (MsgVotePollResponse);
+
+  // CancelPoll withdraws a member poll nobody has voted on.
+  rpc CancelPoll(MsgCancelPoll) returns (MsgCancelPollResponse);
 }
 
 // MsgUpdateParams is the Msg/UpdateParams request type.
@@ -651,3 +662,63 @@ message MsgSetThreadProposalsLock {
 
 // MsgSetThreadProposalsLockResponse defines the MsgSetThreadProposalsLockResponse message.
 message MsgSetThreadProposalsLockResponse {}
+
+// MsgOpenPoll creates a thread root and the non-binding, single-choice poll
+// attached to it, in one transaction. The thread is created exactly as
+// MsgCreatePost creates a root (same gates, fees and limits), without an
+// author bond. The creator must be an active member at
+// params.poll_min_trust_level or above.
+message MsgOpenPoll {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/forum/MsgOpenPoll";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 category_id = 2;
+  // content is the thread root's content: the question and its context.
+  string content = 3;
+  repeated string tags = 4;
+  sparkdream.common.v1.ContentType content_type = 5;
+  // options are the 2-10 distinct choices, each 1-100 bytes of plain text.
+  repeated string options = 6;
+  // duration_seconds is how long voting stays open, fixed at opening.
+  uint64 duration_seconds = 7;
+  // min_trust_level is the audience: active members at this x/rep trust
+  // level (0-4) or above may vote. 0 is every member.
+  uint32 min_trust_level = 8;
+  // secret_ballot polls are voted through x/shield only.
+  bool secret_ballot = 9;
+}
+
+// MsgOpenPollResponse defines the MsgOpenPollResponse message.
+message MsgOpenPollResponse {
+  // post_id is the new thread root, which is also the poll's key.
+  uint64 post_id = 1;
+}
+
+// MsgVotePoll casts one final vote on a member poll. Signed by a member it
+// is an open vote; submitted inside x/shield's MsgShieldedExec (the voter is
+// then the shield module account) it is a secret-ballot vote, whose proof
+// must name exactly the poll's min_trust_level.
+message MsgVotePoll {
+  option (cosmos.msg.v1.signer) = "voter";
+  option (amino.name) = "sparkdream/x/forum/MsgVotePoll";
+  string voter = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // post_id is the poll's thread root.
+  uint64 post_id = 2;
+  // option is the index into the poll's options.
+  uint64 option = 3;
+}
+
+// MsgVotePollResponse defines the MsgVotePollResponse message.
+message MsgVotePollResponse {}
+
+// MsgCancelPoll lets the creator withdraw an open poll nobody has voted on.
+// The thread stays.
+message MsgCancelPoll {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/forum/MsgCancelPoll";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 post_id = 2;
+}
+
+// MsgCancelPollResponse defines the MsgCancelPollResponse message.
+message MsgCancelPollResponse {}

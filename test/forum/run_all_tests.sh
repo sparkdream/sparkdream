@@ -645,6 +645,12 @@ fi
 # restore branch handles `--restore-setup --no-tests`; this defends against
 # `--no-tests` without `--restore-setup`.
 if [ "$RUN_TESTS" = true ]; then
+    # Member polls (spec section 18): open / vote / cancel, the trust-level
+    # gates, the deadline close and vote pruning, secret ballots via x/shield.
+    # alice uses her whole daily opening allowance here, so nothing else in
+    # the suite opens polls as alice.
+    run_test "Member Poll Tests" "poll_test.sh"
+
     # Pause flags tests (P1)
     run_test "Pause Flags Tests" "pause_flags_test.sh"
 

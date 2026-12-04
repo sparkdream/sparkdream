@@ -155,6 +155,12 @@ var (
 		// action with the full wallet.
 		"/sparkdream.forum.v1.MsgHidePost",
 		"/sparkdream.forum.v1.MsgUnhidePost",
+		// Member polls (ForumPollMsgTypes below): opening one is posting a
+		// thread, voting is the same class as an upvote, and cancelling
+		// withdraws the granter's own unvoted poll.
+		"/sparkdream.forum.v1.MsgOpenPoll",
+		"/sparkdream.forum.v1.MsgVotePoll",
+		"/sparkdream.forum.v1.MsgCancelPoll",
 		// x/name — identity metadata (no fee, no dispute). MsgRegisterName, transfer,
 		// and dispute messages are deliberately excluded.
 		"/sparkdream.name.v1.MsgSetPrimary",
@@ -323,6 +329,17 @@ var (
 		"/sparkdream.storage.v1.MsgFlagRemoved",
 	}
 )
+
+// ForumPollMsgTypes are the x/forum member poll messages a session key may
+// send (docs/x-forum-spec.md §18.11). They move no funds beyond what
+// MsgCreatePost already may (the thread's storage fee), and x/forum caps a
+// creator at 3 open polls and 3 openings a day, which bounds a stolen key.
+// The x/session v2 -> v3 migration adds these to a running chain.
+var ForumPollMsgTypes = []string{
+	"/sparkdream.forum.v1.MsgOpenPoll",
+	"/sparkdream.forum.v1.MsgVotePoll",
+	"/sparkdream.forum.v1.MsgCancelPoll",
+}
 
 // StorageWorkerMsgTypes are the x/storage messages a session key may send:
 // what a storage operator worker and a content-scanner worker sign

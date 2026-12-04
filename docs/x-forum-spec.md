@@ -888,6 +888,8 @@ message Params {
   uint64 curation_reciprocal_cooldown_epochs = 62; // min epochs between rewarded curations for same (sentinel, author) pair (default 7)
   uint64 max_rewarded_curations_per_epoch = 63;    // max rewarded curations per sentinel per epoch (default 5; 0 = unlimited)
   uint64 max_rewarded_curations_per_season = 64;   // max rewarded curations per sentinel per season (default 100; 0 = unlimited)
+  // Member polls (§18). Also in ForumOperationalParams (tag 51).
+  uint32 poll_min_trust_level = 65;                // x/rep trust level (0-4) an active member needs to open a member poll (default 2 = ESTABLISHED)
 }
 ```
 
@@ -6359,7 +6361,7 @@ See **[docs/x-shield-spec.md](x-shield-spec.md)** for the full specification cov
 
 x/forum does NOT depend on x/shield directly. Instead, x/shield calls into forum when processing a `MsgShieldedExec` that wraps a forum message. The forum keeper declares shield-compatible messages via the `ShieldAware` interface (`IsShieldCompatible()`). All ZK proof verification, nullifier deduplication, and trust tree root validation are performed by x/shield before dispatching to the forum keeper.
 
-> **ShieldAware interface** (`x/forum/keeper/shield_aware.go`): The forum keeper implements `IsShieldCompatible(ctx, msg) bool` which returns `true` for `MsgCreatePost`, `MsgUpvotePost`, and `MsgDownvotePost`. These are the three operations that can be executed anonymously via x/shield.
+> **ShieldAware interface** (`x/forum/keeper/shield_aware.go`): The forum keeper implements `IsShieldCompatible(ctx, msg) bool` which returns `true` for `MsgCreatePost`, `MsgUpvotePost` and `MsgDownvotePost`, and for a `MsgVotePoll` the handler would accept from state (§18.5). These are the operations that can be executed anonymously via x/shield.
 
 ### 16.2. Forum-Specific Nullifier Domains (Managed by x/shield)
 
@@ -6369,8 +6371,9 @@ x/forum does NOT depend on x/shield directly. Instead, x/shield calls into forum
 |--------|--------|-------|--------|
 | `11` | Shielded post (MsgCreatePost) | Current epoch window (`epoch / 3`) | One anonymous post or reply per member per 3 shield epochs (~15 minutes) |
 | `12` | Shielded upvote or downvote (MsgUpvotePost, MsgDownvotePost) | `post_id` | One anonymous vote (up or down) per member per post |
+| `13` | Secret-ballot vote on a member poll (MsgVotePoll, §18.5) | `post_id` | One vote per member per poll; registered minimum trust level 0, the handler requires the proven level to equal the poll's |
 
-All domains use `PROOF_DOMAIN_TRUST_TREE` with `min_trust_level=1` and `batch_mode=EITHER`. Nullifier storage and deduplication are handled by x/shield's centralized nullifier store with per-domain scoping.
+All domains use `PROOF_DOMAIN_TRUST_TREE` and `batch_mode=EITHER`; domains `11` and `12` are registered with `min_trust_level=1`, domain `13` with `0` (the poll sets the level). Nullifier storage and deduplication are handled by x/shield's centralized nullifier store with per-domain scoping.
 
 ### 16.3. Per-Category Anonymous Toggle
 
@@ -6409,6 +6412,7 @@ The global `anonymous_posting_enabled` param acts as a master kill-switch. If fa
 > | `MsgCreatePost` | 11 | epoch-scoped | `PROOF_DOMAIN_TRUST_TREE` | 1 | EITHER |
 > | `MsgUpvotePost` | 12 | `post_id`-scoped | `PROOF_DOMAIN_TRUST_TREE` | 1 | EITHER |
 > | `MsgDownvotePost` | 12 (shared with upvote) | `post_id`-scoped | `PROOF_DOMAIN_TRUST_TREE` | 1 | EITHER |
+> | `MsgVotePoll` | 13 | `post_id`-scoped | `PROOF_DOMAIN_TRUST_TREE` | 0 (the poll's level is enforced by the handler, §18.5) | EITHER |
 >
 > See `x/shield/keeper/registration.go` and `docs/x-shield-spec.md` for details on `MsgShieldedExec` processing.
 
@@ -6941,3 +6945,429 @@ not bound.
 filters) and `FlagReviewQueue` return full pages (`posts` / `flags`). The
 legacy single-record fields describe the first entry of the page.
 
+
+---
+
+## 18. Member Polls
+
+> **Implementation status:** implemented. Keeper: `x/forum/keeper/polls.go`
+> and the `msg_server_*_poll.go` / `query_poll*.go` files; bounds:
+> `x/forum/types/polls.go`; e2e: `test/forum/poll_test.sh`.
+
+A member poll is a non-binding, single-choice question one member puts to
+other members. Nothing executes and nothing is paid. It is not governance:
+polls of a council or committee are x/commons polls (x-commons-spec §11.4),
+and clients list member polls with community content, never with governance.
+
+A member poll is a thread with a poll attached. The thread root's content is
+the question, the replies are the discussion, and the root's category, tags,
+flags, sentinel moderation, appeals and media labels apply unchanged. The
+poll adds the options, the audience, the deadline and the tallies.
+
+### 18.1. Rules
+
+- **Who opens one:** an active x/rep member at `poll_min_trust_level` or
+  above (§18.3). Never through x/shield: the creator of a poll is public.
+- **Who votes:** active members at the poll's `min_trust_level` or above.
+  `TRUST_LEVEL_NEW` means every member. The level is checked when the vote is
+  cast, so a member promoted while the poll is open may vote.
+- **Non-members never vote.** An address costs nothing, so a tally open to
+  any address could be bought for gas. Invitation-based membership is the
+  chain's only sybil resistance and a poll stays behind it.
+- **One member, one vote, final.** Trust level, DREAM and SPARK add no
+  weight. A migrated key cannot vote again.
+- **Open or secret, never both.** The creator chooses at opening. An open
+  poll records who voted for what; a secret poll is voted through x/shield
+  and records tallies only (§18.5).
+- **The creator sets the duration** (`duration_seconds`), between
+  `MinPollDuration` and `MaxPollDuration`; a secret poll has a shorter
+  ceiling (§18.3). The deadline is fixed at opening and never moves.
+- **No rewards.** Opening and voting grant no XP, no reputation and no DREAM,
+  and a poll never feeds content reputation or conviction.
+
+### 18.2. State
+
+```protobuf
+enum PollStatus {
+  POLL_STATUS_UNSPECIFIED = 0;
+  POLL_STATUS_OPEN = 1;       // voting until the deadline
+  POLL_STATUS_CLOSED = 2;     // deadline passed; tallies final
+  POLL_STATUS_CANCELLED = 3;  // withdrawn by the creator before any vote
+}
+
+// Poll is the poll attached to a thread root. It is keyed by the root's
+// post_id: a thread has at most one poll, for life.
+message Poll {
+  uint64 post_id = 1;            // the thread root
+  string creator = 2;            // the root's author
+  repeated string options = 3;
+  uint32 min_trust_level = 4;    // audience: members at this level or above
+  bool secret_ballot = 5;        // voted through x/shield only
+  int64 opened_at = 6;
+  int64 deadline = 7;            // unix time voting closes
+  PollStatus status = 8;
+  repeated uint64 tallies = 9;   // tallies[i] counts the votes for options[i]
+  uint64 total_votes = 10;
+  int64 closed_at = 11;          // 0 while open
+}
+
+// PollVote is a member's open vote. Secret polls store none.
+message PollVote {
+  uint64 post_id = 1;
+  string voter = 2;              // the address that signed the vote
+  uint64 option = 3;             // index into the poll's options
+}
+
+// PollOpenCount is a creator's poll-opening bucket for the daily rate limit.
+message PollOpenCount {
+  string creator = 1;
+  int64 utc_day = 2;
+  uint64 count = 3;
+}
+```
+
+There is no `eligible_voters` field. §18.12 says why.
+
+| Collection | Key → value | Purpose |
+|---|---|---|
+| `Polls` | `post_id → Poll` | Every stored poll |
+| `PollVotes` | `(post_id, voter) → PollVote` | Open votes; the one-vote check |
+| `PollsByStatus` | `(status, post_id)` | `Polls` query filter and pagination |
+| `OpenPollsByCreator` | `(creator, post_id)` | The per-creator open-poll cap |
+| `PollOpenCounts` | `creator → PollOpenCount` | The per-creator daily opening limit |
+| `PollQueue` | `(due_time, post_id)` | Deadline of an open poll |
+| `PollVotePruneQueue` | `(due_time, post_id)` | When a closed or removed poll's vote records are deleted |
+
+Genesis carries `Polls`, `PollVotes` and `PollOpenCounts`; `InitGenesis`
+rebuilds the indexes and both queues from the records. Validation requires
+each poll to sit on a thread root that is not `DELETED` and whose author is
+the poll's creator, tallies that sum to `total_votes` without overflow, an
+open open-ballot poll to have exactly the vote records its tallies count,
+and any other open-ballot poll to have no more records than it counted (a
+cancelled one none).
+
+The `poll-consistency` module invariant checks the same on a running state,
+plus the derived entries: each poll is in the status index under its status,
+in the creator's open index and the deadline queue exactly while it is open,
+and in the vote prune queue exactly as the paragraph below says, and no
+derived entry is left without its poll.
+
+Records are keyed by the address that signed, never re-keyed when a member
+migrates (the x/rep alias contract). The one-vote check and the open-poll
+count read every recent address of the member (`RecentAddressesOf`), the
+cancel check is `CanActAs`, and `PollVote` looks under every address of the
+member (`AllAddressesOf`).
+
+A `PollVotePruneQueue` entry exists exactly while a closed, cancelled or
+removed poll still has vote records: a closed poll's is due at
+`closed_at + PollVoteRetention`, a removed poll's at time 0 (at once).
+
+### 18.3. Parameters and constants
+
+One new parameter, in `Params` (tag 65) and `ForumOperationalParams` (tag
+51), so the Commons Operations Committee or governance can move it:
+
+| Param | Type | Default | Meaning |
+|---|---|---|---|
+| `poll_min_trust_level` | `uint32` (0-4) | 2 (`ESTABLISHED`) | The trust level an active member needs to open a poll |
+
+The default matches tag creation: a poll asks for the attention of every
+member it targets. `TRUST_LEVEL_NEW` is 0, so on a running network the param
+decodes as "any member" until the module migration sets it (§18.14).
+
+Everything else is compiled, as in x/commons:
+
+| Constant | Networks | Test build |
+|---|---|---|
+| Options | 2 to 10, each 1 to 100 bytes, distinct | same |
+| `MinPollDuration` | 1 hour | 10 s |
+| `MaxPollDuration` | 30 days | 30 days |
+| `MaxOpenPollsPerCreator` | 3 | 3 |
+| `MaxPollOpensPerCreatorPerDay` | 3 | 3 |
+| `PollVoteRetention` | 30 days | 2 minutes |
+| Polls closed per block | 20 | 20 |
+| Vote records pruned per block | 200 | 200 |
+
+A secret poll's duration is also capped by x/rep's
+`MaxAnonymousActionWindow` where that is non-zero (7 days on mainnet, 24
+hours on testnet, 6 hours on devnet), for the reason in §18.5
+(`MaxSecretPollDurationSeconds`). The test build has no such window, so a
+secret poll there may run as long as an open one.
+
+### 18.4. Messages
+
+All three carry `(amino.name) = "sparkdream/x/forum/Msg<Name>"`.
+
+#### MsgOpenPoll
+
+```protobuf
+message MsgOpenPoll {
+  string creator = 1;
+  uint64 category_id = 2;
+  string content = 3;            // the question and its context
+  repeated string tags = 4;
+  sparkdream.common.v1.ContentType content_type = 5;
+  repeated string options = 6;
+  uint64 duration_seconds = 7;
+  uint32 min_trust_level = 8;    // audience
+  bool secret_ballot = 9;
+}
+message MsgOpenPollResponse { uint64 post_id = 1; }
+```
+
+Creates a thread root and its poll in one transaction. It is a separate
+message so that `MsgCreatePost` and its sign bytes do not change.
+
+1. `forum_paused` refuses it.
+2. The creator is an active member whose trust level is at least
+   `poll_min_trust_level` (`ErrPollTrustLevel`), and never the x/shield
+   module account.
+3. Options, duration and `min_trust_level` (0-4) are valid
+   (`ErrInvalidPoll`). An option that contains a data URI or that the media
+   labelling rules would flag is refused: options are always shown, so they
+   are plain text. So is one with leading or trailing whitespace, a control
+   character or any other non-printing character: two options a voter cannot
+   tell apart would split a tally. A secret poll's duration is within
+   `MaxAnonymousActionWindow`.
+4. The creator has fewer than `MaxOpenPollsPerCreator` open polls across
+   their recent addresses (`ErrTooManyOpenPolls`).
+5. The thread root is created through the same code path as `MsgCreatePost`
+   (`createPost`) with `parent_id = 0` and no author bond: category write
+   gates, content size, tags, fees, the daily post limit and the media gate
+   all apply, and any of them failing fails the message.
+6. The opening is counted against `MaxPollOpensPerCreatorPerDay` for the
+   current UTC day. The limit is checked before step 5 (`ErrPollRateLimit`),
+   so an opening over the limit creates nothing; the count is written once
+   the thread exists, and it is never given back: a cancelled poll still
+   used one.
+7. The poll is stored `OPEN` with zeroed tallies and queued at its deadline.
+
+`min_trust_level` may be above the creator's own level. The creator then
+cannot vote, which is their choice.
+
+#### MsgVotePoll
+
+```protobuf
+message MsgVotePoll {
+  string voter = 1;
+  uint64 post_id = 2;
+  uint64 option = 3;
+}
+```
+
+1. `forum_paused` refuses it.
+2. The poll is `OPEN`, the block time is at or before the deadline, and the
+   root is `POST_STATUS_ACTIVE` (`ErrPollNotVotable`). A locked thread still
+   takes votes: a lock stops replies, not ballots.
+3. `option` is a valid index (`ErrInvalidPollOption`).
+4. **Open vote** (the signer is not the x/shield module account): refused on
+   a secret poll (`ErrPollIsSecret`). The voter is an active member at the
+   poll's `min_trust_level` or above (`ErrPollTrustLevel`) with no
+   `PollVote` under any of their recent addresses (`ErrAlreadyVotedPoll`).
+   The record is written under the signing address.
+5. **Secret vote** (the signer is the x/shield module account): refused on
+   an open poll (`ErrPollIsOpenBallot`). The proven trust level must equal
+   the poll's `min_trust_level` (§18.5). No record is written.
+6. `tallies[option]` and `total_votes` are incremented.
+
+Tallies are readable while the poll is open, as on x/commons polls.
+
+#### MsgCancelPoll
+
+```protobuf
+message MsgCancelPoll {
+  string creator = 1;
+  uint64 post_id = 2;
+}
+```
+
+The creator (`CanActAs`, `ErrNotPostAuthor` otherwise) withdraws an open
+poll (`ErrPollNotVotable` if it is not open, or is past its deadline and
+waiting for the EndBlocker to close it) that has no votes
+(`ErrPollHasVotes` otherwise). `forum_paused` refuses it. The poll becomes
+`CANCELLED` and leaves the queue; the thread stays an ordinary thread and
+cannot get another poll.
+
+### 18.5. Secret polls
+
+`MsgVotePoll` is shield-compatible (`IsShieldCompatible`), registered as:
+
+| Inner message | Domain | Scope | Proof domain | Min trust level | Batch mode |
+|---|---|---|---|---|---|
+| `MsgVotePoll` | 13 | `post_id` | `PROOF_DOMAIN_TRUST_TREE` | 0 | EITHER |
+
+The proof shows "a member at trust level L or above" against the live member
+trust tree, and the nullifier is scoped to the poll, so each member votes
+once. No voter snapshot is taken: that is what makes a secret poll of the
+whole membership affordable, where an x/commons secret ballot builds a tree
+per ballot.
+
+- **The proven level must equal the poll's level.** L is public. A voter who
+  proves a higher level than the poll asks for tells everyone more than they
+  need to, so the handler refuses any other value instead of leaving it to
+  the client.
+- **Duration is capped by `MaxAnonymousActionWindow`.** A member who replaces
+  their ZK key gets a fresh nullifier when the new key activates,
+  `zk_key_activation_delay` later. x/rep keeps that delay above
+  `MaxAnonymousActionWindow`, so a poll no longer than the window is closed
+  before a second vote is possible. Member polls are the second consumer of
+  that constant, after the federation arbiter vote.
+- **A refused vote must not cost the voter their vote.** x/shield spends the
+  nullifier before the inner message runs, and a member has one nullifier
+  per poll. So the forum's `IsShieldCompatible`, which x/shield calls before
+  spending anything, refuses a `MsgVotePoll` the handler would refuse from
+  state: the forum is paused, the voter is not the shield module account,
+  no such poll, not a secret poll, not open or past its deadline, root not
+  active, option out of range, or a proven level other than the poll's
+  (x/shield passes the exec's `min_trust_level` to the gate). A member who
+  votes while the forum is paused or the thread is hidden, or with the wrong
+  level, is refused with `ErrIncompatibleOperation` and can vote again later.
+- A batched vote is sealed, so that gate runs only when the batch executes,
+  after the nullifier is recorded: a batched vote that executes after the
+  deadline, while the forum is paused or while the root is hidden, is refused like any late vote and
+  is spent. Clients should use immediate mode near a deadline.
+- The anonymity set is the members at the poll's level or above who have a
+  registered ZK key. For a high level on a small chain that set is small;
+  clients should say so before a member votes.
+
+### 18.6. The thread's lifecycle
+
+| Event on the root | Effect on the poll |
+|---|---|
+| Hidden | Votes are refused while it is hidden. The deadline does not move. `Poll` and `Polls` return the options as `""` while the root is hidden. |
+| Hide overturned | Voting resumes if the deadline has not passed. No time is given back. |
+| Locked, moved, pinned | None. |
+| `MsgEditPost` | Refused while the poll is `OPEN`, voted on or not (`ErrPollOpen`), and afterwards once it has a vote (`ErrPollHasVotes`): the content is the question the votes answer. An open poll is closed to edits before its first vote too, because a vote already signed, or sealed in an encrypted batch, was cast on the content as it stood. A question opened by mistake is cancelled; a cancelled poll's thread is editable again. |
+| `MsgDeletePost` by the author | Refused while the poll is `OPEN` with votes (`ErrPollHasVotes`). Otherwise the delete goes through and removes the poll. |
+| Root becomes `DELETED` by any other path (a hide that stands, the TTL prune of an ephemeral thread) | The poll is removed. |
+| `MsgFreezeThread` | Refused while the poll is `OPEN` (`ErrPollOpen`). An archived thread keeps its closed poll. |
+
+Removing a poll deletes the `Poll` record and its index entries, emits
+`poll_removed` with the tallies it had, and queues its vote records for
+pruning at once.
+
+### 18.7. EndBlocker
+
+Two passes over time-ordered queues, each capped per block (§18.3):
+
+1. **Close:** every `PollQueue` entry due becomes `CLOSED` (`closed_at` set,
+   `poll_closed` emitted with the final tallies) and is queued in
+   `PollVotePruneQueue` at `closed_at + PollVoteRetention`. This runs while
+   `forum_paused` is set.
+2. **Prune votes:** for each due `PollVotePruneQueue` entry, delete up to the
+   remaining per-block budget of `PollVotes` under that poll; the entry
+   leaves the queue when none remain.
+
+A closed poll's record and tallies are kept as long as its thread. Only the
+individual vote records are pruned; they remain in the `poll_vote_cast`
+events.
+
+### 18.8. Queries
+
+| Query | Returns |
+|---|---|
+| `Poll(post_id)` | The poll with its tallies |
+| `Polls(status, pagination)` | Polls by status in id order (`pagination.reverse` for newest first); no status lists the open polls |
+| `PollVotes(post_id, pagination)` | The open votes on a poll (none for a secret poll) |
+| `PollVote(post_id, voter)` | One member's vote, resolved through the alias |
+
+### 18.9. Events
+
+| Event | Attributes |
+|---|---|
+| `poll_opened` | `post_id`, `creator`, `min_trust_level`, `secret_ballot`, `deadline` |
+| `poll_vote_cast` | `post_id`, `option`, and `voter` on an open poll only |
+| `poll_closed` | `post_id`, `tallies`, `total_votes` |
+| `poll_cancelled` | `post_id`, `creator` |
+| `poll_removed` | `post_id`, `tallies`, `total_votes` |
+
+### 18.10. Errors
+
+| Code | Name | Meaning |
+|---|---|---|
+| 2300 | `ErrPollNotFound` | The post has no poll |
+| 2301 | `ErrInvalidPoll` | Options, duration or audience level out of bounds |
+| 2302 | `ErrPollTrustLevel` | The creator or voter is below the required trust level |
+| 2303 | `ErrTooManyOpenPolls` | The creator is at `MaxOpenPollsPerCreator` |
+| 2304 | `ErrPollRateLimit` | The creator is at `MaxPollOpensPerCreatorPerDay` |
+| 2305 | `ErrPollNotVotable` | The poll is not open, is past its deadline, or its root is not active |
+| 2306 | `ErrInvalidPollOption` | The option index is out of range |
+| 2307 | `ErrAlreadyVotedPoll` | The member has voted on this poll |
+| 2308 | `ErrPollIsSecret` | An open vote on a secret poll |
+| 2309 | `ErrPollIsOpenBallot` | A shielded vote on an open poll |
+| 2310 | `ErrPollHasVotes` | Cancel, edit or delete refused because votes exist |
+| 2311 | `ErrPollOpen` | The thread cannot be archived, or its question edited, while its poll is open |
+
+### 18.11. Session keys
+
+`MsgOpenPoll`, `MsgVotePoll` and `MsgCancelPoll` join the forum entries of
+x/session's `DefaultAllowedMsgTypes`: they are the same class as posting and
+upvoting, move no funds beyond what `MsgCreatePost` already may, and the
+caps of §18.3 bound a stolen key.
+
+### 18.12. Turnout
+
+A poll stores how many members voted, not how many could have.
+
+x/commons writes `eligible_voters` on its polls because a group's member
+list is a few records. Here the audience is "every active member at level L
+or above", and x/rep keeps no count of members per trust level: the only way
+to get that number on chain is to read every member record, which no
+transaction may do. Keeping such a count in x/rep would mean updating it on
+every promotion, demotion, zeroing and migration, for the sake of one
+display number.
+
+So turnout is a client concern. A client that wants "37 of 412 eligible"
+reads the denominator off chain, from an indexer or from x/rep's
+`MembersByTrustLevel` query with `count_total`, summed over the levels at or
+above the poll's. That figure is the audience now, not at opening, and the
+client should label it so.
+
+### 18.13. Security considerations
+
+- **Not a mandate.** A member poll binds nobody, and nothing on chain reads
+  its result. Clients must not present one beside council votes.
+- **Attention is the scarce resource.** A creator holds at most 3 open polls
+  and opens at most 3 a day, cancelled ones included, so the open set is
+  bounded by the number of members at `poll_min_trust_level`.
+- **Sybil resistance is membership.** Every vote is an invited member; a
+  member with several invited identities has several votes, here as
+  everywhere else on the chain.
+- **Herding.** Live tallies influence later voters. This is accepted, as on
+  x/commons polls; a poll that needs independence is out of scope.
+- **No early close and no extension.** Tallies are live, so a creator who
+  could move the deadline could close while ahead or extend while behind.
+  A poll opened by mistake is cancelled before its first vote; one that
+  needs more time is followed by a new poll.
+- **An author can remove a closed poll** by deleting the thread. The result
+  is non-binding and stays in the `poll_closed` and `poll_removed` events.
+- **Moderation reaches the question, not the tally.** A hide withholds the
+  content and the options and stops voting; it never changes votes already
+  cast.
+- **Gas.** A vote reads the poll, the root, the voter's member record and
+  one vote key, and writes the poll and one vote. Closing and pruning are
+  capped per block. Nothing scans a store.
+
+### 18.14. Upgrade
+
+Member polls ship in the `scanner-session-profile` release entry of
+`upgrades.All`, which no network had applied when they were added:
+
+- **x/forum** v2 → v3 (the migration that retires the post conviction
+  stakes) also sets `poll_min_trust_level` to its default
+  (`MigratePollMinTrustLevel`), since the zero value would let any member
+  open polls. No new forum version: no network runs v3 yet.
+- **x/shield** v2 → v3 registers the `MsgVotePoll` operation (domain 13) on
+  running networks unless governance registered it first; genesis defaults
+  cover new ones.
+- **x/session** v2 → v3 adds the three messages (`ForumPollMsgTypes`) to the
+  stored ceiling and the active allowlist.
+
+`TestUpgradeBringsMemberPolls` (`app/upgrades_test.go`) runs all three
+against a v2 state.
+
+`MsgUpdateOperationalParams` replaces every operational param, and 0 is a
+valid `poll_min_trust_level` (`NEW`). An operational-params proposal built
+before the upgrade, or by a client that does not know the field, therefore
+sets it to 0 when it executes. Such proposals must be rebuilt after the
+upgrade, as for any new operational param.

@@ -182,6 +182,20 @@ var (
 	// Member errors (2250-2299)
 	ErrNotMember = errors.Register(ModuleName, 2250, "must be an active member")
 
+	// Member polls (2300-2399), docs/x-forum-spec.md §18
+	ErrPollNotFound      = errors.Register(ModuleName, 2300, "the post has no poll")
+	ErrInvalidPoll       = errors.Register(ModuleName, 2301, "invalid poll")
+	ErrPollTrustLevel    = errors.Register(ModuleName, 2302, "trust level too low for this poll action")
+	ErrTooManyOpenPolls  = errors.Register(ModuleName, 2303, "too many open polls")
+	ErrPollRateLimit     = errors.Register(ModuleName, 2304, "poll opening limit reached for today")
+	ErrPollNotVotable    = errors.Register(ModuleName, 2305, "poll is not open for voting")
+	ErrInvalidPollOption = errors.Register(ModuleName, 2306, "poll option out of range")
+	ErrAlreadyVotedPoll  = errors.Register(ModuleName, 2307, "already voted on this poll")
+	ErrPollIsSecret      = errors.Register(ModuleName, 2308, "poll is a secret ballot; vote through x/shield")
+	ErrPollIsOpenBallot  = errors.Register(ModuleName, 2309, "poll is an open ballot; shielded votes are refused")
+	ErrPollHasVotes      = errors.Register(ModuleName, 2310, "poll already has votes")
+	ErrPollOpen          = errors.Register(ModuleName, 2311, "the thread's poll is still open")
+
 	// Conviction propagation errors (2400-2499)
 	ErrInvalidInitiativeRef = errors.Register(ModuleName, 2400, "invalid initiative reference")
 

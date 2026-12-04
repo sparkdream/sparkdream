@@ -2014,6 +2014,12 @@ Content ops (blog, forum, collect) register `min_trust_level = 0`: the proof sho
 | `MsgCreatePost` | TRUST_TREE | 0 | 11 | EPOCH (window 3) | EITHER |
 | `MsgUpvotePost` | TRUST_TREE | 0 | 12 | MESSAGE_FIELD (post_id) | EITHER |
 | `MsgDownvotePost` | TRUST_TREE | 0 | 12 | MESSAGE_FIELD (post_id) | EITHER |
+| `MsgVotePoll` | TRUST_TREE | 0 | 13 | MESSAGE_FIELD (post_id) | EITHER |
+
+`MsgVotePoll` is the secret-ballot vote on a member poll (x-forum-spec §18.5).
+Its registered minimum is 0 because the poll sets the level: the forum handler
+reads `ProvenTrustLevel` and requires it to equal the poll's `min_trust_level`.
+Running networks get the registration from the x/shield v2 → v3 migration.
 
 #### x/collect
 

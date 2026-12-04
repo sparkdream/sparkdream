@@ -11,6 +11,8 @@ import "sparkdream/forum/v1/archive_metadata.proto";
 import "sparkdream/forum/v1/bounty.proto";
 import "sparkdream/forum/v1/hide_record.proto";
 import "sparkdream/forum/v1/params.proto";
+import "sparkdream/forum/v1/poll.proto";
+import "sparkdream/forum/v1/poll_vote.proto";
 import "sparkdream/forum/v1/post.proto";
 import "sparkdream/forum/v1/post_flag.proto";
 import "sparkdream/forum/v1/sentinel_activity.proto";
@@ -262,6 +264,30 @@ service Query {
   // scanner verdicts say it is clean (docs/content-scanning.md §3.4).
   rpc PostContent(QueryPostContentRequest) returns (QueryPostContentResponse) {
     option (google.api.http).get = "/sparkdream/forum/v1/post_content/{post_id}";
+  }
+
+  // Poll returns the member poll attached to a thread root, with its
+  // tallies. The options are returned as "" while the root is hidden.
+  rpc Poll(QueryPollRequest) returns (QueryPollResponse) {
+    option (google.api.http).get = "/sparkdream/forum/v1/poll/{post_id}";
+  }
+
+  // Polls lists member polls of one status in post id order
+  // (pagination.reverse for newest first).
+  rpc Polls(QueryPollsRequest) returns (QueryPollsResponse) {
+    option (google.api.http).get = "/sparkdream/forum/v1/polls";
+  }
+
+  // PollVotes lists the open votes on a member poll (a secret poll has
+  // none).
+  rpc PollVotes(QueryPollVotesRequest) returns (QueryPollVotesResponse) {
+    option (google.api.http).get = "/sparkdream/forum/v1/poll_votes/{post_id}";
+  }
+
+  // PollVote returns one member's open vote on a member poll, resolved
+  // through the member's key migrations.
+  rpc PollVote(QueryPollVoteRequest) returns (QueryPollVoteResponse) {
+    option (google.api.http).get = "/sparkdream/forum/v1/poll_vote/{post_id}/{voter}";
   }
 }
 
@@ -823,4 +849,51 @@ message QueryPostContentResponse {
   sparkdream.common.v1.ContentType content_type = 2;
   uint32 media_flags = 3;
   bytes body_hash = 4;
+}
+
+// QueryPollRequest defines the QueryPollRequest message.
+message QueryPollRequest {
+  uint64 post_id = 1;
+}
+
+// QueryPollResponse defines the QueryPollResponse message.
+message QueryPollResponse {
+  Poll poll = 1 [(gogoproto.nullable) = false];
+}
+
+// QueryPollsRequest defines the QueryPollsRequest message.
+message QueryPollsRequest {
+  // status selects the polls to list; POLL_STATUS_UNSPECIFIED lists open
+  // polls.
+  PollStatus status = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// QueryPollsResponse defines the QueryPollsResponse message.
+message QueryPollsResponse {
+  repeated Poll polls = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryPollVotesRequest defines the QueryPollVotesRequest message.
+message QueryPollVotesRequest {
+  uint64 post_id = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// QueryPollVotesResponse defines the QueryPollVotesResponse message.
+message QueryPollVotesResponse {
+  repeated PollVote votes = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryPollVoteRequest defines the QueryPollVoteRequest message.
+message QueryPollVoteRequest {
+  uint64 post_id = 1;
+  string voter = 2;
+}
+
+// QueryPollVoteResponse defines the QueryPollVoteResponse message.
+message QueryPollVoteResponse {
+  PollVote vote = 1 [(gogoproto.nullable) = false];
 }

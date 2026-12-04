@@ -100,8 +100,15 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		// is unlocked back to its staker, the reputation it credited is
 		// carried into x/rep's per-content record, and the mechanism's
 		// state and params are removed (keeper/post_conviction_migration.go).
+		//
+		// Also v2 -> v3: set poll_min_trust_level, the new param behind
+		// member polls (docs/x-forum-spec.md §18), whose zero value would
+		// let any member open one.
 		if err := cfg.RegisterMigration(types.ModuleName, 2, func(ctx sdk.Context) error {
-			return am.keeper.MigratePostConvictionStakes(ctx)
+			if err := am.keeper.MigratePostConvictionStakes(ctx); err != nil {
+				return err
+			}
+			return am.keeper.MigratePollMinTrustLevel(ctx)
 		}); err != nil {
 			return err
 		}

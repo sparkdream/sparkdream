@@ -23,3 +23,13 @@ func (k Keeper) IndexHideExpiryForTest(ctx context.Context, postID uint64) error
 func (k Keeper) ReconcileThreadBountyForTest(ctx context.Context, threadID uint64) error {
 	return k.reconcileThreadBounty(ctx, threadID)
 }
+
+// SoftDeleteHiddenPostForTest runs the state half of the hidden-post
+// tombstone on a stored post, as a hide that stands does.
+func (k Keeper) SoftDeleteHiddenPostForTest(ctx context.Context, postID uint64) error {
+	post, err := k.Post.Get(ctx, postID)
+	if err != nil {
+		return err
+	}
+	return k.softDeleteHiddenPost(ctx, postID, post)
+}

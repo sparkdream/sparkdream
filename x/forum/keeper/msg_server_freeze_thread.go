@@ -49,6 +49,11 @@ func (k msgServer) FreezeThread(ctx context.Context, msg *types.MsgFreezeThread)
 		return nil, errorsmod.Wrapf(types.ErrPostStatus, "cannot archive a thread whose root is %s", rootPost.Status)
 	}
 
+	// An open poll closes first: an archived thread takes no votes.
+	if err := k.checkPollAllowsFreeze(ctx, msg.RootId); err != nil {
+		return nil, err
+	}
+
 	// An open bounty (ACTIVE or suspended by moderation) must be awarded,
 	// cancelled or expire first: archiving would freeze the replies it pays.
 	if has, _ := k.ActiveBountyByThread.Has(ctx, msg.RootId); has {

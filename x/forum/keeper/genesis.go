@@ -232,6 +232,43 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 		}
 	}
 
+	// Member polls. The status index, the per-creator open index and the
+	// deadline queue are rebuilt from the polls; the vote prune queue from
+	// the votes: a poll that is closed, or gone, with votes still stored is
+	// queued exactly as the live chain queued it.
+	polls := make(map[uint64]types.Poll, len(genState.Polls))
+	for _, poll := range genState.Polls {
+		if err := k.Polls.Set(ctx, poll.PostId, poll); err != nil {
+			return err
+		}
+		if err := k.indexPoll(ctx, poll); err != nil {
+			return err
+		}
+		polls[poll.PostId] = poll
+	}
+	for _, vote := range genState.PollVotes {
+		if err := k.PollVotes.Set(ctx, collections.Join(vote.PostId, vote.Voter), vote); err != nil {
+			return err
+		}
+		poll, stored := polls[vote.PostId]
+		due := removedPollPruneDue
+		switch {
+		case !stored:
+		case poll.Status == types.PollStatus_POLL_STATUS_OPEN:
+			continue
+		default:
+			due = pollVotePruneDue(poll)
+		}
+		if err := k.PollVotePruneQueue.Set(ctx, collections.Join(due, vote.PostId)); err != nil {
+			return err
+		}
+	}
+	for _, count := range genState.PollOpenCounts {
+		if err := k.PollOpenCounts.Set(ctx, count.Creator, count); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
@@ -376,6 +413,24 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 			Sentinel: key.K2(),
 			Count:    count,
 		})
+		return false, nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := k.Polls.Walk(ctx, nil, func(_ uint64, poll types.Poll) (bool, error) {
+		genesis.Polls = append(genesis.Polls, poll)
+		return false, nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := k.PollVotes.Walk(ctx, nil, func(_ collections.Pair[uint64, string], vote types.PollVote) (bool, error) {
+		genesis.PollVotes = append(genesis.PollVotes, vote)
+		return false, nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := k.PollOpenCounts.Walk(ctx, nil, func(_ string, count types.PollOpenCount) (bool, error) {
+		genesis.PollOpenCounts = append(genesis.PollOpenCounts, count)
 		return false, nil
 	}); err != nil {
 		return nil, err

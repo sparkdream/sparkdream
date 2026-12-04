@@ -578,6 +578,51 @@ func (am AppModule) WeightedOperations(simState module.SimulationState) []simtyp
 		weightMsgSetThreadProposalsLock,
 		forumsimulation.SimulateMsgSetThreadProposalsLock(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
 	))
+	const (
+		opWeightMsgOpenPoll          = "op_weight_msg_forum"
+		defaultWeightMsgOpenPoll int = 100
+	)
+
+	var weightMsgOpenPoll int
+	simState.AppParams.GetOrGenerate(opWeightMsgOpenPoll, &weightMsgOpenPoll, nil,
+		func(_ *rand.Rand) {
+			weightMsgOpenPoll = defaultWeightMsgOpenPoll
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgOpenPoll,
+		forumsimulation.SimulateMsgOpenPoll(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgVotePoll          = "op_weight_msg_forum"
+		defaultWeightMsgVotePoll int = 100
+	)
+
+	var weightMsgVotePoll int
+	simState.AppParams.GetOrGenerate(opWeightMsgVotePoll, &weightMsgVotePoll, nil,
+		func(_ *rand.Rand) {
+			weightMsgVotePoll = defaultWeightMsgVotePoll
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgVotePoll,
+		forumsimulation.SimulateMsgVotePoll(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgCancelPoll          = "op_weight_msg_forum"
+		defaultWeightMsgCancelPoll int = 100
+	)
+
+	var weightMsgCancelPoll int
+	simState.AppParams.GetOrGenerate(opWeightMsgCancelPoll, &weightMsgCancelPoll, nil,
+		func(_ *rand.Rand) {
+			weightMsgCancelPoll = defaultWeightMsgCancelPoll
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgCancelPoll,
+		forumsimulation.SimulateMsgCancelPoll(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
 
 	return operations
 }

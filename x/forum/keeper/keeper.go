@@ -94,6 +94,16 @@ type Keeper struct {
 	// CurationPairPruneCursor is where the capped prune pass over
 	// CurationPairCooldown resumes (PruneCurationLimits).
 	CurationPairPruneCursor collections.Item[collections.Pair[string, string]]
+	// Member polls (docs/x-forum-spec.md §18), keyed by the thread root's
+	// post id. PollsByStatus, OpenPollsByCreator, PollQueue and
+	// PollVotePruneQueue are derived and rebuilt in InitGenesis.
+	Polls              collections.Map[uint64, types.Poll]
+	PollVotes          collections.Map[collections.Pair[uint64, string], types.PollVote]
+	PollsByStatus      collections.KeySet[collections.Pair[uint64, uint64]]
+	OpenPollsByCreator collections.KeySet[collections.Pair[string, uint64]]
+	PollOpenCounts     collections.Map[string, types.PollOpenCount]
+	PollQueue          collections.KeySet[collections.Pair[int64, uint64]]
+	PollVotePruneQueue collections.KeySet[collections.Pair[int64, uint64]]
 	// late holds the keepers wired after depinject (app.go Set*Keeper).
 	// It is a pointer so the AppModule's value copy of the keeper sees
 	// them too (docs/development-conventions.md, AppModule value-copy bug).
@@ -202,6 +212,20 @@ func NewKeeper(
 			collections.PairKeyCodec(collections.Uint64Key, collections.StringKey), collections.Uint32Value),
 		CurationPairPruneCursor: collections.NewItem(sb, types.CurationPairPruneCursorKey, "curationPairPruneCursor",
 			collcodec.KeyToValueCodec(collections.PairKeyCodec(collections.StringKey, collections.StringKey))),
+
+		Polls: collections.NewMap(sb, types.PollsKey, "polls", collections.Uint64Key, codec.CollValue[types.Poll](cdc)),
+		PollVotes: collections.NewMap(sb, types.PollVotesKey, "pollVotes",
+			collections.PairKeyCodec(collections.Uint64Key, collections.StringKey), codec.CollValue[types.PollVote](cdc)),
+		PollsByStatus: collections.NewKeySet(sb, types.PollsByStatusKey, "pollsByStatus",
+			collections.PairKeyCodec(collections.Uint64Key, collections.Uint64Key)),
+		OpenPollsByCreator: collections.NewKeySet(sb, types.OpenPollsByCreatorKey, "openPollsByCreator",
+			collections.PairKeyCodec(collections.StringKey, collections.Uint64Key)),
+		PollOpenCounts: collections.NewMap(sb, types.PollOpenCountsKey, "pollOpenCounts",
+			collections.StringKey, codec.CollValue[types.PollOpenCount](cdc)),
+		PollQueue: collections.NewKeySet(sb, types.PollQueueKey, "pollQueue",
+			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
+		PollVotePruneQueue: collections.NewKeySet(sb, types.PollVotePruneQueueKey, "pollVotePruneQueue",
+			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
 	}
 	schema, err := sb.Build()
 	if err != nil {

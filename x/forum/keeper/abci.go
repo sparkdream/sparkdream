@@ -87,6 +87,12 @@ func (k Keeper) EndBlocker(ctx context.Context) error {
 		sdkCtx.Logger().Error("error pruning curation limits", "error", err)
 	}
 
+	// Phase 3d: Close member polls past their deadline and prune the vote
+	// records of closed or removed ones. Runs while the forum is paused.
+	if err := k.EndBlockPolls(ctx, now); err != nil {
+		sdkCtx.Logger().Error("error processing member polls", "error", err)
+	}
+
 	// Phase 4: Strip removed tags from posts, a capped batch per block.
 	if err := k.ProcessTagPruneQueue(ctx); err != nil {
 		sdkCtx.Logger().Error("error pruning removed tag references", "error", err)
@@ -307,6 +313,11 @@ func (k Keeper) PruneExpiredPosts(ctx context.Context, now int64) error {
 			}
 			if err := k.LockedRoots.Remove(ctx, postID); err != nil {
 				sdk.UnwrapSDKContext(ctx).Logger().Error("PruneExpiredPosts: LockedRoots.Remove failed", "err", err)
+			}
+			// A poll's thread is a member's, so permanent; this covers a
+			// root that is ephemeral all the same.
+			if err := k.removePoll(ctx, postID); err != nil {
+				sdk.UnwrapSDKContext(ctx).Logger().Error("PruneExpiredPosts: removePoll failed", "post_id", postID, "err", err)
 			}
 		}
 		if removeErr := k.Post.Remove(ctx, postID); removeErr != nil {
@@ -535,6 +546,10 @@ func (k Keeper) softDeleteHiddenPost(ctx context.Context, postID uint64, post ty
 			if err := k.PostsByPinned.Remove(ctx, collections.Join(post.CategoryId, post.PostId)); err != nil {
 				sdk.UnwrapSDKContext(ctx).Logger().Error("tombstoneHiddenPost: PostsByPinned.Remove failed", "err", err)
 			}
+		}
+		// The thread's poll goes with it.
+		if err := k.removePoll(ctx, post.PostId); err != nil {
+			sdk.UnwrapSDKContext(ctx).Logger().Error("softDeleteHiddenPost: removePoll failed", "post_id", post.PostId, "err", err)
 		}
 	}
 	return nil

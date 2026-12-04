@@ -1,0 +1,41 @@
+syntax = "proto3";
+package sparkdream.forum.v1;
+
+option go_package = "sparkdream/x/forum/types";
+
+// PollStatus is a member poll's lifecycle state.
+enum PollStatus {
+  POLL_STATUS_UNSPECIFIED = 0;
+  // Voting is open until the deadline.
+  POLL_STATUS_OPEN = 1;
+  // The deadline has passed; the tallies are final.
+  POLL_STATUS_CLOSED = 2;
+  // Withdrawn by the creator before any vote.
+  POLL_STATUS_CANCELLED = 3;
+}
+
+// Poll is the non-binding, single-choice poll attached to a thread root
+// (docs/x-forum-spec.md §18). It is keyed by the root's post_id: a thread
+// has at most one poll, for life. The root's content is the question.
+message Poll {
+  // post_id is the thread root the poll belongs to.
+  uint64 post_id = 1;
+  // creator is the root's author.
+  string creator = 2;
+  repeated string options = 3;
+  // min_trust_level is the audience: active members at this x/rep trust
+  // level (0-4) or above may vote.
+  uint32 min_trust_level = 4;
+  // secret_ballot polls are voted through x/shield only and keep tallies,
+  // never who voted.
+  bool secret_ballot = 5;
+  int64 opened_at = 6;
+  // deadline is the unix time voting closes. Fixed at opening.
+  int64 deadline = 7;
+  PollStatus status = 8;
+  // tallies[i] counts the votes for options[i] (one member, one vote).
+  repeated uint64 tallies = 9;
+  uint64 total_votes = 10;
+  // closed_at is when the poll closed or was cancelled (0 while open).
+  int64 closed_at = 11;
+}

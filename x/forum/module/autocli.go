@@ -313,6 +313,32 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Short:          "Full content of one forum post, including media-flagged content withheld from list and show queries",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}},
 				},
+				{
+					RpcMethod:      "Poll",
+					Use:            "poll [post-id]",
+					Short:          "Show the member poll attached to a thread root, with its tallies",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}},
+				},
+				{
+					RpcMethod: "Polls",
+					Use:       "polls [--status status]",
+					Short:     "List member polls by status (open polls when no status is given)",
+					FlagOptions: map[string]*autocliv1.FlagOptions{
+						"status": {Name: "status", Usage: "poll status: open (default), closed or cancelled"},
+					},
+				},
+				{
+					RpcMethod:      "PollVotes",
+					Use:            "poll-votes [post-id]",
+					Short:          "List the open votes cast on a member poll (kept for a retention window after it closes)",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}},
+				},
+				{
+					RpcMethod:      "PollVote",
+					Use:            "poll-vote [post-id] [voter]",
+					Short:          "Show the open vote a member cast on a member poll",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}, {ProtoField: "voter"}},
+				},
 			},
 		},
 		Tx: &autocliv1.ServiceCommandDescriptor{
@@ -559,6 +585,30 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Use:            "set-thread-proposals-lock [thread-id] [locked]",
 					Short:          "Open or close a thread to sentinel accepted-reply proposals (author only)",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "thread_id"}, {ProtoField: "locked"}},
+				},
+				{
+					RpcMethod:      "OpenPoll",
+					Use:            "open-poll [category-id] [duration-seconds] [content] [options]... [--min-trust-level level] [--secret-ballot] [--tags tags] [--content-type type]",
+					Short:          "Open a non-binding member poll as a new thread",
+					Long:           "Open a non-binding member poll as a new thread in a category. Give 2 to 10 options after the content. Active members at --min-trust-level (0-4, default 0: every member) or above may vote until duration-seconds have passed; the deadline cannot be changed afterwards.\n\n" + commontypes.ContentLicenseNotice,
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "category_id"}, {ProtoField: "duration_seconds"}, {ProtoField: "content"}, {ProtoField: "options", Varargs: true}},
+					FlagOptions: map[string]*autocliv1.FlagOptions{
+						"content_type":    {Name: "content-type", Usage: "content type hint, lowercase enum value (e.g. text, markdown, html)"},
+						"min_trust_level": {Name: "min-trust-level", Usage: "audience: the lowest x/rep trust level (0-4) that may vote"},
+						"secret_ballot":   {Name: "secret-ballot", Usage: "votes are cast through x/shield only and no voter is recorded"},
+					},
+				},
+				{
+					RpcMethod:      "VotePoll",
+					Use:            "vote-poll [post-id] [option]",
+					Short:          "Cast one final vote on a member poll (option is the index into its options, from 0)",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}, {ProtoField: "option"}},
+				},
+				{
+					RpcMethod:      "CancelPoll",
+					Use:            "cancel-poll [post-id]",
+					Short:          "Withdraw an open member poll nobody has voted on (the thread stays)",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}},
 				},
 			},
 		},

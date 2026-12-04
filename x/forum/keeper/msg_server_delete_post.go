@@ -41,6 +41,11 @@ func (k msgServer) DeletePost(ctx context.Context, msg *types.MsgDeletePost) (*t
 		return nil, types.ErrPostArchived
 	}
 
+	// A thread whose poll is open and has votes stays until the poll closes.
+	if err := k.checkPollAllowsDelete(ctx, post); err != nil {
+		return nil, err
+	}
+
 	// Deleting a post forfeits the reputation its conviction stakes earned
 	// the author (x/rep's per-content record). A deleted post can no longer
 	// be hidden, so without this an author could keep that reputation by
@@ -96,6 +101,10 @@ func (k msgServer) DeletePost(ctx context.Context, msg *types.MsgDeletePost) (*t
 	if post.ParentId == 0 {
 		if err := k.RootsByCategory.Remove(ctx, collections.Join(post.CategoryId, msg.PostId)); err != nil {
 			return nil, errorsmod.Wrap(err, "failed to update category index")
+		}
+		// The thread's poll goes with it.
+		if err := k.removePoll(ctx, msg.PostId); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to remove the thread's poll")
 		}
 	}
 

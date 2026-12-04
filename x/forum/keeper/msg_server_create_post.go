@@ -79,8 +79,18 @@ func (k msgServer) validatePostTagsNoIncrement(ctx context.Context, tags []strin
 }
 
 func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*types.MsgCreatePostResponse, error) {
+	if _, err := k.createPost(ctx, msg); err != nil {
+		return nil, err
+	}
+	return &types.MsgCreatePostResponse{}, nil
+}
+
+// createPost creates a post or reply and returns its id. It is the whole of
+// MsgCreatePost; MsgOpenPoll creates its thread root through it, so a poll's
+// thread passes exactly the gates, fees and limits of any other.
+func (k msgServer) createPost(ctx context.Context, msg *types.MsgCreatePost) (uint64, error) {
 	if _, err := k.addressCodec.StringToBytes(msg.Creator); err != nil {
-		return nil, errorsmod.Wrap(err, "invalid creator address")
+		return 0, errorsmod.Wrap(err, "invalid creator address")
 	}
 
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
@@ -92,11 +102,11 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 		params = types.DefaultParams()
 	}
 	if params.ForumPaused {
-		return nil, types.ErrForumPaused
+		return 0, types.ErrForumPaused
 	}
 
 	if k.commonsKeeper == nil {
-		return nil, errorsmod.Wrap(types.ErrCategoryNotFound, "category registry unavailable")
+		return 0, errorsmod.Wrap(types.ErrCategoryNotFound, "category registry unavailable")
 	}
 
 	// Variables for thread context
@@ -112,7 +122,7 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 	if msg.ParentId != 0 {
 		parentPost, err = k.Post.Get(ctx, msg.ParentId)
 		if err != nil {
-			return nil, errorsmod.Wrap(types.ErrParentPostNotFound, fmt.Sprintf("parent post %d not found", msg.ParentId))
+			return 0, errorsmod.Wrap(types.ErrParentPostNotFound, fmt.Sprintf("parent post %d not found", msg.ParentId))
 		}
 		if parentPost.ParentId == 0 {
 			rootID = msg.ParentId
@@ -121,10 +131,10 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 		}
 		rootPost, err = k.Post.Get(ctx, rootID)
 		if err != nil {
-			return nil, errorsmod.Wrap(types.ErrPostNotFound, fmt.Sprintf("root post %d not found", rootID))
+			return 0, errorsmod.Wrap(types.ErrPostNotFound, fmt.Sprintf("root post %d not found", rootID))
 		}
 		if msg.CategoryId != 0 && msg.CategoryId != rootPost.CategoryId {
-			return nil, errorsmod.Wrapf(types.ErrInvalidCategoryId,
+			return 0, errorsmod.Wrapf(types.ErrInvalidCategoryId,
 				"reply category %d does not match thread category %d", msg.CategoryId, rootPost.CategoryId)
 		}
 		categoryID = rootPost.CategoryId
@@ -132,7 +142,7 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 
 	category, catOk := k.commonsKeeper.GetCategory(ctx, categoryID)
 	if !catOk {
-		return nil, errorsmod.Wrap(types.ErrCategoryNotFound, fmt.Sprintf("category %d not found", categoryID))
+		return 0, errorsmod.Wrap(types.ErrCategoryNotFound, fmt.Sprintf("category %d not found", categoryID))
 	}
 
 	// Check category write permissions
@@ -140,10 +150,10 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 	isAuthorized := k.isCouncilAuthorized(ctx, msg.Creator, "commons", "operations")
 
 	if category.AdminOnlyWrite && !isAuthorized {
-		return nil, types.ErrAdminOnlyWrite
+		return 0, types.ErrAdminOnlyWrite
 	}
 	if category.MembersOnlyWrite && !isMember && !isAuthorized {
-		return nil, types.ErrMembersOnlyWrite
+		return 0, types.ErrMembersOnlyWrite
 	}
 
 	maxContentSize := params.MaxContentSize
@@ -160,46 +170,46 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 		// Check parent post status — cannot reply to hidden/deleted/archived posts
 		switch parentPost.Status {
 		case types.PostStatus_POST_STATUS_HIDDEN:
-			return nil, errorsmod.Wrap(types.ErrPostAlreadyHidden, fmt.Sprintf("parent post %d is hidden", msg.ParentId))
+			return 0, errorsmod.Wrap(types.ErrPostAlreadyHidden, fmt.Sprintf("parent post %d is hidden", msg.ParentId))
 		case types.PostStatus_POST_STATUS_DELETED:
-			return nil, errorsmod.Wrap(types.ErrPostDeleted, fmt.Sprintf("parent post %d has been deleted", msg.ParentId))
+			return 0, errorsmod.Wrap(types.ErrPostDeleted, fmt.Sprintf("parent post %d has been deleted", msg.ParentId))
 		case types.PostStatus_POST_STATUS_ARCHIVED:
-			return nil, errorsmod.Wrap(types.ErrPostArchived, fmt.Sprintf("parent post %d is archived", msg.ParentId))
+			return 0, errorsmod.Wrap(types.ErrPostArchived, fmt.Sprintf("parent post %d is archived", msg.ParentId))
 		}
 
 		// An archived or hidden thread takes no new replies.
 		switch rootPost.Status {
 		case types.PostStatus_POST_STATUS_ARCHIVED:
-			return nil, errorsmod.Wrap(types.ErrPostArchived, fmt.Sprintf("thread %d is archived", rootID))
+			return 0, errorsmod.Wrap(types.ErrPostArchived, fmt.Sprintf("thread %d is archived", rootID))
 		case types.PostStatus_POST_STATUS_HIDDEN:
-			return nil, errorsmod.Wrap(types.ErrPostAlreadyHidden, fmt.Sprintf("thread %d is hidden", rootID))
+			return 0, errorsmod.Wrap(types.ErrPostAlreadyHidden, fmt.Sprintf("thread %d is hidden", rootID))
 		}
 
 		// Check if thread is locked
 		if rootPost.Locked {
-			return nil, types.ErrThreadLocked
+			return 0, types.ErrThreadLocked
 		}
 
 		// Check reply depth
 		depth = parentPost.Depth + 1
 		if depth > uint64(maxReplyDepth) {
-			return nil, errorsmod.Wrapf(types.ErrMaxReplyDepthExceeded, "max depth is %d", maxReplyDepth)
+			return 0, errorsmod.Wrapf(types.ErrMaxReplyDepthExceeded, "max depth is %d", maxReplyDepth)
 		}
 	}
 
 	// Validate content
 	if msg.Content == "" {
-		return nil, types.ErrEmptyContent
+		return 0, types.ErrEmptyContent
 	}
 	if uint64(len(msg.Content)) > maxContentSize {
-		return nil, errorsmod.Wrapf(types.ErrContentTooLarge, "max size is %d bytes", maxContentSize)
+		return 0, errorsmod.Wrapf(types.ErrContentTooLarge, "max size is %d bytes", maxContentSize)
 	}
 
 	// Media rules + scan fee (docs/content-scanning.md §9).
 	{
 		creatorAddr, _ := sdk.AccAddressFromBech32(msg.Creator)
 		if err := k.checkMediaWrite(ctx, msg.Creator, creatorAddr, commontypes.LabelBody(msg.ContentType, msg.Content).Flags, msg.AuthorBond, params); err != nil {
-			return nil, err
+			return 0, err
 		}
 	}
 
@@ -213,10 +223,10 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 		if storageFee.IsPositive() {
 			creatorAddr, _ := sdk.AccAddressFromBech32(msg.Creator)
 			if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, creatorAddr, types.ModuleName, sdk.NewCoins(storageFee)); err != nil {
-				return nil, errorsmod.Wrap(err, "failed to charge storage fee")
+				return 0, errorsmod.Wrap(err, "failed to charge storage fee")
 			}
 			if err := k.bankKeeper.BurnCoins(ctx, types.ModuleName, sdk.NewCoins(storageFee)); err != nil {
-				return nil, errorsmod.Wrap(err, "failed to burn storage fee")
+				return 0, errorsmod.Wrap(err, "failed to burn storage fee")
 			}
 		}
 	}
@@ -224,7 +234,7 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 	// Validate tags
 	if len(msg.Tags) > 0 {
 		if err := k.validatePostTags(ctx, msg.Tags, now); err != nil {
-			return nil, err
+			return 0, err
 		}
 	}
 
@@ -232,21 +242,21 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 	// x/shield's per-identity rate limit applies to them instead.
 	if !k.isAnonymous(msg.Creator) {
 		if err := k.checkAndUpdateRateLimit(ctx, msg.Creator, now, params.DailyPostLimit); err != nil {
-			return nil, err
+			return 0, err
 		}
 	}
 
 	// Validate initiative reference before creating the post
 	if msg.InitiativeId > 0 && k.repKeeper != nil {
 		if err := k.repKeeper.ValidateInitiativeReference(ctx, msg.InitiativeId); err != nil {
-			return nil, errorsmod.Wrapf(types.ErrInvalidInitiativeRef, "initiative %d: %s", msg.InitiativeId, err.Error())
+			return 0, errorsmod.Wrapf(types.ErrInvalidInitiativeRef, "initiative %d: %s", msg.InitiativeId, err.Error())
 		}
 	}
 
 	// Generate post ID
 	postID, err := k.PostSeq.Next(ctx)
 	if err != nil {
-		return nil, errorsmod.Wrap(err, "failed to generate post ID")
+		return 0, errorsmod.Wrap(err, "failed to generate post ID")
 	}
 
 	// Determine expiration (member = permanent, non-member = ephemeral)
@@ -261,10 +271,10 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 			creatorAddr, _ := sdk.AccAddressFromBech32(msg.Creator)
 			spamTaxCoins := sdk.NewCoins(sdk.NewCoin(k.BondDenom(ctx), params.SpamTaxAmount))
 			if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, creatorAddr, types.ModuleName, spamTaxCoins); err != nil {
-				return nil, errorsmod.Wrap(err, "failed to charge spam tax")
+				return 0, errorsmod.Wrap(err, "failed to charge spam tax")
 			}
 			if err := k.distributeSpamTax(ctx, spamTaxCoins, "post"); err != nil {
-				return nil, err
+				return 0, err
 			}
 		}
 	}
@@ -289,7 +299,7 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 
 	// Store post
 	if err := k.Post.Set(ctx, postID, post); err != nil {
-		return nil, errorsmod.Wrap(err, "failed to store post")
+		return 0, errorsmod.Wrap(err, "failed to store post")
 	}
 
 	// Index replies under their thread so thread-wide operations (freeze /
@@ -297,10 +307,10 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 	// their category for category-deletion checks.
 	if msg.ParentId != 0 {
 		if err := k.PostsByRoot.Set(ctx, collections.Join(rootID, postID)); err != nil {
-			return nil, errorsmod.Wrap(err, "failed to index reply under thread")
+			return 0, errorsmod.Wrap(err, "failed to index reply under thread")
 		}
 	} else if err := k.RootsByCategory.Set(ctx, collections.Join(post.CategoryId, postID)); err != nil {
-		return nil, errorsmod.Wrap(err, "failed to index thread under category")
+		return 0, errorsmod.Wrap(err, "failed to index thread under category")
 	}
 
 	// A reply is engagement the parent's author may earn XP for.
@@ -313,14 +323,14 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 	// posts are eligible for the TopPosts query at zero votes.
 	if post.ParentId == 0 {
 		if err := k.PostsByUpvotes.Set(ctx, collections.Join(post.UpvoteCount, postID)); err != nil {
-			return nil, errorsmod.Wrap(err, "failed to seed upvote index")
+			return 0, errorsmod.Wrap(err, "failed to seed upvote index")
 		}
 	}
 
 	// Register initiative reference link for conviction propagation
 	if msg.InitiativeId > 0 && k.repKeeper != nil {
 		if err := k.repKeeper.RegisterContentInitiativeLink(ctx, msg.InitiativeId, int32(reptypes.StakeTargetType_STAKE_TARGET_FORUM_CONTENT), postID); err != nil {
-			return nil, errorsmod.Wrap(err, "failed to register content initiative link")
+			return 0, errorsmod.Wrap(err, "failed to register content initiative link")
 		}
 	}
 
@@ -328,20 +338,20 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 	if msg.AuthorBond != nil && msg.AuthorBond.IsPositive() && k.repKeeper != nil {
 		creatorAddr, _ := sdk.AccAddressFromBech32(msg.Creator)
 		if _, err := k.repKeeper.CreateAuthorBond(ctx, creatorAddr, reptypes.StakeTargetType_STAKE_TARGET_FORUM_AUTHOR_BOND, postID, *msg.AuthorBond); err != nil {
-			return nil, errorsmod.Wrap(err, "failed to create author bond")
+			return 0, errorsmod.Wrap(err, "failed to create author bond")
 		}
 	}
 
 	// Enqueue ephemeral post for pruning
 	if expirationTime > 0 {
 		if err := k.ExpirationQueue.Set(ctx, collections.Join(expirationTime, postID)); err != nil {
-			return nil, errorsmod.Wrap(err, "failed to enqueue post for expiration")
+			return 0, errorsmod.Wrap(err, "failed to enqueue post for expiration")
 		}
 		// Index by author so the membership-driven promotion queue can find
 		// it in O(promoted) without scanning ExpirationQueue. No-op for
 		// module-account (anonymous) authors.
 		if err := k.AddEphemeralAuthorIndex(ctx, msg.Creator, postID); err != nil {
-			return nil, errorsmod.Wrap(err, "failed to index ephemeral post by author")
+			return 0, errorsmod.Wrap(err, "failed to index ephemeral post by author")
 		}
 	}
 
@@ -367,7 +377,7 @@ func (k msgServer) CreatePost(ctx context.Context, msg *types.MsgCreatePost) (*t
 		),
 	)
 
-	return &types.MsgCreatePostResponse{}, nil
+	return postID, nil
 }
 
 // checkAndUpdateRateLimit checks and updates the post rate limit for a user.

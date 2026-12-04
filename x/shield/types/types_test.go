@@ -163,9 +163,9 @@ func TestGenesisValidation(t *testing.T) {
 		require.NoError(t, gs.Validate())
 	})
 
-	t.Run("default genesis has 22 registered ops", func(t *testing.T) {
+	t.Run("default genesis has 23 registered ops", func(t *testing.T) {
 		gs := types.DefaultGenesis()
-		require.Len(t, gs.RegisteredOps, 22)
+		require.Len(t, gs.RegisteredOps, 23)
 	})
 
 	t.Run("ownership op must be immediate-only", func(t *testing.T) {
@@ -275,7 +275,7 @@ func TestDefaultGenesisOpsContent(t *testing.T) {
 				}
 			}
 		}
-		require.Equal(t, 17, n, "blog 3 + forum 3 + collect 3 consume + 8 ownership")
+		require.Equal(t, 18, n, "blog 3 + forum 4 (the poll vote included) + collect 3 consume + 8 ownership")
 	})
 
 	// Verify nullifier domains are unique

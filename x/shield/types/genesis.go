@@ -95,6 +95,7 @@ func defaultShieldedOps() []ShieldedOpRegistration {
 			Active:             true,
 			BatchMode:          ShieldBatchMode_SHIELD_BATCH_MODE_EITHER,
 		},
+		ForumPollVoteShieldedOp(),
 		// --- x/collect ---
 		{
 			MessageTypeUrl:     "/sparkdream.collect.v1.MsgCreateCollection",
@@ -341,4 +342,27 @@ func (ks TLEKeySet) Validate() error {
 		}
 	}
 	return nil
+}
+
+// ForumPollVoteShieldedOp is the registration of a secret-ballot vote on an
+// x/forum member poll (docs/x-forum-spec.md §18.5): a member proves a trust
+// level against the live member trust tree, and the nullifier is scoped to
+// the poll (its thread root's post id), so each member votes once. The
+// registered minimum is 0 because the poll sets the level: the forum handler
+// requires the proven level to equal the poll's. No voter snapshot is taken,
+// so the forum caps a secret poll's duration at x/rep's
+// MaxAnonymousActionWindow (a replaced ZK key cannot vote again before the
+// poll closes). Part of the default genesis, and written to running networks
+// by the x/shield v2 -> v3 migration.
+func ForumPollVoteShieldedOp() ShieldedOpRegistration {
+	return ShieldedOpRegistration{
+		MessageTypeUrl:     "/sparkdream.forum.v1.MsgVotePoll",
+		ProofDomain:        ProofDomain_PROOF_DOMAIN_TRUST_TREE,
+		MinTrustLevel:      0,
+		NullifierDomain:    13,
+		NullifierScopeType: NullifierScopeType_NULLIFIER_SCOPE_MESSAGE_FIELD,
+		ScopeFieldPath:     "post_id",
+		Active:             true,
+		BatchMode:          ShieldBatchMode_SHIELD_BATCH_MODE_EITHER,
+	}
 }

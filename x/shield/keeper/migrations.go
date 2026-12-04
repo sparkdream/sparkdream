@@ -42,3 +42,16 @@ func (k Keeper) MigrateV1ToV2(ctx context.Context) error {
 	}
 	return k.SetShieldedOp(ctx, reg)
 }
+
+// MigrateV2ToV3 registers /sparkdream.forum.v1.MsgVotePoll, the secret-ballot
+// vote on an x/forum member poll (types.ForumPollVoteShieldedOp). The
+// message and its nullifier domain (13) are new with this release, so there
+// is nothing to rescope. A network whose governance registered the message
+// ahead of the upgrade keeps its own registration.
+func (k Keeper) MigrateV2ToV3(ctx context.Context) error {
+	reg := types.ForumPollVoteShieldedOp()
+	if _, found := k.GetShieldedOp(ctx, reg.MessageTypeUrl); found {
+		return nil
+	}
+	return k.SetShieldedOp(ctx, reg)
+}

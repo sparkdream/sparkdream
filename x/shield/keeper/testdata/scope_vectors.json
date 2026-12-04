@@ -289,6 +289,42 @@
       "scope": "1099511627776"
     },
     {
+      "message_type_url": "/sparkdream.forum.v1.MsgVotePoll",
+      "nullifier_domain": 13,
+      "nullifier_scope_type": "NULLIFIER_SCOPE_MESSAGE_FIELD",
+      "scope_field_path": "post_id",
+      "epoch_window": "0",
+      "epoch": "5",
+      "fields": {
+        "post_id": "1"
+      },
+      "scope": "1"
+    },
+    {
+      "message_type_url": "/sparkdream.forum.v1.MsgVotePoll",
+      "nullifier_domain": 13,
+      "nullifier_scope_type": "NULLIFIER_SCOPE_MESSAGE_FIELD",
+      "scope_field_path": "post_id",
+      "epoch_window": "0",
+      "epoch": "5",
+      "fields": {
+        "post_id": "42"
+      },
+      "scope": "42"
+    },
+    {
+      "message_type_url": "/sparkdream.forum.v1.MsgVotePoll",
+      "nullifier_domain": 13,
+      "nullifier_scope_type": "NULLIFIER_SCOPE_MESSAGE_FIELD",
+      "scope_field_path": "post_id",
+      "epoch_window": "0",
+      "epoch": "5",
+      "fields": {
+        "post_id": "1099511627776"
+      },
+      "scope": "1099511627776"
+    },
+    {
       "message_type_url": "/sparkdream.collect.v1.MsgCreateCollection",
       "nullifier_domain": 21,
       "nullifier_scope_type": "NULLIFIER_SCOPE_EPOCH",

@@ -132,6 +132,27 @@ var (
 	LockedRootsKey = collections.NewPrefix("idx/locked_roots/")
 )
 
+// Member polls (docs/x-forum-spec.md §18). A poll is keyed by its thread
+// root's post id.
+var (
+	// Polls: post_id -> Poll.
+	PollsKey = collections.NewPrefix("poll/value/")
+	// PollVotes: (post_id, voter) -> PollVote, the open votes.
+	PollVotesKey = collections.NewPrefix("poll/vote/")
+	// PollsByStatus: (status, post_id), for the Polls query. Derived.
+	PollsByStatusKey = collections.NewPrefix("idx/polls_by_status/")
+	// OpenPollsByCreator: (creator, post_id) for open polls only: the
+	// per-creator open-poll cap. Derived.
+	OpenPollsByCreatorKey = collections.NewPrefix("idx/open_polls_by_creator/")
+	// PollOpenCounts: creator -> PollOpenCount, the daily opening limit.
+	PollOpenCountsKey = collections.NewPrefix("poll/open_count/")
+	// PollQueue: (deadline, post_id) for open polls. Derived.
+	PollQueueKey = collections.NewPrefix("poll/queue/")
+	// PollVotePruneQueue: (due_time, post_id): when the vote records of a
+	// closed or removed poll are deleted. Derived.
+	PollVotePruneQueueKey = collections.NewPrefix("poll/vote_prune_queue/")
+)
+
 // TagPruneQueue: tag name -> next post id to scan. A tag x/rep removed from
 // the registry is queued here and the EndBlocker strips it from posts in
 // capped batches (maxTagPruneScanPerBlock), so neither the removing tx nor

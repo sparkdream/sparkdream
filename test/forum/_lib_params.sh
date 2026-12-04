@@ -94,7 +94,8 @@ bump_ephemeral_ttl() {
       ephemeral_ttl: $ttl,
       accept_proposal_timeout: (.accept_proposal_timeout // "172800"),
       curation_dream_reward: (.curation_dream_reward // "5000000"),
-      max_accept_proposals_per_sentinel_per_thread: (.max_accept_proposals_per_sentinel_per_thread // 2)
+      max_accept_proposals_per_sentinel_per_thread: (.max_accept_proposals_per_sentinel_per_thread // 2),
+      poll_min_trust_level: (.poll_min_trust_level // 0)
     }')
 
     jq -n \

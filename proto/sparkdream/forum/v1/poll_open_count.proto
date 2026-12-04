@@ -1,0 +1,14 @@
+syntax = "proto3";
+package sparkdream.forum.v1;
+
+option go_package = "sparkdream/x/forum/types";
+
+// PollOpenCount is a creator's poll-opening bucket for the per-creator rate
+// limit: the polls the creator opened on utc_day (block time in unix
+// seconds / 86400). One record per creator, replaced when the day changes;
+// cancelling a poll never decrements it.
+message PollOpenCount {
+  string creator = 1;
+  int64 utc_day = 2;
+  uint64 count = 3;
+}

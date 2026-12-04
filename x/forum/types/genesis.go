@@ -248,5 +248,102 @@ func (gs GenesisState) Validate() error {
 		}
 	}
 
+	// Member polls: one per thread root, each on a stored post.
+	polls := make(map[uint64]Poll, len(gs.Polls))
+	for _, poll := range gs.Polls {
+		if _, dup := polls[poll.PostId]; dup {
+			return fmt.Errorf("duplicated poll for post %d", poll.PostId)
+		}
+		if !postIDs[poll.PostId] {
+			return fmt.Errorf("poll references non-existent post %d", poll.PostId)
+		}
+		if err := poll.Validate(); err != nil {
+			return err
+		}
+		polls[poll.PostId] = poll
+	}
+	// A poll belongs to a thread root, and goes when its root is deleted.
+	for _, post := range gs.PostMap {
+		if _, ok := polls[post.PostId]; !ok {
+			continue
+		}
+		if post.ParentId != 0 {
+			return fmt.Errorf("poll %d is on a reply, not a thread root", post.PostId)
+		}
+		if post.Status == PostStatus_POST_STATUS_DELETED {
+			return fmt.Errorf("poll %d is on a deleted thread root", post.PostId)
+		}
+		// OpenPoll creates both under the signer, and neither is re-keyed.
+		if creator := polls[post.PostId].Creator; creator != post.Author {
+			return fmt.Errorf("poll %d is by %s on a thread by %s", post.PostId, creator, post.Author)
+		}
+	}
+	// Tallies per (poll, option) as the vote records give them.
+	storedVotes := make(map[uint64][]uint64, len(polls))
+	// A vote may outlive its poll (the records of a removed poll are pruned
+	// in batches), but never names an option its poll does not have.
+	type pollVoteKey struct {
+		postID uint64
+		voter  string
+	}
+	pollVotes := make(map[pollVoteKey]struct{}, len(gs.PollVotes))
+	for _, v := range gs.PollVotes {
+		key := pollVoteKey{v.PostId, v.Voter}
+		if _, dup := pollVotes[key]; dup {
+			return fmt.Errorf("duplicated poll vote: post=%d voter=%s", v.PostId, v.Voter)
+		}
+		pollVotes[key] = struct{}{}
+		if v.PostId == 0 {
+			return fmt.Errorf("poll vote of %s has no post_id", v.Voter)
+		}
+		if v.Voter == "" {
+			return fmt.Errorf("poll vote on post %d has no voter", v.PostId)
+		}
+		if poll, ok := polls[v.PostId]; ok {
+			if poll.SecretBallot {
+				return fmt.Errorf("secret poll %d has a stored vote", v.PostId)
+			}
+			if v.Option >= uint64(len(poll.Options)) {
+				return fmt.Errorf("poll vote on post %d names option %d of %d", v.PostId, v.Option, len(poll.Options))
+			}
+			if storedVotes[v.PostId] == nil {
+				storedVotes[v.PostId] = make([]uint64, len(poll.Options))
+			}
+			storedVotes[v.PostId][v.Option]++
+		}
+	}
+	// An open poll has pruned nothing: every counted vote of an open-ballot
+	// poll has its record. A closed poll's records are pruned in batches, so
+	// it may hold fewer records than it counted, never more (and a cancelled
+	// poll, which counted none, holds none).
+	for id, poll := range polls {
+		if poll.SecretBallot {
+			continue
+		}
+		counted := storedVotes[id]
+		if counted == nil {
+			counted = make([]uint64, len(poll.Options))
+		}
+		open := poll.Status == PollStatus_POLL_STATUS_OPEN
+		for i, tally := range poll.Tallies {
+			if open && counted[i] != tally {
+				return fmt.Errorf("open poll %d: option %d has %d vote records for a tally of %d", id, i, counted[i], tally)
+			}
+			if counted[i] > tally {
+				return fmt.Errorf("poll %d: option %d has %d vote records for a tally of %d", id, i, counted[i], tally)
+			}
+		}
+	}
+	pollOpeners := make(map[string]struct{}, len(gs.PollOpenCounts))
+	for _, c := range gs.PollOpenCounts {
+		if _, dup := pollOpeners[c.Creator]; dup {
+			return fmt.Errorf("duplicated poll open count for %s", c.Creator)
+		}
+		pollOpeners[c.Creator] = struct{}{}
+		if c.Creator == "" {
+			return fmt.Errorf("poll open count has no creator")
+		}
+	}
+
 	return gs.Params.Validate()
 }

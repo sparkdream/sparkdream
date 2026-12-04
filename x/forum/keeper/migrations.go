@@ -79,3 +79,20 @@ func (k Keeper) MigrateSentinelBondLimits(ctx context.Context) error {
 	}
 	return k.SyncSentinelBondedRoleConfig(ctx, params)
 }
+
+// MigratePollMinTrustLevel is part of the v2 -> v3 migration.
+// poll_min_trust_level is a new param, and its zero value is a real level
+// (TRUST_LEVEL_NEW): unset, any active member could open a member poll. It
+// sets the param to this build's default.
+func (k Keeper) MigratePollMinTrustLevel(ctx context.Context) error {
+	params, err := k.Params.Get(ctx)
+	if errors.Is(err, collections.ErrNotFound) {
+		// No stored params: nothing to migrate.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	params.PollMinTrustLevel = types.DefaultPollMinTrustLevel
+	return k.Params.Set(ctx, params)
+}

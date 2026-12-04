@@ -101,6 +101,8 @@ PARAMS_JSON=$($BINARY query forum params --output json)
 INITIAL_EPHEMERAL_TTL=$(echo $PARAMS_JSON | jq -r '.params.ephemeral_ttl')
 INITIAL_SPAM_TAX=$(echo $PARAMS_JSON | jq -r '.params.spam_tax_amount')
 INITIAL_DAILY_POST_LIMIT=$(echo $PARAMS_JSON | jq -r '.params.daily_post_limit')
+# Zero (TRUST_LEVEL_NEW) is omitted from the CLI JSON.
+INITIAL_POLL_MIN_TRUST=$(echo $PARAMS_JSON | jq -r '.params.poll_min_trust_level // 0')
 
 # Governance-only fields (should NOT change)
 INITIAL_FORUM_PAUSED=$(echo $PARAMS_JSON | jq -r '.params.forum_paused')
@@ -180,7 +182,8 @@ if [ "$QUERY_PARAMS_RESULT" == "PASS" ]; then
       author_rep_slash: (.author_rep_slash // "5" | dec),
       curation_dream_reward: (.curation_dream_reward // "5000000"),
       accept_proposal_timeout: (.accept_proposal_timeout // "172800"),
-      max_accept_proposals_per_sentinel_per_thread: (.max_accept_proposals_per_sentinel_per_thread // 2)
+      max_accept_proposals_per_sentinel_per_thread: (.max_accept_proposals_per_sentinel_per_thread // 2),
+      poll_min_trust_level: (.poll_min_trust_level // 0)
     }')
 
     # Modify test fields: double the ephemeral TTL and spam tax, and tune the
@@ -253,11 +256,15 @@ if [ "$UPDATE_PARAMS_RESULT" == "PASS" ]; then
     UPDATED_SPAM_TAX=$(echo $UPDATED_PARAMS | jq -r '.params.spam_tax_amount')
     UPDATED_DAILY_POST_LIMIT=$(echo $UPDATED_PARAMS | jq -r '.params.daily_post_limit')
     UPDATED_MAX_LOCKS=$(echo $UPDATED_PARAMS | jq -r '.params.max_sentinel_locks_per_epoch')
+    # Not changed by this update: an op-params builder that drops the field
+    # would zero it and let any member open member polls.
+    UPDATED_POLL_MIN_TRUST=$(echo $UPDATED_PARAMS | jq -r '.params.poll_min_trust_level // 0')
 
     echo "  ephemeral_ttl:    $UPDATED_EPHEMERAL_TTL (expected: $NEW_EPHEMERAL_TTL)"
     echo "  spam_tax:         $UPDATED_SPAM_TAX (expected: $NEW_SPAM_TAX_AMOUNT)"
     echo "  daily_post_limit: $UPDATED_DAILY_POST_LIMIT (expected: $NEW_DAILY_POST_LIMIT)"
     echo "  max_sentinel_locks_per_epoch: $UPDATED_MAX_LOCKS (expected: $NEW_MAX_LOCKS_PER_EPOCH)"
+    echo "  poll_min_trust_level: $UPDATED_POLL_MIN_TRUST (expected unchanged: $INITIAL_POLL_MIN_TRUST)"
 
     VERIFY_OP_OK=true
     if [ "$UPDATED_EPHEMERAL_TTL" != "$NEW_EPHEMERAL_TTL" ]; then
@@ -274,6 +281,10 @@ if [ "$UPDATE_PARAMS_RESULT" == "PASS" ]; then
     fi
     if [ "$UPDATED_MAX_LOCKS" != "$NEW_MAX_LOCKS_PER_EPOCH" ]; then
         echo "  max_sentinel_locks_per_epoch mismatch (got $UPDATED_MAX_LOCKS)"
+        VERIFY_OP_OK=false
+    fi
+    if [ "$UPDATED_POLL_MIN_TRUST" != "$INITIAL_POLL_MIN_TRUST" ]; then
+        echo "  poll_min_trust_level changed (got $UPDATED_POLL_MIN_TRUST, was $INITIAL_POLL_MIN_TRUST)"
         VERIFY_OP_OK=false
     fi
 
@@ -379,7 +390,8 @@ if [ "$UPDATE_PARAMS_RESULT" == "PASS" ]; then
       author_rep_slash: (.author_rep_slash // "5" | dec),
       curation_dream_reward: (.curation_dream_reward // "5000000"),
       accept_proposal_timeout: (.accept_proposal_timeout // "172800"),
-      max_accept_proposals_per_sentinel_per_thread: (.max_accept_proposals_per_sentinel_per_thread // 2)
+      max_accept_proposals_per_sentinel_per_thread: (.max_accept_proposals_per_sentinel_per_thread // 2),
+      poll_min_trust_level: (.poll_min_trust_level // 0)
     }')
 
     jq -n \

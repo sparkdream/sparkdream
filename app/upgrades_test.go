@@ -152,10 +152,12 @@ func TestUpgradeAdmitsRepWorkSessionMsgs(t *testing.T) {
 	require.Subset(t, after.AllowedMsgTypes, sessiontypes.RepWorkMsgTypes)
 	require.NotContains(t, after.AllowedMsgTypes, narrowed)
 	require.Len(t, after.AllowedMsgTypes, len(sessiontypes.DefaultAllowedMsgTypes)-1)
+	// v2 -> v3 runs in the same pass and admits the member poll messages.
+	require.Subset(t, after.AllowedMsgTypes, sessiontypes.ForumPollMsgTypes)
 
 	versions, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
-	require.Equal(t, uint64(2), versions[sessiontypes.ModuleName])
+	require.Equal(t, uint64(3), versions[sessiontypes.ModuleName])
 }
 
 // The upgrade on a chain that predates x/storage brings the module up whole:
@@ -258,7 +260,7 @@ func TestUpgradeBringsUpStorage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint64(1), after[storagetypes.ModuleName])
 	require.Equal(t, uint64(2), after[servicetypes.ModuleName])
-	require.Equal(t, uint64(2), after[sessiontypes.ModuleName])
+	require.Equal(t, uint64(3), after[sessiontypes.ModuleName]) // v2 -> v3: member poll messages
 	// v2 -> v3 and v3 -> v4 (treasury staking) run in the same pass, and so
 	// does every later migration this binary registers: RunMigrations takes
 	// each module to its current version.
@@ -683,6 +685,8 @@ func TestUpgradeSetsPreUpgradeHardening(t *testing.T) {
 			want = 3 // v2 -> v3: the epoch_blocks copy beside the params
 		case forumtypes.ModuleName:
 			want = 3 // v2 -> v3: the post conviction stakes are retired
+		case shieldtypes.ModuleName:
+			want = 3 // v2 -> v3: the secret member poll vote is registered
 		}
 		require.Equal(t, want, after[mod], mod)
 	}
@@ -969,4 +973,65 @@ func TestUpgradeUnifiesContentBacking(t *testing.T) {
 	forumParams, err := app.ForumKeeper.Params.Get(ctx)
 	require.NoError(t, err)
 	require.NoError(t, forumParams.Validate())
+}
+
+// The upgrade brings member polls to a running chain: x/forum v3 sets
+// poll_min_trust_level (unset it would read as NEW, letting any member open
+// one), x/shield v3 registers the secret vote, and x/session v3 admits the
+// three poll messages to the ceiling and the active list.
+func TestUpgradeBringsMemberPolls(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 1000}).
+		WithHeaderInfo(header.Info{Height: 1000})
+
+	// State as the previous binary held it.
+	forumParams := forumtypes.DefaultParams()
+	forumParams.PollMinTrustLevel = 0
+	require.NoError(t, app.ForumKeeper.Params.Set(ctx, forumParams))
+
+	const voteURL = "/sparkdream.forum.v1.MsgVotePoll"
+	require.NoError(t, app.ShieldKeeper.ShieldedOps.Remove(ctx, voteURL))
+
+	isPoll := map[string]bool{}
+	for _, m := range sessiontypes.ForumPollMsgTypes {
+		isPoll[m] = true
+	}
+	sessionParams := sessiontypes.DefaultParams()
+	var without []string
+	for _, m := range sessionParams.MaxAllowedMsgTypes {
+		if !isPoll[m] {
+			without = append(without, m)
+		}
+	}
+	require.Len(t, without, len(sessionParams.MaxAllowedMsgTypes)-len(sessiontypes.ForumPollMsgTypes))
+	sessionParams.MaxAllowedMsgTypes, sessionParams.AllowedMsgTypes = without, without
+	require.NoError(t, sessionParams.Validate())
+	require.NoError(t, app.SessionKeeper.Params.Set(ctx, sessionParams))
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[forumtypes.ModuleName] = 2
+	vm[shieldtypes.ModuleName] = 2
+	vm[sessiontypes.ModuleName] = 2
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "scanner-session-profile", Height: 1000}))
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(3), after[forumtypes.ModuleName])
+	require.Equal(t, uint64(3), after[shieldtypes.ModuleName])
+	require.Equal(t, uint64(3), after[sessiontypes.ModuleName])
+
+	gotForum, err := app.ForumKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, gotForum.Validate())
+	require.Equal(t, forumtypes.DefaultPollMinTrustLevel, gotForum.PollMinTrustLevel)
+
+	op, found := app.ShieldKeeper.GetShieldedOp(ctx, voteURL)
+	require.True(t, found)
+	require.Equal(t, shieldtypes.ForumPollVoteShieldedOp(), op)
+
+	gotSession, err := app.SessionKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.ElementsMatch(t, sessiontypes.DefaultAllowedMsgTypes, gotSession.MaxAllowedMsgTypes)
+	require.Subset(t, gotSession.AllowedMsgTypes, sessiontypes.ForumPollMsgTypes)
 }

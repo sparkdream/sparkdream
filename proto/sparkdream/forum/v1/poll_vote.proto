@@ -1,0 +1,15 @@
+syntax = "proto3";
+package sparkdream.forum.v1;
+
+option go_package = "sparkdream/x/forum/types";
+
+// PollVote is a member's open vote on a member poll. Secret polls store
+// none.
+message PollVote {
+  uint64 post_id = 1;
+  // voter is the address that signed the vote. A member who migrates keys
+  // is matched to it through the x/rep alias contract.
+  string voter = 2;
+  // option is the index into the poll's options.
+  uint64 option = 3;
+}

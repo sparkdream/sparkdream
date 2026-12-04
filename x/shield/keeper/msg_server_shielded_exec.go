@@ -154,8 +154,10 @@ func (k Keeper) validateImmediate(ctx context.Context, params types.Params, msg 
 	// 7. The target module must accept the message. executeInnerMessage
 	// checks this again, but only after the ante has spent the nullifier and
 	// the reserve has paid the fee; checked here, an op its module always
-	// refuses costs nothing.
-	if err := k.checkShieldCompatible(ctx, msg.InnerMessage.TypeUrl, msg.InnerMessage.Value); err != nil {
+	// refuses costs nothing. The gate sees the trust level the exec claims
+	// to prove, as the inner handler will, so a module that pins the level
+	// (a secret member poll) refuses a wrong one before anything is spent.
+	if err := k.checkShieldCompatible(types.WithProvenTrustLevel(sdk.UnwrapSDKContext(ctx), msg.MinTrustLevel), msg.InnerMessage.TypeUrl, msg.InnerMessage.Value); err != nil {
 		return immediateExec{}, err
 	}
 

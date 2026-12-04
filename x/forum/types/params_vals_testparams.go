@@ -22,3 +22,12 @@ func hideAppealCooldownDefault() int64 { return 5 }
 func curationReciprocalCooldownDefault() uint64    { return 0 }
 func maxRewardedCurationsPerEpochDefault() uint32  { return 10 }
 func maxRewardedCurationsPerSeasonDefault() uint32 { return 0 }
+
+// Member polls (docs/x-forum-spec.md §18): the shortest poll a creator may
+// open and how long a closed poll's individual vote records are kept, both
+// in seconds. Short in the test build so e2e suites see a poll close and
+// its votes pruned.
+const (
+	MinPollDurationSeconds   int64 = 10
+	PollVoteRetentionSeconds int64 = 120
+)

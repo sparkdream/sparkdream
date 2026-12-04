@@ -366,8 +366,8 @@ func TestShieldedOpRegistration(t *testing.T) {
 			return false
 		})
 		require.NoError(t, err)
-		// Default genesis registers 22 ops (blog:3, forum:3, collect:3+8 ownership, rep:1, commons:3, federation:1)
-		require.Equal(t, 22, count)
+		// Default genesis registers 23 ops (blog:3, forum:4, collect:3+8 ownership, rep:1, commons:3, federation:1)
+		require.Equal(t, 23, count)
 	})
 }
 
@@ -722,7 +722,7 @@ func TestDefaultGenesisOps(t *testing.T) {
 	}
 
 	require.Equal(t, 3, opsByModule["blog"], "blog should have 3 ops")
-	require.Equal(t, 3, opsByModule["forum"], "forum should have 3 ops")
+	require.Equal(t, 4, opsByModule["forum"], "forum should have 3 content ops plus the member poll vote")
 	require.Equal(t, 11, opsByModule["collect"], "collect should have 3 ops plus 8 ownership-mode management ops")
 	require.Equal(t, 1, opsByModule["rep"], "rep should have 1 op")
 	require.Equal(t, 3, opsByModule["commons"], "commons should have 3 ops")

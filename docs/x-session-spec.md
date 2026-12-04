@@ -753,6 +753,7 @@ The following message types form the genesis ceiling (`max_allowed_msg_types`) a
 | `/sparkdream.forum.v1.MsgMarkAcceptedReply` | Author marks a solution; a bonded sentinel may instead *propose* one (bond re-checked at dispatch) |
 | `/sparkdream.forum.v1.MsgConfirmProposedReply` | Author confirms a sentinel's accepted-reply proposal |
 | `/sparkdream.forum.v1.MsgRejectProposedReply` | Author rejects a sentinel's accepted-reply proposal |
+| `/sparkdream.forum.v1.MsgOpenPoll` / `MsgVotePoll` / `MsgCancelPoll` | Member polls (x-forum-spec §18): the same class as posting and voting, bounded by the per-creator poll caps. `ForumPollMsgTypes`, admitted on running networks by the session v2 → v3 migration |
 | `/sparkdream.forum.v1.MsgHidePost` / `MsgUnhidePost` | Sentinel moderation — admitted as an exception (msg server re-checks the granter's sentinel bond at dispatch, so the session key grants nothing the granter doesn't already hold) |
 
 > **Implementation note:** `forum.MsgCreatePost` also has an optional `author_bond` field that locks DREAM. Like the blog equivalents, this field is zeroed out at dispatch via `DreamFieldsToStrip`.

@@ -48,8 +48,8 @@ func TestWeightedOperations(t *testing.T) {
 		TxConfig:  encCfg.TxConfig,
 	}
 	ops := am.WeightedOperations(simState)
-	// 36 = previous 35 + SimulateMsgSetThreadProposalsLock.
-	require.Len(t, ops, 36)
+	// 39 = previous 36 + the three member poll operations.
+	require.Len(t, ops, 39)
 }
 
 func TestProposalMsgs(t *testing.T) {

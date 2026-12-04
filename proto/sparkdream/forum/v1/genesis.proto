@@ -8,6 +8,9 @@ import "sparkdream/forum/v1/archive_metadata.proto";
 import "sparkdream/forum/v1/bounty.proto";
 import "sparkdream/forum/v1/hide_record.proto";
 import "sparkdream/forum/v1/params.proto";
+import "sparkdream/forum/v1/poll.proto";
+import "sparkdream/forum/v1/poll_open_count.proto";
+import "sparkdream/forum/v1/poll_vote.proto";
 import "sparkdream/forum/v1/post.proto";
 import "sparkdream/forum/v1/post_flag.proto";
 import "sparkdream/forum/v1/sentinel_activity.proto";
@@ -73,6 +76,16 @@ message GenesisState {
   repeated CurationPairCooldownEntry curation_pair_cooldown_list = 25 [(gogoproto.nullable) = false];
   // Per-(season, sentinel) rewarded curation count for seasonal cap.
   repeated CurationSeasonCountEntry curation_season_count_list = 26 [(gogoproto.nullable) = false];
+  // polls are the member polls (docs/x-forum-spec.md §18), one per thread
+  // root that has one. Their status index, per-creator open index and
+  // deadline queue are rebuilt from them.
+  repeated Poll polls = 27 [(gogoproto.nullable) = false];
+  // poll_votes are the open votes not yet pruned. A vote whose poll is
+  // closed or gone is queued for pruning again at import.
+  repeated PollVote poll_votes = 28 [(gogoproto.nullable) = false];
+  // poll_open_counts are the per-creator poll-opening buckets, so a round
+  // trip does not reset the daily opening limit.
+  repeated PollOpenCount poll_open_counts = 29 [(gogoproto.nullable) = false];
 }
 
 // CurationPairCooldownEntry records the last epoch a sentinel earned curation

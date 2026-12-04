@@ -130,6 +130,7 @@ The following messages support anonymous execution via `x/shield`'s `MsgShielded
 - `MsgCreatePost` — anonymous posts
 - `MsgUpvotePost` — anonymous upvotes
 - `MsgDownvotePost` — anonymous downvotes
+- `MsgVotePoll` — secret-ballot votes on a member poll (only on a poll opened with `secret_ballot`; the proof must name exactly the poll's trust level)
 
 Anonymous messages arrive with the shield module address as creator, shared by every anonymous member, so per-address bookkeeping is skipped for it: no per-voter vote record, own-post check, or per-voter reaction/downvote rate limit; no downvote deposit; no per-address daily post limit. x/shield's nullifier (one vote per member per post, upvotes and downvotes sharing one domain) and per-identity rate limit bound each member instead. No per-action SPARK charge applies either — storage fee, spam taxes, edit fee, downvote deposit — since the shield account's balance is the communal gas reserve, not the member's; x/shield's per-identity exec limit and per-op rate-limit windows bound anonymous volume instead. `GetTrustLevel` for the shield address returns the level the ZK proof established, or `TRUST_LEVEL_NEW` when there is none.
 
@@ -254,6 +255,18 @@ Anonymous posts, replies, and reactions are submitted via `x/shield`'s `MsgShiel
 
 > Tag budgets, tag registry/moderation, and member reports/warnings/appeals now live in x/rep. See the [x/rep spec](../../docs/x-rep-spec.md) for `MsgCreateTag`, `MsgReportTag`, `MsgResolveTagReport`, the 5 `*TagBudget*` messages, and the 5 `*MemberReport*` / `MsgAppealGovAction` messages.
 
+### Member Polls
+
+A member poll is a non-binding, single-choice question attached to a new thread (spec §18). It is not governance: polls of a council or committee are x/commons polls. The thread root is the question and is moderated like any thread; the poll is keyed by the root's `post_id`.
+
+| Message | Description | Access |
+|---------|-------------|--------|
+| `MsgOpenPoll` | Create a thread and its poll: 2-10 options, a duration fixed at opening (1 hour to 30 days), an audience (`min_trust_level`), open or secret ballot | Active member at `poll_min_trust_level` or above; at most 3 open polls and 3 openings per UTC day |
+| `MsgVotePoll` | Cast one final vote. Open ballot: signed by the member. Secret ballot: through x/shield | Active member at the poll's `min_trust_level` or above |
+| `MsgCancelPoll` | Withdraw an open poll nobody has voted on; the thread stays | Creator |
+
+One member, one vote, with no weight for trust level, DREAM or SPARK, and no rewards. The deadline cannot be moved and a poll cannot be closed early. The thread root cannot be edited while its poll is open, nor afterwards once the poll has a vote, and its author cannot delete it while a voted poll is open. The EndBlocker closes polls at their deadline and prunes the individual vote records 30 days later; the tallies stay with the thread.
+
 ### Archival
 
 | Message | Description | Access |
@@ -342,6 +355,15 @@ Anonymous posts, replies, and reactions are submitted via `x/shield`'s `MsgShiel
 | `UserRateLimit` | User's daily post usage |
 | `UserReactionLimit` | User's daily reaction usage |
 
+### Member Polls
+
+| Query | Description |
+|-------|-------------|
+| `Poll` | The poll of a thread root, with its tallies |
+| `Polls` | Polls by status (open when none is given), paginated |
+| `PollVotes` | The open votes cast on a poll (none for a secret poll; pruned after the retention window) |
+| `PollVote` | One member's vote on a poll |
+
 ## Parameters
 
 ### Governance-Only (via `MsgUpdateParams`)
@@ -365,6 +387,12 @@ Anonymous posts, replies, and reactions are submitted via `x/shield`'s `MsgShiel
 | `reactions_enabled` | bool | true | Enable reactions |
 | `editing_enabled` | bool | true | Enable post editing |
 | `cost_per_byte_exempt` | bool | false | Exempt members from storage cost |
+
+#### Member Polls
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `poll_min_trust_level` | uint32 | 2 (ESTABLISHED) | Trust level an active member needs to open a member poll |
 
 #### Fees (SPARK)
 

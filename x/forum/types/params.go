@@ -163,6 +163,11 @@ const (
 	// because preservation is a smaller curator action than featuring.
 	DefaultMakePermanentMinTrustLevel = uint32(1)
 
+	// DefaultPollMinTrustLevel is the default trust level an active member
+	// needs to open a member poll: ESTABLISHED (2), the bar for creating a
+	// tag. A poll asks for the attention of every member it targets.
+	DefaultPollMinTrustLevel = uint32(2)
+
 	// DefaultMaxPromotionsPerBlock is the per-block cap on the EndBlocker
 	// membership-promotion drain. 50 is enough to clear a typical new-member
 	// backlog within a few blocks without blowing block gas.
@@ -254,6 +259,7 @@ func NewParams() Params {
 		MaxSentinelBond:                        reptypes.DefaultMaxRoleBond(reptypes.DefaultMaxSentinelBondDream),
 		SentinelInactivityUnbondEpochs:         reptypes.DefaultRoleInactivityUnbondEpochs(),
 		MakePermanentMinTrustLevel:             DefaultMakePermanentMinTrustLevel,
+		PollMinTrustLevel:                      DefaultPollMinTrustLevel,
 		MaxPromotionsPerBlock:                  DefaultMaxPromotionsPerBlock,
 		AuthorRepSlash:                         DefaultAuthorRepSlash,
 		MaxMakePermanentPerDay:                 DefaultMaxMakePermanentPerDay,
@@ -318,6 +324,9 @@ func (p Params) Validate() error {
 	}
 	if p.MakePermanentMinTrustLevel > 4 {
 		return fmt.Errorf("make_permanent_min_trust_level must be 0-4, got %d", p.MakePermanentMinTrustLevel)
+	}
+	if p.PollMinTrustLevel > 4 {
+		return fmt.Errorf("poll_min_trust_level must be 0-4, got %d", p.PollMinTrustLevel)
 	}
 	if !p.AuthorRepSlash.IsNil() && p.AuthorRepSlash.IsNegative() {
 		return fmt.Errorf("author_rep_slash cannot be negative: %s", p.AuthorRepSlash)
@@ -459,6 +468,7 @@ func DefaultForumOperationalParams() ForumOperationalParams {
 		SentinelUnhideWindow:                   DefaultSentinelUnhideWindow,
 		SentinelUnbondCooldown:                 DefaultSentinelUnbondCooldown,
 		MakePermanentMinTrustLevel:             DefaultMakePermanentMinTrustLevel,
+		PollMinTrustLevel:                      DefaultPollMinTrustLevel,
 		MaxPromotionsPerBlock:                  DefaultMaxPromotionsPerBlock,
 		AuthorRepSlash:                         DefaultAuthorRepSlash,
 		MaxMakePermanentPerDay:                 DefaultMaxMakePermanentPerDay,
@@ -496,6 +506,9 @@ func (p ForumOperationalParams) Validate() error {
 	}
 	if p.MakePermanentMinTrustLevel > 4 {
 		return fmt.Errorf("make_permanent_min_trust_level must be 0-4, got %d", p.MakePermanentMinTrustLevel)
+	}
+	if p.PollMinTrustLevel > 4 {
+		return fmt.Errorf("poll_min_trust_level must be 0-4, got %d", p.PollMinTrustLevel)
 	}
 	if !p.AuthorRepSlash.IsNil() && p.AuthorRepSlash.IsNegative() {
 		return fmt.Errorf("author_rep_slash cannot be negative: %s", p.AuthorRepSlash)
@@ -594,6 +607,7 @@ func (p Params) ApplyOperationalParams(op ForumOperationalParams) Params {
 	// Zero is a meaningful value (immediate withdrawal), so always copy.
 	p.SentinelUnbondCooldown = op.SentinelUnbondCooldown
 	p.MakePermanentMinTrustLevel = op.MakePermanentMinTrustLevel
+	p.PollMinTrustLevel = op.PollMinTrustLevel
 	p.MaxPromotionsPerBlock = op.MaxPromotionsPerBlock
 	p.AuthorRepSlash = op.AuthorRepSlash
 	p.MaxMakePermanentPerDay = op.MaxMakePermanentPerDay
@@ -648,6 +662,7 @@ func (p Params) ExtractOperationalParams() ForumOperationalParams {
 		SentinelUnhideWindow:                   p.SentinelUnhideWindow,
 		SentinelUnbondCooldown:                 p.SentinelUnbondCooldown,
 		MakePermanentMinTrustLevel:             p.MakePermanentMinTrustLevel,
+		PollMinTrustLevel:                      p.PollMinTrustLevel,
 		MaxPromotionsPerBlock:                  p.MaxPromotionsPerBlock,
 		AuthorRepSlash:                         p.AuthorRepSlash,
 		MaxMakePermanentPerDay:                 p.MaxMakePermanentPerDay,
