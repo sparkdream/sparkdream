@@ -94,7 +94,8 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		}); err != nil {
 			return err
 		}
-		// v2 -> v3: admit the x/forum member poll messages to the allowlist.
+		// v2 -> v3: admit the x/forum member poll messages to the allowlist
+		// and create the missing accounts of live session keys' grantees.
 		if err := cfg.RegisterMigration(types.ModuleName, 2, func(ctx sdk.Context) error {
 			return am.keeper.MigrateV2ToV3(ctx)
 		}); err != nil {

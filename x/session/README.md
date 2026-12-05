@@ -29,7 +29,7 @@ Key design properties:
 
 | Msg | Signer | Purpose |
 |---|---|---|
-| `MsgCreateGrant` | granter | Create any grant variant (payload-dispatching umbrella). A session key or sign-in to a grantee that has not allowed the granter is created `PENDING` with a refundable `pending_grant_deposit` (spec §31) |
+| `MsgCreateGrant` | granter | Create any grant variant (payload-dispatching umbrella). A session key or sign-in to a grantee that has not allowed the granter is created `PENDING` with a refundable `pending_grant_deposit` (spec §31). A session key also creates the grantee's account if it has none, so a fresh key needs no funding (spec §9.5) |
 | `MsgAcceptGrant` | grantee | Accept a `PENDING` session key or sign-in: it becomes `ACTIVE`, the granter is allowed, the deposit is refunded. A session key is also accepted by the grantee's first `MsgExecSession` |
 | `MsgDisallowGranter` | grantee | Remove a granter from the grantee's allowed granters; existing grants stay |
 | `MsgRevokeGrant` | granter (or grantee if `SessionKey.allow_self_revoke`) | Cancel grant; refund any held oneshot or pending deposit |

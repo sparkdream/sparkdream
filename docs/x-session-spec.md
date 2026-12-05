@@ -93,20 +93,20 @@ Session keys use a **bounded allowlist** with two tiers:
 
 Instead of a separate x/feegrant module, fee delegation is built into the session:
 
-- Each session has an optional `spend_limit` (max gas budget in `uspark`)
+- Each session has a `spend_limit` (max gas budget in `uspark`)
 - The `SessionFeeDecorator` (ante handler) detects `MsgExecSession` and overrides the fee payer to the granter
 - Gas fees are deducted from the granter's account and tracked against the session's `spent` counter
 - When `spent >= spend_limit`, the session can no longer pay fees (grantee must fund their own gas or session is effectively dead)
 
-If `spend_limit` is zero/empty, no fee delegation occurs — the grantee must have their own funds for gas.
+`spend_limit` must be positive: a session key without one is refused at creation (`ErrSpendLimitRequired`), since it could not pay for a single exec.
 
 ### 3.4. Grantee Account Lifecycle
 
 The grantee (ephemeral session key) does **not** need to pre-exist on chain or hold any funds:
 
 - The frontend generates a fresh keypair and derives a bech32 address
-- `MsgCreateSession` only requires the granter's signature — the grantee address is stored as a string
-- The first `MsgExecSession` signed by the grantee creates the on-chain account automatically (via `SetPubKeyDecorator` in the ante handler)
+- `MsgCreateGrant` (session key payload), `MsgCreateSession` and the module bypass only require the granter's signature. The handler creates the grantee's on-chain account if it has none, in the granter's tx (§9.5)
+- The client reads the new account's number and sequence like any other account's and signs the first `MsgExecSession` with them; the SDK's `SetPubKeyDecorator` stores the key's public key on that first signature
 - Gas fees come from the granter (via `SessionFeeDecorator`), so the grantee never needs a balance
 
 **Orphan accounts:** Expired sessions leave behind grantee accounts with zero balance. This is acceptable — accounts are cheap in Cosmos SDK, and no cleanup is needed.
@@ -126,7 +126,7 @@ message Session {
   string granter = 1;                          // Main wallet address (pays fees, "owns" the session)
   string grantee = 2;                          // Ephemeral session key address
   repeated string allowed_msg_types = 3;       // Scoped message type URLs (subset of global allowlist)
-  cosmos.base.v1beta1.Coin spend_limit = 4;    // Max gas budget (0 = no fee delegation)
+  cosmos.base.v1beta1.Coin spend_limit = 4;    // Max gas budget, must be positive
   cosmos.base.v1beta1.Coin spent = 5;          // Gas consumed so far
   google.protobuf.Timestamp expiration = 6;    // Auto-invalidation time
   google.protobuf.Timestamp created_at = 7;    // When the session was created
@@ -231,7 +231,7 @@ message MsgCreateSession {
   string granter = 1;                          // Main wallet (signer)
   string grantee = 2;                          // Ephemeral session key address
   repeated string allowed_msg_types = 3;       // Message types to delegate
-  cosmos.base.v1beta1.Coin spend_limit = 4;    // Gas budget (optional, 0 = no fee delegation)
+  cosmos.base.v1beta1.Coin spend_limit = 4;    // Gas budget, must be positive
   google.protobuf.Timestamp expiration = 5;    // When the session expires
   uint64 max_exec_count = 6;                   // Execution cap (optional, 0 = unlimited)
 }
@@ -246,8 +246,8 @@ message MsgCreateSession {
 6. No type in `allowed_msg_types` is in `NonDelegableSessionMsgs` or in `ForbiddenAllowlistMsgs` (x/service's non-delegable msgs, `MsgTopUpBond`, and every x/rep identity message from `reptypes.IdentityMsgTypeURLs()`: the member key migration messages plus `MsgRegisterZkPublicKey` / `MsgClearZkPublicKey`; a session key must never move an identity nor re-point its anonymous key)
 7. `expiration > current_time`
 8. `expiration - current_time <= max_expiration`, or `<= narrow_session_max_expiration` for a narrow session: 1 or 2 types, every one in the compiled `NarrowSessionMsgTypes` daemon set, or only types of one compiled worker profile (`NarrowSessionProfiles`), and (for a `MsgCreateGrant` session key) `allow_self_revoke` unset (Section 8.3). `allowed_msg_types` may not be empty (`ErrNoMsgTypes`, 1904): such a key executes nothing, yet the ante would charge the granter's `spend_limit` for each failing exec
-9. `spend_limit <= max_spend_limit` (if non-zero)
-10. `spend_limit.denom == "uspark"` (if non-zero)
+9. `spend_limit` is positive (`ErrSpendLimitRequired`) and `<= max_spend_limit`
+10. `spend_limit.denom == "uspark"`
 
 **Logic:**
 1. Validate all fields
@@ -637,13 +637,16 @@ anteDecorators := []sdk.AnteDecorator{
 
 ### 9.5. Grantee Account Lifecycle
 
-The grantee (ephemeral key) does **not** need to pre-exist on chain. The account lifecycle is:
+The grantee (ephemeral key) does **not** need to pre-exist on chain or be funded. The account lifecycle is:
 
-1. `SessionFeeDecorator` runs — only needs the **granter** account to exist (for fee transfer). Grantee account may not exist yet.
-2. `SetPubKeyDecorator` runs — creates the grantee account and stores its public key (standard SDK behavior for first-time signers).
-3. `SigVerificationDecorator` runs — verifies the grantee's signature.
+1. Grant creation (`MsgCreateGrant` with a session key payload, `MsgCreateSession`, `CreateGrantOnBehalfOf`) creates the grantee's account when it has none (`ensureGranteeAccount`), whether the key starts `ACTIVE` or `PENDING`. An existing account is left as it is; a blocked module address gets none (a registered module account is refused, §31.1).
+2. On the grantee's first `MsgExecSession`, `SessionFeeDecorator` charges the fee to the **granter**, `SetPubKeyDecorator` stores the grantee's public key on its account, and `SigVerificationDecorator` verifies the signature against the account number and sequence the client read.
 
-This means the frontend can generate a fresh ephemeral keypair and immediately use it in `MsgExecSession` without any funding or account-creation step.
+The account has to exist before the first exec, not be made by it: every signature commits to the signer's account number, which an account only gets when it is created. An account created inside the exec's own ante handler would get a number the key could not know when it signed (the SDK has no query for the next number, and another account created first in the same block would take it), so the signature would fail; simulation, which skips signature checks, would not show it. The SDK's `SetPubKeyDecorator` does not create accounts: it fails with "account … does not exist" for an unknown signer.
+
+Only session keys get an account: a sign-in grantee signs nothing on chain but `MsgAcceptGrant`, for which it pays its own fee, and payout grantees receive coins, which creates their accounts. The account is the same one a `MsgSend` of one micro-unit would create, so this opens no new way to write state.
+
+So the frontend can generate a fresh ephemeral keypair, have the granter create the grant, and use the key in `MsgExecSession` without funding it. Networks that applied the x/session v2 → v3 migration also got accounts for the grantees of session keys granted before it.
 
 **Orphan accounts:** Over time, expired sessions leave grantee accounts with zero balance that will never be used again. This is acceptable — accounts are cheap in Cosmos SDK, and the same pattern occurs with any temporary address usage. No cleanup is needed.
 

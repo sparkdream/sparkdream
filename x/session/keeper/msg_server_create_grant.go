@@ -133,6 +133,9 @@ func (k msgServer) CreateGrant(ctx context.Context, msg *types.MsgCreateGrant) (
 	if err := k.checkPayoutRecipients(grant); err != nil {
 		return nil, err
 	}
+	if err := k.ensureGranteeAccount(ctx, grant); err != nil {
+		return nil, err
+	}
 	if err := k.writeGrant(ctx, grant); err != nil {
 		return nil, err
 	}

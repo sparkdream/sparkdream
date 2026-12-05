@@ -276,6 +276,13 @@ var All = []Upgrade{
 	// admits the three poll messages to the session allowlist, whose
 	// ceiling only an upgrade can raise.
 	//
+	// Session key grantee accounts (docs/x-session-spec.md §9.5): creating
+	// a session key now creates the grantee's account when it has none, so
+	// a fresh key can sign its first exec with a known account number
+	// without being funded (the SDK's SetPubKeyDecorator refuses an
+	// unknown signer). The x/session v3 migration does the same for the
+	// grantees of live session keys granted before the upgrade.
+	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.
 	{

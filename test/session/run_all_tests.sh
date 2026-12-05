@@ -407,6 +407,7 @@ fi
 # Exec session tests
 if [ "$RUN_EXEC" = true ]; then
     run_test "Exec Session Tests" "exec_session_test.sh"
+    run_test "Unfunded Grantee Tests" "unfunded_grantee_test.sh"
 else
     echo "Skipping exec session tests (--no-exec)"
     echo ""

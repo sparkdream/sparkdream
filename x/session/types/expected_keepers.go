@@ -12,6 +12,11 @@ type AuthKeeper interface {
 	AddressCodec() address.Codec
 	GetAccount(context.Context, sdk.AccAddress) sdk.AccountI
 	GetModuleAddress(name string) sdk.AccAddress
+	// NewAccountWithAddress and SetAccount create a session key's grantee
+	// account when the grant is made, so a fresh key can sign its first
+	// exec with a known account number (ensureGranteeAccount).
+	NewAccountWithAddress(context.Context, sdk.AccAddress) sdk.AccountI
+	SetAccount(context.Context, sdk.AccountI)
 }
 
 // BankKeeper defines the expected interface for the Bank module.

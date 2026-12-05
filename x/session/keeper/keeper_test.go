@@ -85,6 +85,21 @@ type mockAuthKeeper struct {
 	addressCodec       address.Codec
 	GetAccountFn       func(context.Context, sdk.AccAddress) sdk.AccountI
 	GetModuleAddressFn func(name string) sdk.AccAddress
+	// Created records the accounts created through SetAccount, by address.
+	Created map[string]sdk.AccountI
+	nextNum uint64
+}
+
+func (m *mockAuthKeeper) NewAccountWithAddress(_ context.Context, addr sdk.AccAddress) sdk.AccountI {
+	m.nextNum++
+	return authtypes.NewBaseAccount(addr, nil, m.nextNum, 0)
+}
+
+func (m *mockAuthKeeper) SetAccount(_ context.Context, acc sdk.AccountI) {
+	if m.Created == nil {
+		m.Created = map[string]sdk.AccountI{}
+	}
+	m.Created[acc.GetAddress().String()] = acc
 }
 
 func (m *mockAuthKeeper) AddressCodec() address.Codec {
@@ -94,6 +109,9 @@ func (m *mockAuthKeeper) AddressCodec() address.Codec {
 func (m *mockAuthKeeper) GetAccount(ctx context.Context, addr sdk.AccAddress) sdk.AccountI {
 	if m.GetAccountFn != nil {
 		return m.GetAccountFn(ctx, addr)
+	}
+	if acc, ok := m.Created[addr.String()]; ok {
+		return acc
 	}
 	return nil
 }

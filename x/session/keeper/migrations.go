@@ -3,6 +3,8 @@ package keeper
 import (
 	"context"
 
+	sdk "github.com/cosmos/cosmos-sdk/types"
+
 	"sparkdream/x/session/types"
 )
 
@@ -31,7 +33,10 @@ func (k Keeper) MigrateV1ToV2(ctx context.Context) error {
 
 // MigrateV2ToV3 admits the x/forum member poll messages
 // (types.ForumPollMsgTypes), new with this release, to the ceiling and the
-// active list of a running chain, as MigrateV1ToV2 did for its lists.
+// active list of a running chain, as MigrateV1ToV2 did for its lists. It
+// also creates the missing account of every live session key's grantee,
+// which grant creation now does (ensureGranteeAccount), so a key granted
+// before the upgrade to an unfunded address can act too.
 func (k Keeper) MigrateV2ToV3(ctx context.Context) error {
 	params, err := k.Params.Get(ctx)
 	if err != nil {
@@ -42,7 +47,23 @@ func (k Keeper) MigrateV2ToV3(ctx context.Context) error {
 	if err := params.Validate(); err != nil {
 		return err
 	}
-	return k.Params.Set(ctx, params)
+	if err := k.Params.Set(ctx, params); err != nil {
+		return err
+	}
+	return k.createSessionGranteeAccounts(ctx)
+}
+
+// createSessionGranteeAccounts runs ensureGranteeAccount over every session
+// key that is neither terminal nor expired. The walk only reads the session
+// store (the accounts are written to x/auth's), so it writes as it goes.
+func (k Keeper) createSessionGranteeAccounts(ctx context.Context) error {
+	now := sdk.UnwrapSDKContext(ctx).BlockTime()
+	return k.Grants.Walk(ctx, nil, func(_ uint64, g types.Grant) (bool, error) {
+		if g.Type != types.GrantType_GRANT_TYPE_SESSION_KEY || terminalStatus(g.Status) || !g.ExpiresAt.After(now) {
+			return false, nil
+		}
+		return false, k.ensureGranteeAccount(ctx, g)
+	})
 }
 
 // appendMissing appends the entries of add that list does not hold yet,

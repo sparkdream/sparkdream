@@ -160,6 +160,9 @@ func (k msgServer) CreateSession(ctx context.Context, msg *types.MsgCreateSessio
 			return nil, err
 		}
 	}
+	if err := k.ensureGranteeAccount(ctx, grant); err != nil {
+		return nil, err
+	}
 	if err := k.writeGrant(ctx, grant); err != nil {
 		return nil, err
 	}

@@ -373,6 +373,34 @@ func (k Keeper) checkRecipientNotBlocked(recipient string) error {
 	return nil
 }
 
+// ensureGranteeAccount creates the on-chain account of a session key's
+// grantee when it has none, so a fresh key can act without being funded
+// first. Every signature commits to the signer's account number, which an
+// account only gets when it is created: an account made by the grantee's
+// first exec (in the ante handler) would have a number the key could not
+// know when it signed. Made here, in the granter's tx, the account exists
+// with a number the client reads like any other, and the granter's
+// spend_limit then pays the key's fees from its first exec. Only session
+// keys: a sign-in never signs on chain except to accept, and payout
+// grantees receive coins, which creates their accounts. A blocked module
+// address is left alone (a registered module account is refused earlier,
+// ErrModuleAccountGrantee). This creates no account a MsgSend of one
+// micro-unit could not.
+func (k Keeper) ensureGranteeAccount(ctx context.Context, g types.Grant) error {
+	if g.Type != types.GrantType_GRANT_TYPE_SESSION_KEY {
+		return nil
+	}
+	addr, err := k.addressCodec.StringToBytes(g.Grantee)
+	if err != nil {
+		return err
+	}
+	if k.authKeeper.GetAccount(ctx, addr) != nil || k.bankKeeper.BlockedAddr(addr) {
+		return nil
+	}
+	k.authKeeper.SetAccount(ctx, k.authKeeper.NewAccountWithAddress(ctx, addr))
+	return nil
+}
+
 // MaxGrantsPerGrantee caps how many grants of one class may name one
 // grantee (SES-03). Without a cap anyone could attach unlimited grants to
 // an address and make every consumer that iterates a grantee's grants

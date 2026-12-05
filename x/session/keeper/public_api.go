@@ -176,6 +176,9 @@ func (k Keeper) CreateGrantOnBehalfOf(
 	if err := k.checkPayoutRecipients(grant); err != nil {
 		return 0, err
 	}
+	if err := k.ensureGranteeAccount(ctx, grant); err != nil {
+		return 0, err
+	}
 	if err := k.writeGrant(ctx, grant); err != nil {
 		return 0, err
 	}
