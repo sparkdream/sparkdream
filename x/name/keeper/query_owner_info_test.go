@@ -20,7 +20,6 @@ func TestGetOwnerInfo_ExistingRecord(t *testing.T) {
 	require.NoError(t, f.keeper.Owners.Set(f.ctx, addr, types.OwnerInfo{
 		Address:        addr,
 		PrimaryName:    "alice",
-		DisplayName:    "Alice the Great",
 		LastActiveTime: 1234567890,
 	}))
 
@@ -28,14 +27,13 @@ func TestGetOwnerInfo_ExistingRecord(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, addr, resp.OwnerInfo.Address)
 	require.Equal(t, "alice", resp.OwnerInfo.PrimaryName)
-	require.Equal(t, "Alice the Great", resp.OwnerInfo.DisplayName)
 	require.Equal(t, int64(1234567890), resp.OwnerInfo.LastActiveTime)
 }
 
 func TestGetOwnerInfo_NoRecordReturnsEmpty(t *testing.T) {
 	// An address that has never registered a handle still gets a usable
 	// response (echo address, all other fields zero) — frontend can render
-	// "no display name" without branching on NotFound.
+	// "no primary name" without branching on NotFound.
 	f := initFixture(t)
 	qs := keeper.NewQueryServerImpl(f.keeper)
 
@@ -45,7 +43,6 @@ func TestGetOwnerInfo_NoRecordReturnsEmpty(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, addr, resp.OwnerInfo.Address)
 	require.Equal(t, "", resp.OwnerInfo.PrimaryName)
-	require.Equal(t, "", resp.OwnerInfo.DisplayName)
 	require.Equal(t, int64(0), resp.OwnerInfo.LastActiveTime)
 }
 

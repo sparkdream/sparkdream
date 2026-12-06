@@ -383,3 +383,20 @@ func TestGenesisState_Validate(t *testing.T) {
 		})
 	}
 }
+
+// A half-set profile pointer is refused at import, as MsgSetProfile refuses it.
+func TestGenesisValidateProfilePointers(t *testing.T) {
+	for name, profile := range map[string]types.MemberProfile{
+		"links id without the flag":    {Address: "phoenix", LinksCollectionId: 4},
+		"avatar token without a class": {Address: "aurora", AvatarTokenId: 7},
+	} {
+		gs := types.DefaultGenesis()
+		gs.MemberProfileMap = []types.MemberProfile{profile}
+		require.Error(t, gs.Validate(), name)
+	}
+	gs := types.DefaultGenesis()
+	gs.MemberProfileMap = []types.MemberProfile{
+		{Address: "zenith", BioPostId: 1, HasLinksCollection: true, LinksCollectionId: 0, AvatarClassId: 3, AvatarTokenId: 7},
+	}
+	require.NoError(t, gs.Validate())
+}

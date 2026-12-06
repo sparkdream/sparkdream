@@ -40,10 +40,6 @@ func RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 	)
 
 	registrar.RegisterImplementations((*sdk.Msg)(nil),
-		&MsgSetDisplayName{},
-	)
-
-	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgSetTarget{},
 	)
 

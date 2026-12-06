@@ -46,7 +46,7 @@ func TestQueryMemberByDisplayName(t *testing.T) {
 		member := TestAddrMember1
 		memberStr, _ := f.addressCodec.BytesToString(member)
 
-		SetupMemberProfile(t, k, ctx, member, "UniqueDisplayName", "uniqueuser")
+		SetupMemberProfile(t, k, ctx, member, "UniqueDisplayName")
 
 		resp, err := qs.MemberByDisplayName(ctx, &types.QueryMemberByDisplayNameRequest{DisplayName: "UniqueDisplayName"})
 		require.NoError(t, err)

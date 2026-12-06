@@ -172,6 +172,7 @@ type mockRepKeeper struct {
 	IsActiveMemberFn         func(ctx context.Context, addr sdk.AccAddress) bool
 	GetMemberFn              func(ctx context.Context, addr sdk.AccAddress) (reptypes.Member, error)
 	CanActAsFn               func(ctx context.Context, signer, stored string) bool
+	SameMemberFn             func(ctx context.Context, a, b string) bool
 	// RecentAddressesOfFn overrides the alias set (canonical first) for
 	// tests that model a member key migration.
 	RecentAddressesOfFn             func(ctx context.Context, member string) []string
@@ -407,7 +408,12 @@ func (m *mockRepKeeper) CanActAs(ctx context.Context, signer, stored string) boo
 	}
 	return signer == stored
 }
-func (m *mockRepKeeper) SameMember(_ context.Context, a, b string) bool { return a == b }
+func (m *mockRepKeeper) SameMember(ctx context.Context, a, b string) bool {
+	if m.SameMemberFn != nil {
+		return m.SameMemberFn(ctx, a, b)
+	}
+	return a == b
+}
 func (m *mockRepKeeper) RecentAddressesOf(ctx context.Context, a string) []string {
 	if m.RecentAddressesOfFn != nil {
 		return m.RecentAddressesOfFn(ctx, a)

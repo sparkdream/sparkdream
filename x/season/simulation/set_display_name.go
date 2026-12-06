@@ -13,8 +13,8 @@ import (
 	"sparkdream/x/season/types"
 )
 
-// SimulateMsgSetDisplayName delivers MsgSetDisplayName from a random account
-// (creating its profile when it has none). Skips names the handler refuses,
+// SimulateMsgSetDisplayName delivers MsgSetDisplayName from a random x/rep
+// member (creating its profile when it has none). Skips names the handler refuses,
 // a display name under active moderation and the change cooldown.
 func SimulateMsgSetDisplayName(
 	ak types.AuthKeeper,
@@ -24,7 +24,12 @@ func SimulateMsgSetDisplayName(
 ) simtypes.Operation {
 	return func(r *rand.Rand, app *baseapp.BaseApp, ctx sdk.Context, accs []simtypes.Account, chainID string,
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
-		simAccount, _ := simtypes.RandomAcc(r, accs)
+		simAccount, ok := pick(r, accountsWhere(accs, func(a simtypes.Account) bool {
+			return k.IsMember(ctx, a.Address.String())
+		}))
+		if !ok {
+			return noOp(&types.MsgSetDisplayName{}, "no x/rep member")
+		}
 		addr := simAccount.Address.String()
 		msg := &types.MsgSetDisplayName{Creator: addr, Name: randomDisplayName(r)}
 
@@ -50,6 +55,11 @@ func SimulateMsgSetDisplayName(
 			}
 		}
 
+		// The handler needs an ACTIVE member; IsMember also holds for a
+		// zeroed one.
+		if err := dryRunMsg(app, ctx, msg); err != nil {
+			return noOp(msg, "handler would reject: "+err.Error())
+		}
 		return deliver(r, app, ctx, txGen, ak, bk, simAccount, msg)
 	}
 }

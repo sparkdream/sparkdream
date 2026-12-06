@@ -38,7 +38,6 @@ func (q queryServer) MemberByDisplayName(ctx context.Context, req *types.QueryMe
 			memberAddr, _ := iter.Key()
 			return &types.QueryMemberByDisplayNameResponse{
 				Address:  memberAddr,
-				Username: profile.Username,
 				SeasonXp: profile.SeasonXp,
 			}, nil
 		}

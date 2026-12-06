@@ -55,6 +55,13 @@ func (gs GenesisState) Validate() error {
 			return fmt.Errorf("duplicated index for memberProfile")
 		}
 		memberProfileIndexMap[index] = struct{}{}
+		// Half-set profile pointers, which MsgSetProfile refuses.
+		if !elem.HasLinksCollection && elem.LinksCollectionId != 0 {
+			return fmt.Errorf("memberProfile %s: links_collection_id is set but has_links_collection is false", elem.Address)
+		}
+		if elem.AvatarClassId == 0 && elem.AvatarTokenId != 0 {
+			return fmt.Errorf("memberProfile %s: avatar_token_id is set but avatar_class_id is 0", elem.Address)
+		}
 	}
 	memberRegistrationIndexMap := make(map[string]struct{})
 

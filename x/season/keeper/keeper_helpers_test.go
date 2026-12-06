@@ -198,40 +198,6 @@ func TestValidateDisplayName(t *testing.T) {
 	})
 }
 
-func TestValidateUsername(t *testing.T) {
-	f := initFixture(t)
-	ctx := sdk.UnwrapSDKContext(f.ctx)
-	k := f.keeper
-
-	t.Run("valid username", func(t *testing.T) {
-		err := k.ValidateUsername(ctx, "validuser123")
-		require.NoError(t, err)
-	})
-
-	t.Run("valid username with underscores", func(t *testing.T) {
-		err := k.ValidateUsername(ctx, "valid_user_123")
-		require.NoError(t, err)
-	})
-
-	t.Run("username too short", func(t *testing.T) {
-		err := k.ValidateUsername(ctx, "ab")
-		require.Error(t, err)
-		require.ErrorIs(t, err, types.ErrUsernameTooShort)
-	})
-
-	t.Run("username with invalid characters", func(t *testing.T) {
-		err := k.ValidateUsername(ctx, "Invalid-User!")
-		require.Error(t, err)
-		require.ErrorIs(t, err, types.ErrUsernameInvalidChars)
-	})
-
-	t.Run("username with uppercase", func(t *testing.T) {
-		err := k.ValidateUsername(ctx, "InvalidUser")
-		require.Error(t, err)
-		require.ErrorIs(t, err, types.ErrUsernameInvalidChars)
-	})
-}
-
 func TestValidateGuildName(t *testing.T) {
 	f := initFixture(t)
 	ctx := sdk.UnwrapSDKContext(f.ctx)

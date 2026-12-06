@@ -19,8 +19,8 @@ func TestAppModuleName(t *testing.T) {
 
 func TestAppModuleConsensusVersion(t *testing.T) {
 	am := name.AppModule{}
-	if am.ConsensusVersion() != 1 {
-		t.Errorf("ConsensusVersion() = %d, want 1", am.ConsensusVersion())
+	if am.ConsensusVersion() != 2 {
+		t.Errorf("ConsensusVersion() = %d, want 2", am.ConsensusVersion())
 	}
 }
 

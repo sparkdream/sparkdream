@@ -201,4 +201,16 @@ var (
 
 	// Media rules (docs/content-scanning.md §9)
 	ErrMediaNotPermitted = errors.Register(ModuleName, 2500, "media not permitted for this author")
+
+	// Discussion subjects (2600-2699), docs/x-forum-spec.md §19
+	ErrInvalidSubject          = errors.Register(ModuleName, 2600, "invalid discussion subject")
+	ErrSubjectNotFound         = errors.Register(ModuleName, 2601, "discussion subject not found or not visible")
+	ErrTooManySubjects         = errors.Register(ModuleName, 2602, "too many discussion subjects")
+	ErrSubjectsNotAllowed      = errors.Register(ModuleName, 2603, "subjects cannot be set here")
+	ErrNoSubjectChange         = errors.Register(ModuleName, 2604, "the thread already has exactly these subjects")
+	ErrNotSubjectManager       = errors.Register(ModuleName, 2605, "signer does not manage the subject")
+	ErrThreadNotAboutSubject   = errors.Register(ModuleName, 2606, "the thread is not a live discussion of the subject")
+	ErrDiscussionAlreadyPinned = errors.Register(ModuleName, 2607, "the thread is already pinned for the subject")
+	ErrTooManyDiscussionPins   = errors.Register(ModuleName, 2608, "the subject's pinned list is full")
+	ErrDiscussionNotPinned     = errors.Register(ModuleName, 2609, "the thread is not pinned for the subject")
 )

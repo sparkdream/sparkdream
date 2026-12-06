@@ -48,8 +48,8 @@ func TestWeightedOperations(t *testing.T) {
 		TxConfig:  encCfg.TxConfig,
 	}
 	ops := am.WeightedOperations(simState)
-	// 39 = previous 36 + the three member poll operations.
-	require.Len(t, ops, 39)
+	// 42 = previous 39 + the three discussion-subject operations.
+	require.Len(t, ops, 42)
 }
 
 func TestProposalMsgs(t *testing.T) {

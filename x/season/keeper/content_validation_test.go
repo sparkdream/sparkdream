@@ -187,6 +187,8 @@ func TestValidateContentRef(t *testing.T) {
 
 type stubArtifact map[[2]uint64]bool
 
+func (s stubArtifact) AvatarToken(context.Context, uint64, uint64) (string, bool) { return "", false }
+
 func (s stubArtifact) ImpactCertificateInfo(_ context.Context, classID, editionID uint64) (string, int64, bool) {
 	if !s[[2]uint64{classID, editionID}] {
 		return "", 0, false

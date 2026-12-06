@@ -199,5 +199,38 @@ else
 fi
 
 echo ""
+echo "--- On-chain references use the chain-wide content reference spelling ---"
+# An on-chain item names content as module / entity_type / entity_id, the
+# same reference a forum discussion subject uses ("collect/collection/7").
+# The content must exist and be shown; here the item points at this very
+# collection, which is public and active.
+on_chain_ref() {
+    jq -nc --arg m "$1" --arg t "$2" --arg i "$3" '{module:$m, entity_type:$t, entity_id:$i}'
+}
+TX_OUT=$(send_tx collect add-item --gas 400000 \
+    "$ITEM_COLL_ID" 0 "See also" "a collection worth a look" "" on-chain \
+    --on-chain "$(on_chain_ref collect collection "$ITEM_COLL_ID")" --from collector1)
+if assert_tx_success "Add an item that references on-chain content" "$TX_OUT"; then
+    BY_CONTENT=$(query collect collections-by-content collect collection "$ITEM_COLL_ID" \
+        | jq -r --arg id "$ITEM_COLL_ID" '[.collections[]? | select(.id == $id)] | length' 2>/dev/null)
+    assert_equal "collections-by-content finds the referencing collection" "1" "$BY_CONTENT"
+fi
+
+TX_OUT=$(send_tx collect add-item --gas 400000 \
+    "$ITEM_COLL_ID" 0 "Padded id" "same content, another spelling" "" on-chain \
+    --on-chain "$(on_chain_ref collect collection "0$ITEM_COLL_ID")" --from collector1)
+assert_tx_failure "A non-canonical id is refused" "$TX_OUT"
+
+TX_OUT=$(send_tx collect add-item --gas 400000 \
+    "$ITEM_COLL_ID" 0 "Unknown kind" "nothing answers for it" "" on-chain \
+    --on-chain "$(on_chain_ref widgets widget 1)" --from collector1)
+assert_tx_failure "A kind the chain cannot check is refused" "$TX_OUT"
+
+TX_OUT=$(send_tx collect add-item --gas 400000 \
+    "$ITEM_COLL_ID" 0 "Missing" "no such collection" "" on-chain \
+    --on-chain "$(on_chain_ref collect collection 999999)" --from collector1)
+assert_tx_failure "Content that does not exist is refused" "$TX_OUT"
+
+echo ""
 print_summary
 exit $?

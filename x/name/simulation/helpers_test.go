@@ -24,17 +24,6 @@ func TestRandomNameValid(t *testing.T) {
 	require.Empty(t, randomName(r, params))
 }
 
-// The generated display names are ASCII, trimmed and within 32 runes.
-func TestRandomDisplayNameValid(t *testing.T) {
-	r := rand.New(rand.NewSource(7))
-	for range 500 {
-		d := randomDisplayName(r)
-		require.NotEmpty(t, d)
-		require.LessOrEqual(t, len(d), 32, d)
-		require.Equal(t, normalize(d), d, "no edge whitespace or capitals")
-	}
-}
-
 func TestBlockedIsCaseInsensitive(t *testing.T) {
 	require.True(t, blocked("zenith", []string{" Zenith "}))
 	require.False(t, blocked("aurora", []string{"zenith"}))

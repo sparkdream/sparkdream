@@ -159,7 +159,12 @@ func ensureProfile(
 	if k.ValidateDisplayName(ctx, name) != nil || displayNameBlocked(ctx, k, addr, name) {
 		return false, nil
 	}
-	if _, _, err := deliver(r, app, ctx, txGen, ak, bk, acc, &types.MsgSetDisplayName{Creator: addr, Name: name}); err != nil {
+	msg := &types.MsgSetDisplayName{Creator: addr, Name: name}
+	// Only an active member has a display name, and so a profile.
+	if dryRunMsg(app, ctx, msg) != nil {
+		return false, nil
+	}
+	if _, _, err := deliver(r, app, ctx, txGen, ak, bk, acc, msg); err != nil {
 		return false, err
 	}
 	_, ok := getProfile(ctx, k, addr)
@@ -242,16 +247,6 @@ func randomDisplayName(r *rand.Rand) string {
 	prefixes := []string{"Cool", "Epic", "Super", "Mega", "Ultra", "Pro", "Elite", "Master"}
 	suffixes := []string{"Player", "Gamer", "User", "Member", "Hero", "Star", "Champion", "Legend"}
 	return fmt.Sprintf("%s%s%d", prefixes[r.Intn(len(prefixes))], suffixes[r.Intn(len(suffixes))], r.Intn(1000))
-}
-
-// randomUsername generates a random username
-func randomUsername(r *rand.Rand) string {
-	chars := "abcdefghijklmnopqrstuvwxyz0123456789"
-	username := make([]byte, 8)
-	for i := range username {
-		username[i] = chars[r.Intn(len(chars))]
-	}
-	return string(username)
 }
 
 // randomQuestId generates a random quest ID

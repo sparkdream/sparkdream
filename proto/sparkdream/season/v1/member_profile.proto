@@ -11,9 +11,6 @@ message MemberProfile {
   // Display name (free-form, can be changed with cooldown)
   string display_name = 2;
 
-  // Username (unique, costs DREAM to set)
-  string username = 3;
-
   // Currently displayed title ID
   string display_title = 4;
 
@@ -31,9 +28,6 @@ message MemberProfile {
 
   // Epoch when display name was last changed
   int64 last_display_name_change_epoch = 9;
-
-  // Epoch when username was last changed
-  int64 last_username_change_epoch = 10;
 
   // Number of challenges won
   uint64 challenges_won = 11;
@@ -66,4 +60,31 @@ message MemberProfile {
   // rep/jury retro-PGF nomination needs it to equal the current season
   // (SEA-30).
   uint64 last_jury_duty_season = 20;
+
+  // Profile pointers (docs/x-season-spec.md "Profile pointers"), set by
+  // MsgSetProfile. Each names content another module owns and moderates;
+  // nothing is copied here. A pointer is checked when it is set and again
+  // by Query/Profile on every read, so content that is hidden, deleted or
+  // no longer the member's simply stops showing.
+
+  // x/blog post shown as the member's bio; 0 = none (post ids start at 1).
+  uint64 bio_post_id = 21;
+
+  // has_links_collection says whether links_collection_id is set:
+  // collection ids start at 0, so 0 cannot mean "none".
+  bool has_links_collection = 22;
+
+  // x/collect collection shown as the member's links: public, owned by the
+  // member, without collaborators.
+  uint64 links_collection_id = 23;
+
+  // x/artifact token shown as the member's avatar: a token of a
+  // single-token (unique) class the member owns; class 0 = none.
+  uint64 avatar_class_id = 24;
+  uint64 avatar_token_id = 25;
+
+  // The season username was retired: a member's handle is their x/name
+  // primary name.
+  reserved 3, 10;
+  reserved "username", "last_username_change_epoch";
 }

@@ -125,7 +125,8 @@ Member-created groups:
 ### Display Names
 
 - Cosmetic names (1-50 chars) with 1-epoch change cooldown
-- Unique @usernames (3-20 chars, alphanumeric) costing 10 DREAM with 30-epoch cooldown
+- The unique @handle is the member's x/name primary name, not a season field (the season username was retired)
+- Profile pointers: bio (an x/blog post), links (an x/collect collection without collaborators) and avatar (an x/artifact token of a single-token class), set with `MsgSetProfile` and checked again on every `Query/Profile` read
 - DREAM-staked moderation: report (50 DREAM) → appeal (100 DREAM, ~7 day window) → governance resolution
 - Unappealed moderations can be resolved after appeal period expires
 
@@ -198,8 +199,8 @@ Member-created groups:
 
 | Message | Description | Access |
 |---------|-------------|--------|
-| `MsgSetDisplayName` | Set cosmetic name (1-epoch cooldown) | Any member |
-| `MsgSetUsername` | Set unique @handle (costs 10 DREAM, 30-epoch cooldown) | Any member |
+| `MsgSetDisplayName` | Set cosmetic name (1-epoch cooldown) | Active member |
+| `MsgSetProfile` | Set the bio, links and avatar pointers (replaces all three) | Active member |
 | `MsgSetDisplayTitle` | Equip an unlocked title | Any member |
 
 ### Guild Management
@@ -423,10 +424,6 @@ Member-created groups:
 | `display_name_report_stake` | Int | 50 DREAM | Reporter's stake |
 | `display_name_appeal_stake` | Int | 100 DREAM | Appellant's stake |
 | `display_name_appeal_period` | int64 | 100,800 | Appeal window in blocks (~7 days) |
-| `username_min_length` | uint64 | 3 | Min username length |
-| `username_max_length` | uint64 | 20 | Max username length |
-| `username_change_cooldown` | uint64 | 30 | Epochs between changes |
-| `username_cost_dream` | Int | 10 DREAM | Cost to set username |
 
 #### Quests
 
@@ -472,7 +469,7 @@ Member-created groups:
 | `x/auth` | Yes | Address codec |
 | `x/bank` | Yes | Fee collection |
 | `x/rep` | Yes | Member validation, DREAM operations, reputation archival, trust levels |
-| `x/name` | No | Username and guild name uniqueness |
+| `x/name` | No | Guild name uniqueness; primary name for `Query/Profile` |
 | `x/commons` | No | Authority checks for governance-gated messages |
 | `x/blog` | No | Content validation for nominations |
 | `x/forum` | No | Content validation for nominations |
@@ -505,7 +502,7 @@ All state-changing operations emit typed events for indexing and client notifica
 ```bash
 # Profile
 sparkdreamd tx season set-display-name "Phoenix" --from alice
-sparkdreamd tx season set-username "phoenix42" --from alice
+sparkdreamd tx season set-profile --bio-post-id 12 --links --links-collection-id 3 --avatar-class-id 2 --avatar-token-id 7 --from alice
 sparkdreamd tx season set-display-title "Elite Contributor" --from alice
 
 # Guilds
@@ -527,6 +524,7 @@ sparkdreamd tx season withdraw-nomination 1 --from bob
 # Queries
 sparkdreamd q season current-season
 sparkdreamd q season get-member-profile [address]
+sparkdreamd q season profile [address]   # with primary name, trust level and the pointers that hold now
 sparkdreamd q season guilds-list
 sparkdreamd q season quests-list
 sparkdreamd q season list-nominations

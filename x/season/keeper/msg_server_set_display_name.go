@@ -2,11 +2,13 @@ package keeper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	commontypes "sparkdream/x/common/types"
 	"sparkdream/x/season/types"
 
+	"cosmossdk.io/collections"
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
@@ -16,6 +18,12 @@ import (
 func (k msgServer) SetDisplayName(ctx context.Context, msg *types.MsgSetDisplayName) (*types.MsgSetDisplayNameResponse, error) {
 	if _, err := k.addressCodec.StringToBytes(msg.Creator); err != nil {
 		return nil, errorsmod.Wrap(err, "invalid creator address")
+	}
+
+	// A display name belongs to a member's profile: without the gate any
+	// address could create a profile record and hold a name.
+	if !k.isActiveMemberAddr(ctx, msg.Creator) {
+		return nil, errorsmod.Wrap(types.ErrNotMember, "only an active member has a display name")
 	}
 
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
@@ -34,7 +42,11 @@ func (k msgServer) SetDisplayName(ctx context.Context, msg *types.MsgSetDisplayN
 	// Get or create member profile
 	profile, err := k.MemberProfile.Get(ctx, msg.Creator)
 	if err != nil {
-		// Create new profile if it doesn't exist
+		// Only a missing record means "no profile yet": any other error
+		// must not replace the member's stored profile with a blank one.
+		if !errors.Is(err, collections.ErrNotFound) {
+			return nil, errorsmod.Wrap(err, "failed to read the profile")
+		}
 		profile = types.MemberProfile{
 			Address:     msg.Creator,
 			DisplayName: msg.Name,

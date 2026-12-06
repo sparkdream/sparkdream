@@ -66,19 +66,19 @@ func (am AppModule) WeightedOperations(simState module.SimulationState) []simtyp
 		seasonsimulation.SimulateMsgSetDisplayName(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
 	))
 	const (
-		opWeightMsgSetUsername          = "op_weight_msg_set_username"
-		defaultWeightMsgSetUsername int = 100
+		opWeightMsgSetProfile          = "op_weight_msg_set_profile"
+		defaultWeightMsgSetProfile int = 100
 	)
 
-	var weightMsgSetUsername int
-	simState.AppParams.GetOrGenerate(opWeightMsgSetUsername, &weightMsgSetUsername, nil,
+	var weightMsgSetProfile int
+	simState.AppParams.GetOrGenerate(opWeightMsgSetProfile, &weightMsgSetProfile, nil,
 		func(_ *rand.Rand) {
-			weightMsgSetUsername = defaultWeightMsgSetUsername
+			weightMsgSetProfile = defaultWeightMsgSetProfile
 		},
 	)
 	operations = append(operations, simulation.NewWeightedOperation(
-		weightMsgSetUsername,
-		seasonsimulation.SimulateMsgSetUsername(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+		weightMsgSetProfile,
+		seasonsimulation.SimulateMsgSetProfile(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
 	))
 	const (
 		opWeightMsgSetDisplayTitle          = "op_weight_msg_set_display_title"

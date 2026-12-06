@@ -53,7 +53,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{
 					RpcMethod:      "GetOwnerInfo",
 					Use:            "owner-info [address]",
-					Short:          "Get owner info (primary_name, display_name, last_active_time) for an address",
+					Short:          "Get owner info (primary_name, last_active_time) for an address",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "address"}},
 				},
 				{
@@ -112,12 +112,6 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Use:            "update-name [name] [data]",
 					Short:          "Send a update-name tx",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "name"}, {ProtoField: "data"}},
-				},
-				{
-					RpcMethod:      "SetDisplayName",
-					Use:            "set-display-name [display-name]",
-					Short:          "Set (or clear, with empty string) the free-form display name on the signer's OwnerInfo",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "display_name"}},
 				},
 				{
 					RpcMethod:      "SetTarget",

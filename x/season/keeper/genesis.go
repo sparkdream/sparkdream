@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"sparkdream/x/season/types"
 
@@ -58,12 +57,6 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 	for _, elem := range genState.MemberProfileMap {
 		if err := k.MemberProfile.Set(ctx, elem.Address, elem); err != nil {
 			return err
-		}
-		// UsernameOwner is derived state, rebuilt here (SEA-28).
-		if elem.Username != "" {
-			if err := k.UsernameOwner.Set(ctx, strings.ToLower(elem.Username), elem.Address); err != nil {
-				return err
-			}
 		}
 	}
 	for _, elem := range genState.MemberRegistrationMap {

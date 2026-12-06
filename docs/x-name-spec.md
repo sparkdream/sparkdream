@@ -53,11 +53,13 @@ message OwnerInfo {
   string address = 1;          // Owner's address (bech32)
   string primary_name = 2;     // Primary name for reverse resolution
   int64 last_active_time = 3;  // Unix timestamp of last activity
-  string display_name = 4;     // Free-form, non-unique (MsgSetDisplayName)
+  reserved 4;                  // was display_name (retired, see below)
   bool scavengeable = 5;       // Set by the x/rep zeroing hook: every name
                                // of this address is released (§7.8)
 }
 ```
+
+> **Retired: the x/name display name.** `OwnerInfo` used to carry a free-form `display_name` that any address, member or not, could set with `MsgSetDisplayName`: no moderation, no cooldown, and nothing on chain read it. A member's display name is the one on their x/season profile, which is reported, appealed and blocked per member (x-season-spec "Display Name"). The message and the field are gone (tag 4 and error code 1115 are not reused); the v1 → v2 migration rewrites every owner record without the value and deletes a record that is left saying nothing: no primary name, not scavengeable, and an address that owns no name. The removed message also stamped `last_active_time`, which is only read for the owner of a name, so the time alone does not keep a record. Stored records need no other care: a record written with tag 4 decodes on the new binary, which skips the unknown field. A node on this binary cannot decode a historical transaction that carries the message, and a stored record that carries it as an inner message no longer marshals to JSON, so the same upgrade removes those: scheduled execs in x/session (deposit refunded) and proposals in x/vault are deleted, and an x/commons proposal keeps its record without the message (`commontypes.RetiredMsgTypeURLs`).
 
 `scavengeable` makes `IsOwnerExpired` report true whatever
 `last_active_time` says; nothing clears it (a zeroed address restarts
@@ -421,7 +423,7 @@ message MsgUpdateOperationalParams {
 | `Targets` | address, pagination | []NameRecord | List names where address is the accepted resolver target |
 | `GetDispute` | name | Dispute | Get active dispute for name |
 | `ListDispute` | pagination | []Dispute | List all active disputes |
-| `GetOwnerInfo` | address | OwnerInfo | OwnerInfo (primary_name, display_name, last_active_time) |
+| `GetOwnerInfo` | address | OwnerInfo | OwnerInfo (primary_name, last_active_time) |
 | `Params` | - | Params | Get current module parameters |
 
 ---
@@ -474,7 +476,7 @@ When registering an existing name:
 
 `last_active_time` is updated on every owner-driven x/name message:
 registration (and `ClaimName`), `MsgUpdateName`, `MsgSetPrimary`,
-`MsgSetDisplayName`, `MsgSetTarget`, `MsgAcceptTarget`, `MsgTransferName`,
+`MsgSetTarget`, `MsgAcceptTarget`, `MsgTransferName`,
 `MsgFileDispute` and `MsgContestDispute`. Activity in other modules does not
 count: an owner keeps their names by touching x/name at least once per
 `expiration_duration`.
@@ -615,7 +617,7 @@ The records are dropped in the hook rather than tolerated at resolution: after a
 | `ErrDREAMOperationFailed` | 1112 | DREAM token operation failed (lock/unlock/burn) |
 | `ErrNotAuthorized` | 1113 | Sender not authorized for this action |
 | `ErrCannotDisputeOwnName` | 1114 | Cannot file a dispute against your own name |
-| `ErrInvalidDisplayName` | 1115 | Display name is invalid |
+| (retired) | 1115 | Was `ErrInvalidDisplayName`; not reused |
 | `ErrTargetNotSet` | 1116 | Name has no resolver target set |
 | `ErrNotTarget` | 1117 | Sender is not the current target of this name |
 | `ErrTargetNotAccepted` | 1118 | Target has not accepted this name |
@@ -775,9 +777,9 @@ Without seeding, founders are vulnerable to handle-snipes during the open
 registration window after chain start: any active x/rep member could
 register `kingofbitchain` (or any other founder's canonical handle) and
 become the address that resolves under that name in mentions/links.
-Display names alone do not protect against this — they are non-unique and
-self-asserted, so a squatter can also set `display_name="King of Bitchain"`
-on their own address.
+Display names alone do not protect against this: the x/season display name
+is not unique, so a squatter can also show "King of Bitchain" on their own
+profile.
 
 Mitigation: the x/commons genesis bootstrap pre-claims a list of canonical
 handles per founding address (`GenesisHandles` in
@@ -789,12 +791,15 @@ fee and membership gate (the founder is being seeded, not registering on
 their own behalf) but still enforces format rules, blocked names, and the
 per-address cap.
 
-x/season also claims names through `ClaimName` (`MsgSetUsername`, guild
-names): it burns DREAM on its side (`username_cost_dream` for a username,
-`guild_creation_cost` for a guild name) instead of charging the SPARK
+x/season also claims names through `ClaimName`, for guild names: it burns
+DREAM on its side (`guild_creation_cost`) instead of charging the SPARK
 `registration_fee`. Those names count toward `max_names_per_address`,
-so a member's username and guild names compete with their own handles.
-When x/season no longer needs one (username change, guild dissolution) it
+so a member's guild names compete with their own handles. (x/season once
+claimed a second kind, the season username, now retired: a member's handle
+is their primary name here, which x/season reads through `PrimaryNameOf`
+for its `Query/Profile`. Names claimed as usernames remain ordinary names
+of their members, with `data` = `username`.)
+When x/season no longer needs a guild name (guild dissolution) it
 calls `ReleaseName(name, owner)`, which deletes the record together with its
 `OwnerNames`, `TargetNames` and `AcceptedTargets` entries and any primary-name
 pointer to it, so the name is claimable again. A name the owner no longer
@@ -813,10 +818,8 @@ without its contest stake row.
 
 ### 12.8. Known gaps
 
-- `MsgSetDisplayName` needs no membership and display names are not unique;
-  `ReverseResolve` checks ownership at query time. A display-name-only
-  `OwnerInfo` does not make an address count as used for a member key
-  migration target.
+- An `OwnerInfo` without a primary name (an activity timestamp left behind)
+  does not make an address count as used for a member key migration target.
 - `MsgTransferName` carries the accepted target over to the new owner (§7.7).
 
 ---

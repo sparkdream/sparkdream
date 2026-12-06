@@ -66,14 +66,11 @@ The `x/season` module depends on:
 
 The `x/name` module (see [x-name-spec.md](x-name-spec.md)) provides name registration and uniqueness enforcement. `x/season` uses it for:
 
-1. **Usernames**: Reserved via `ReserveName(ctx, name, NameTypeUsername, owner)` - unique @handles
-2. **Guild names**: Reserved via `ReserveName(ctx, name, NameTypeGuild, founder)` - unique guild identifiers. Because the name goes through x/name's `ClaimName`, `ValidateGuildName` enforces x/name's format up front: 3-30 characters of `a-z`, `0-9`, `_` and `-`, not starting or ending with `-` (`ErrGuildNameTooShort`/`ErrGuildNameTooLong`/`ErrGuildNameInvalidChars`, 1121/1122/1148). A display-style name such as "Phoenix Guild" would otherwise pass season validation and then always fail the reservation.
+1. **Guild names**: Reserved via `ReserveName(ctx, name, NameTypeGuild, founder)` - unique guild identifiers. Because the name goes through x/name's `ClaimName`, `ValidateGuildName` enforces x/name's format up front: 3-30 characters of `a-z`, `0-9`, `_` and `-`, not starting or ending with `-` (`ErrGuildNameTooShort`/`ErrGuildNameTooLong`/`ErrGuildNameInvalidChars`, 1121/1122/1148). A display-style name such as "Phoenix Guild" would otherwise pass season validation and then always fail the reservation.
 
-**Note:** Display names are NOT reserved via x/name - they are non-unique cosmetic names.
+**Note:** Display names are NOT reserved via x/name - they are non-unique cosmetic names. There is no season username: a member's unique handle is their x/name primary name, which `Query/Profile` returns (see [Profile pointers](#profile-pointers)). Names once claimed as season usernames stay in x/name as names their members own.
 
-**Owned Names:** If a member already owns a name in x/name (e.g., registered their identity), they can use it as their username without additional reservation or cost via `IsNameOwner()` check.
-
-Both reserved names are released when no longer needed (username change, guild dissolution, member zeroed). Release is `NameKeeper.ReleaseName(name, owner)`: x/name deletes the record with its owner, target and accepted-target index entries and any primary-name pointer, so the name can be claimed again; a name now held by someone else is left alone.
+A guild name is released when the guild is dissolved. Release is `NameKeeper.ReleaseName(name, owner)`: x/name deletes the record with its owner, target and accepted-target index entries and any primary-name pointer, so the name can be claimed again; a name now held by someone else is left alone.
 
 ### x/forum Integration
 
@@ -186,7 +183,6 @@ message MemberProfile {
 
   // Identity
   string display_name = 2;      // Non-unique, cosmetic (e.g., "Crypto Enthusiast 🚀")
-  string username = 17;         // Unique, reserved via x/name (e.g., "alice")
 
   string display_title = 3;
   // Active titles available for display selection (limited to max_displayable_titles)
@@ -203,7 +199,13 @@ message MemberProfile {
 
   // Change tracking
   int64 last_display_name_change_epoch = 10;
-  int64 last_username_change_epoch = 18;
+
+  // Profile pointers (see "Profile pointers"): content other modules own
+  uint64 bio_post_id = 21;           // x/blog post, 0 = none
+  bool has_links_collection = 22;    // collection ids start at 0
+  uint64 links_collection_id = 23;   // x/collect collection
+  uint64 avatar_class_id = 24;       // x/artifact token, class 0 = none
+  uint64 avatar_token_id = 25;
 
   // Achievement progress tracking (lifetime counts)
   uint64 challenges_won = 11;
@@ -328,7 +330,7 @@ message GuildInvite {
 > **Implementation notes (guilds).**
 > - **Active-member counter (SEA-24).** `GuildMemberCount` is kept in step by every membership change through one pair of helpers (`joinGuildMembership` / `leaveGuildMembership`): create (the founder is the first counted member), join, accept invite, leave, kick, zeroing, and dissolve (which also sets it to 0). Capacity (`max_guild_members`, including accepted invites), the below-minimum freeze and founder succession read it.
 > - **Per-season cap (SEA-27).** `GuildMembership` stores `guilds_joined_season` next to the count; a record from an earlier season counts as zero, so `max_guilds_per_season` resets every season without a transition walk.
-> - **Indexes (SEA-28).** Memberships are indexed by guild (active only), invites by invitee, guilds by lowercase name (dissolved guilds free their name) and usernames by lowercase name (`UsernameOwner`). Dissolve, the guild-name and username uniqueness checks, the member-key migration hook and the guild queries read these instead of scanning every record. All are derived state (rebuilt at InitGenesis or maintained by the indexed maps).
+> - **Indexes (SEA-28).** Memberships are indexed by guild (active only), invites by invitee, guilds by lowercase name (dissolved guilds free their name). Dissolve, the guild-name uniqueness check, the member-key migration hook and the guild queries read these instead of scanning every record. All are derived state (rebuilt at InitGenesis or maintained by the indexed maps).
 > - **Invite keys (SEA-25).** Invites are stored under `"<guild_id>:<invitee>"` in every path, including InitGenesis (which rebuilds the key from `GuildInvite.guild_id`); genesis validation de-duplicates on the pair, so one member may hold invites from several guilds. `GetGuildInvite` takes `guild_id` and `invitee`.
 
 ### Quest
@@ -578,11 +580,8 @@ message Params {
   uint32 display_name_max_length = 24;   // Default 50
   uint64 display_name_change_cooldown_epochs = 25;  // Default 1
 
-  // Usernames (unique, reserved via x/name)
-  uint32 username_min_length = 42;       // Default 3
-  uint32 username_max_length = 43;       // Default 20
-  uint64 username_change_cooldown_epochs = 44;  // Default 30
-  string username_cost_dream = 45 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];  // DREAM cost (default 10)
+  // Tags 42-45 (and 34-37 of the operational params) were the username
+  // params; they are reserved.
 
   // Display name moderation
   string display_name_report_stake_dream = 48 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];  // Stake for reports (default 50, burned if frivolous)
@@ -692,13 +691,18 @@ message MsgSetDisplayName {
 
 message MsgSetDisplayNameResponse {}
 
-// Username: unique, reserved via x/name
-message MsgSetUsername {
+// Profile pointers: bio, links and avatar (see "Profile pointers").
+// Replaces all three; a pointer left unset is cleared.
+message MsgSetProfile {
   string creator = 1;
-  string username = 2;  // e.g., "alice", "crypto_whale"
+  uint64 bio_post_id = 2;          // x/blog post, 0 = none
+  bool links = 3;                  // whether links_collection_id is set (ids start at 0)
+  uint64 links_collection_id = 4;  // x/collect collection
+  uint64 avatar_class_id = 5;      // x/artifact token, class 0 = none
+  uint64 avatar_token_id = 6;
 }
 
-message MsgSetUsernameResponse {}
+message MsgSetProfileResponse {}
 
 message MsgSetDisplayTitle {
   string creator = 1;
@@ -1144,6 +1148,7 @@ service Query {
   rpc SeasonStats(QuerySeasonStatsRequest) returns (QuerySeasonStatsResponse);
 
   // Member
+  rpc Profile(QueryProfileRequest) returns (QueryProfileResponse);  // stored profile + primary name + trust level + the pointers that hold now
   rpc MemberByDisplayName(QueryMemberByDisplayNameRequest) returns (QueryMemberByDisplayNameResponse);
   rpc MemberSeasonHistory(QueryMemberSeasonHistoryRequest) returns (QueryMemberSeasonHistoryResponse);
   rpc MemberXpHistory(QueryMemberXpHistoryRequest) returns (QueryMemberXpHistoryResponse);
@@ -1397,7 +1402,6 @@ type Keeper interface {
     SetMemberProfile(ctx, profile MemberProfile)
     HasMemberProfile(ctx, member sdk.AccAddress) bool
     SetDisplayName(ctx, member sdk.AccAddress, name string) error
-    SetUsername(ctx, member sdk.AccAddress, username string) error
 
     // Achievement management
     CheckAndGrantAchievements(ctx, member sdk.AccAddress) ([]string, error)
@@ -1593,7 +1597,7 @@ type QuestProgressHooks interface {
 > - `OnVoteCast` returns early past `max_vote_xp_per_epoch`, so votes beyond the cap neither pay XP nor count toward vote achievements, exactly as written below. The per-epoch vote count is `EpochXpTracker.votes_counted`, incremented on each accepted vote grant (SEA-33), so proposal XP and a cap-truncated grant no longer skew it. The field rides on the tracker write the hook already makes (TestVoteHookGas).
 > - Achievements are evaluated against `MemberProfile` counters plus x/rep for `INITIATIVES_COMPLETED`, `REPUTATION_EARNED` (sum of current per-tag scores) and `SEASONS_ACTIVE` (`current season - joined season + 1`). `TOP_XP` is decided once per season in the SNAPSHOT phase; `GENESIS` is only ever seeded. Non-seasonal titles unlock in the same pass.
 > - **Zeroing hook (`ZeroingHook.AfterMemberZeroed`, registered with x/rep).** x/rep burns a zeroed member's whole balance, locked DREAM included, so season drops every lock record it holds for the member's addresses: display-name report and appeal stakes (SEA-101). The moderation case itself stays open and resolves as usual; its resolution finds no stake for the zeroed side and settles only the other one. The same hook removes the member's support of the open retroactive funding nominations (the season in progress, before its payout; support of a settled season stays as history). No DREAM stands behind that support, but a zeroed member is no longer a voice: each such `NominationSupport` record is removed as if withdrawn, the nominations' `total_supporters` and `supporter_count` follow, and support that had not counted because the member and an author supported each other counts again. Each lookup goes through a by-member index (`NominationSupport.BySupporter`, `DisplayNameReportStake.ByReporter`, `DisplayNameAppealStake.ByAppellant`; derived, kept by the IndexedMaps, rebuilt at InitGenesis), so the hook costs what the member holds, not the table size (SEA-104). As a fallback for a record the hook missed, the three display-name resolution paths settle through `dreamutil.UnlockOrGone` / `BurnLockedOrGone` / `SettleStakesOrGone`, which treat x/rep's "lock already gone" (`ErrInsufficientStake`, `ErrMemberNotFound`) as settled. Dropping the records is the primary fix, not the fallback: a record kept past an overturned zeroing would unlock DREAM of an unrelated lock once the member has a balance again.
-> - `OnMemberZeroed` resets season XP and the progress counters, drops in-progress quests and removes the member from their guild: officer rank is dropped, the member count decremented, and a zeroed founder freezes the guild so any remaining member can take it over with `MsgClaimGuildFounder` (founders cannot pass through `MsgLeaveGuild`). The username release in the draft below is not done here; x/name's own inactivity scavenging covers it.
+> - `OnMemberZeroed` resets season XP and the progress counters, drops in-progress quests and removes the member from their guild: officer rank is dropped, the member count decremented, and a zeroed founder freezes the guild so any remaining member can take it over with `MsgClaimGuildFounder` (founders cannot pass through `MsgLeaveGuild`). The profile pointers are unset and the profile mark is taken off the bio post (`clearProfilePointers`): a zeroed member can no longer send `MsgSetProfile`, the only other writer of the mark, so the post would otherwise stay out of every `exclude_profile_bios` feed for good; and x/name frees a zeroed member's names itself.
 > - Quests carry objectives from `MsgCreateQuest.objectives` / `MsgUpdateQuest.objectives` (`repeated QuestObjective`); every objective needs a type and a positive target. A quest without objectives is claimable immediately.
 > - **Gas.** Every hook runs inside another module's transaction (a council vote, a forum reply), so the voter or poster pays for it against a default 200000-gas limit that the accepting vote on a params proposal already nearly fills. The engine therefore loads `Params` once per hook (`xpEnv`), writes the profile once per hook (XP, counter and any unlocked achievement are applied in memory first), reads only a member's open (not completed) quest progress through the `MemberQuestProgress` `Open` index (`(member|open, key)`, maintained by the IndexedMap on every write), so completed and claimed quests cost the voter nothing, and reads achievement and title definitions through `(requirement_type, id)` indexes (`AchievementsByRequirement`, `TitlesByRequirement`, kept by `SetAchievement`/`SetTitle`) so a vote touches the three VOTES_CAST definitions, not all 23. `TestVoteHookGas` pins the cost (about 36k steady, 44k when an achievement unlocks). Vote quest objectives are not advanced inside the vote: each open quest cost a quest read and a progress write, about 17k gas, which at the default 10 open quests put the hook alone over 200k (SEA-103). The hook writes one `PendingVoteQuestProgress (member, proposal)` key, only when the voter has an open quest, and the season EndBlocker of the same block applies the block's votes to each voter's open quests (each member in its own cache context; a failure drops that member's pending votes, which are quest progress, not funds). The key is the deduplication: a vote changed on the same proposal within one block advances `VOTES_CAST` once, the same rule `VoteXpRecord` applies to vote XP (before the deferral each `OnVoteCast` counted). Votes on different proposals, or on the same proposal in different blocks, each count. The set is empty at the end of every block, so it is not exported. `MsgStartQuest` and `MsgClaimQuestReward` apply the signer's pending votes first, so a claim in the same block as the vote sees it and a quest started after a vote does not count it. The set is drained every block and is not in genesis. `TestVoteHookGasWithOpenQuests` pins the hook at about 41k steady with 10 open vote quests.
 > - Seasonal titles are permanent. Eligibility is decided in the SNAPSHOT phase (season XP still intact), one batch of profiles per block: threshold titles are recorded per member on `MemberSeasonSnapshot.eligible_title_ids`, and `TOP_XP` titles keep a running top-K list in `SeasonTitleEligibility` (K = the title's threshold, capped at 100). The TITLES phase grants `s<N>_<title>` from both; `UnlockTitle` rolls the oldest titles into `archived_titles` past `max_displayable_titles`.
@@ -1796,18 +1800,7 @@ func (k Keeper) OnMemberZeroed(ctx sdk.Context, member sdk.AccAddress) error {
     // 2. Clear all in-progress quest progress
     k.ClearMemberQuestProgress(ctx, member)
 
-    // 3. Release username via x/name (allows re-registration by others)
-    // Note: Display name is NOT released (it's non-unique and not reserved)
     profile := k.GetMemberProfile(ctx, member)
-    releasedUsername := ""
-    if profile.Username != "" {
-        // Only release if it was reserved as NameTypeUsername (not if owned via x/name directly)
-        if !k.nameKeeper.IsNameOwner(ctx, profile.Username, member) {
-            releasedUsername = profile.Username
-            k.nameKeeper.ReleaseName(ctx, profile.Username)
-        }
-        profile.Username = ""
-    }
 
     // 4. Reset season XP and achievement progress counters
     profile.SeasonXP = 0
@@ -2739,12 +2732,10 @@ var (
     ErrAppealPeriodExpired    = errorsmod.Register(ModuleName, 56, "appeal period has expired")
     ErrAppealAlreadyPending   = errorsmod.Register(ModuleName, 57, "appeal is already pending")
 
-    // Username errors (unique, reserved via x/name)
-    ErrUsernameTooShort       = errorsmod.Register(ModuleName, 48, "username too short")
-    ErrUsernameTooLong        = errorsmod.Register(ModuleName, 49, "username too long")
-    ErrUsernameInvalidChars   = errorsmod.Register(ModuleName, 50, "username contains invalid characters")
-    ErrUsernameTaken          = errorsmod.Register(ModuleName, 51, "username already taken")
-    ErrUsernameCooldown       = errorsmod.Register(ModuleName, 52, "must wait before changing username")
+    // Profile pointer errors (implemented as 1269-1271)
+    ErrInvalidProfileBio      // the bio must be a live blog post of your own
+    ErrInvalidProfileLinks    // the links must be a live public collection of your own without collaborators
+    ErrInvalidProfileAvatar   // the avatar must be a visible token you own in a single-token class
     ErrInsufficientDREAM      = errorsmod.Register(ModuleName, 47, "insufficient DREAM balance")
 
     // Title errors
@@ -3202,14 +3193,16 @@ var DefaultXPCaps = struct {
 }
 ```
 
-## Display Name and Username
+## Display Name
 
-Members have two identity fields:
+A member's profile carries one name of its own, the display name. Only an active member may set it (`ErrNotMember` otherwise), so an address outside the membership cannot create a profile record or hold a name; it is the chain's only display name since x/name retired its own unmoderated one (x-name-spec §3.2). The unique handle is not a season field: it is the member's x/name primary name (`MsgRegisterName` + `MsgSetPrimary` there), returned next to the profile by `Query/Profile`.
 
-| Field | Example | Unique? | Reserved via x/name? | Cost |
-|-------|---------|---------|---------------------|------|
-| **Display Name** | "Crypto Enthusiast 🚀" | No | No | Free |
-| **Username** | "alice" | Yes | Yes | DREAM (optional) |
+| Field | Example | Unique? | Where | Cost |
+|-------|---------|---------|-------|------|
+| **Display Name** | "Crypto Enthusiast 🚀" | No | x/season `MemberProfile.display_name` | Free |
+| **Handle** | "alice" | Yes | x/name primary name | x/name registration fee |
+
+> **Retired: the season username.** x/season used to have a second unique name, `MsgSetUsername`, which claimed a name in x/name for a DREAM fee. It duplicated the x/name handle without being the member's primary name, and nothing read it. The message, the `username` and `last_username_change_epoch` profile fields, the four `username_*` params and the `UsernameOwner` index are gone (tags reserved; the x/season v3 migration clears the index). Names claimed that way remain ordinary x/name names of their members.
 
 ### Display Name (Non-Unique, Cosmetic)
 
@@ -3579,68 +3572,41 @@ message TitleGrant {
 }
 ```
 
-### Username (Unique, Reserved via x/name)
+## Profile pointers
 
-Usernames are unique identifiers reserved through the `x/name` module, used for @mentions and identification.
+A profile shows three things the chain already holds elsewhere, so x/season stores a pointer to each and nothing else:
 
-**x/name Integration:**
-- Usernames use `NameTypeUsername` reservation type
-- Guild names use `NameTypeGuild` reservation type
-- x/name handles: length validation, character validation, uniqueness, reserved words
-- **Owned names:** If a member already owns a name in x/name, they can use it as their username without additional reservation
-- **Scavenging:** x/name supports scavenging inactive usernames. When scavenging, x/name calls `seasonKeeper.GetMemberProfile()` to check `last_active_epoch`. If the owner has been inactive beyond x/name's scavenge threshold, the username can be claimed by another member.
+| Shown as | Points at | Field(s) on `MemberProfile` | Must be |
+|----------|-----------|-----------------------------|---------|
+| **Bio** | an x/blog post | `bio_post_id` (0 = none) | a live (ACTIVE) post the member created |
+| **Links** | an x/collect collection | `has_links_collection`, `links_collection_id` | ACTIVE, public, not encrypted, owned by the member, **without collaborators** |
+| **Avatar** | an x/artifact token | `avatar_class_id` (0 = none), `avatar_token_id` | a visible token of a visible **single-token** class (`TOKEN_MODEL_UNIQUE`) that the member owns |
+
+Why pointers: the content keeps its own module's moderation, media labels, fees and CC0 terms, and x/season adds no content surface of its own. A hide, an appeal, an edit or a sale happens where it always did.
+
+**Setting them.** `MsgSetProfile` (active members only, `ErrNotMember` otherwise) carries all three pointers and replaces all three: one the message leaves unset is cleared. Each pointer is checked against the owning module when it is set (`ErrInvalidProfileBio` 1269, `ErrInvalidProfileLinks` 1270, `ErrInvalidProfileAvatar` 1271). Collection ids start at 0, so the links pointer carries its own flag (`links` in the message, `has_links_collection` on the profile); post and class ids start at 1, so 0 means none there. The message creates the member's profile when they have none. It is on the session allowlist (`SeasonProfileMsgTypes`), like the display name and title: a session key can only name content the member already owns, and the member's next `MsgSetProfile` replaces it.
+
+**Reading them.** `Query/Profile` (`/sparkdream/season/v1/profile/{address}`) returns the stored profile, the member's x/name primary name, whether the address is an active member and its trust level, and the pointers **that hold at the time of the query**. The same three checks run on every read, so nothing has to be cleaned up when the content changes:
+
+- a bio post that is hidden or deleted stops showing, and shows again if the hide is lifted;
+- a links collection that gains a collaborator, is made private or is hidden stops showing;
+- an avatar token that is sold, transferred, burned or hidden stops showing, at once, with no message from the member. A nested token is withheld with its tree, as everywhere in x/artifact: it stops showing while an ancestor token or an ancestor's class is hidden.
+
+Only an active member has a profile to show: for an address that is not one, all three pointers read as unset, whatever its content's state.
+
+The stored pointer fields (`profile.bio_post_id` and so on) are what the member set; a client shows the resolved fields of the response, never the stored ones. Ownership is compared through the alias contract (`SameMember`), so content a member created before a key migration is still theirs.
+
+**Why no collaborators.** A collection's editors can add items. Without the rule, someone else could put links on a member's profile. x/collect answers the question in one read (`ProfileLinksCollection`, from `collaborator_count`).
+
+**Why single tokens.** An edition is a balance many members hold at once, so it does not single out one holder. An avatar is one token with one owner.
+
+**The avatar image is still off chain.** The token's metadata names a file by URI; the chain holds no image. Clients must render it under the same rules as any other token media (media labels, scanner verdicts). Putting the image itself on chain would need inscriptions in x/artifact, which do not exist.
+
+**Bio posts in feeds.** A bio is an ordinary blog post: it can be backed, nominated and replied to like any other. So that clients can keep it out of post feeds, x/season tells x/blog which post a profile names (`SetPostProfileBio`): the post carries `profile_bio = true` while the profile names it, and x/blog's `ListPost`, `ListPostsByCreator` and `ListPostsByTag` take `exclude_profile_bios`. The mark follows the stored pointer, not the read-time check: a hidden bio post keeps it.
+
+### Display title
 
 ```go
-func (k Keeper) SetUsername(ctx sdk.Context, member sdk.AccAddress, username string) error {
-    params := k.GetParams(ctx)
-    profile := k.GetMemberProfile(ctx, member)
-
-    // Check cooldown
-    currentEpoch := k.GetCurrentEpoch(ctx)
-    if profile.LastUsernameChangeEpoch > 0 &&
-       currentEpoch-profile.LastUsernameChangeEpoch < int64(params.UsernameChangeCooldownEpochs) {
-        return ErrUsernameCooldown
-    }
-
-    // Check if member already owns this name in x/name (no reservation needed)
-    alreadyOwned := k.nameKeeper.IsNameOwner(ctx, username, member)
-
-    if !alreadyOwned {
-        // Charge DREAM cost for new username reservation (anti-squatting)
-        if params.UsernameCostDream.IsPositive() {
-            if err := k.repKeeper.BurnDREAM(ctx, member, params.UsernameCostDream); err != nil {
-                return ErrInsufficientDREAM
-            }
-        }
-
-        // Release old username if exists (and we don't own it via x/name directly)
-        if profile.Username != "" && !k.nameKeeper.IsNameOwner(ctx, profile.Username, member) {
-            k.nameKeeper.ReleaseName(ctx, profile.Username)
-        }
-
-        // Reserve new username via x/name
-        // x/name handles: length validation, character validation, uniqueness, reserved words
-        if err := k.nameKeeper.ReserveName(ctx, username, NameTypeUsername, member); err != nil {
-            return ErrUsernameTaken
-        }
-    }
-
-    // Update profile
-    profile.Username = username
-    profile.LastUsernameChangeEpoch = currentEpoch
-    k.SetMemberProfile(ctx, profile)
-
-    ctx.EventManager().EmitEvent(
-        sdk.NewEvent("username_set",
-            sdk.NewAttribute("member", member.String()),
-            sdk.NewAttribute("username", username),
-            sdk.NewAttribute("already_owned", fmt.Sprintf("%t", alreadyOwned)),
-        ),
-    )
-
-    return nil
-}
-
 func (k Keeper) SetDisplayTitle(ctx sdk.Context, member sdk.AccAddress, titleID string) error {
     // Verify title exists
     title, err := k.GetTitle(ctx, titleID)
@@ -4950,7 +4916,7 @@ message NextSeasonInfo {
 
 > **Implementation notes (genesis and invariants, SEA-25, SEA-36).**
 > - The generated `GenesisState` also exports `transition_abort_list` (the per-season `MsgAbortSeasonTransition` count, so the `MaxTransitionAbortsPerSeason` cap survives export/import), `pending_seasonal_pool_init` and `season_history_list` (the completed seasons; `Validate` requires unique numbers, each below the live season's, status `COMPLETED`; an absent list imports as empty). The rolling prune cursor is not exported; after an import pruning restarts from the first key.
-> - Derived state is rebuilt at InitGenesis: guild member counters, the guild/invite/username/name indexes, the nomination `(season, content_ref)` map, the per-member counts of nominations held and the `(season, supporter, author)` pair index (both from `nomination_support_list`), the moderation and appeal queues, and the failed-payout retry queue.
+> - Derived state is rebuilt at InitGenesis: guild member counters, the guild/invite/name indexes, the nomination `(season, content_ref)` map, the per-member counts of nominations held and the `(season, supporter, author)` pair index (both from `nomination_support_list`), the moderation and appeal queues, and the failed-payout retry queue.
 > - The round trip is exact apart from the prune cursor. `season_transition_state`, `transition_recovery_state` and `next_season_info` export as nil when the item is unset (not as an empty record, which the import would store). A guild's member counter and the active-guild counter are removed when they reach zero rather than stored as 0, as InitGenesis rebuilds only non-zero counters; an absent member counter reads as a recount of the guild's (empty) membership index. Covered by `TestGenesisRoundTripIsExact` and the app-level `TestAppImportExport`.
 > - `Validate` checks relations as well as duplicates: active memberships and invites point at existing guilds (memberships at non-dissolved ones), invites de-duplicate on `(guild_id, invitee)`, nomination support points at an existing nomination of the same season, names that nomination's author, is unique per `(nomination, supporter)` and, unless it is the author's own, per `(season, supporter, author)`, and adds up to the nomination's `total_supporters`; nominations are unique per `(season, content_ref)` and XP grant counters per `(season, member)` (`supporter_count` may not exceed it; it is imported as exported and recounted by the `nomination-support` invariant), display-name stakes belong to active moderations, the transition phase is a defined value, and quest `xp_reward` is at most `HardMaxQuestXpReward`. Guild ids start at 1, so the highest id may equal `guild_count`.
 > - `RegisterInvariants` registers `guild-membership` (memberships agree with guilds and profiles; counters equal active memberships), `guild-invites` (store key matches the invite's fields), `nomination-support` (every support record references an existing nomination and each nomination's `total_supporters` equals its records; `supporter_count` equals a recount under the support rules while the nomination is open, and may not exceed the total once it is settled) and `display-name-moderation` (no orphan stakes). x/crisis is not wired; `app/invariants_test.go` runs them on every e2e snapshot.

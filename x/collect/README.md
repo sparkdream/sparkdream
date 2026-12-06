@@ -359,8 +359,11 @@ These can be updated by the Commons Council Operations Committee via `MsgUpdateO
 | `x/rep` | Yes | Membership, trust levels, DREAM bonding, conviction staking, author bonds |
 | `x/commons` | No | Council authorization for operational parameter updates |
 | `x/blog` | No | Validate on-chain reference items pointing to blog posts/replies |
+| content sources (app wiring) | No | Validate on-chain reference items of every other kind (`rep/initiative`, `commons/proposal`, `artifact/token`, ...): the reference uses the chain-wide content reference spelling and the content must exist and be shown, as for x/forum discussion subjects |
 | `x/forum` | No | Sentinel status checks, bond commitment/release/slash, tag registry, forum post references |
 | `x/shield` | No | ZK proof verification and module-paid gas for anonymous operations |
+
+**Profile links.** x/season reads `ProfileLinksCollection(id)` to let a member show one of their collections as their profile links: it answers only for an ACTIVE, public, unencrypted collection without collaborators, and is asked again on every profile read, so a hide or a new collaborator needs no cleanup here.
 
 ## EndBlocker
 

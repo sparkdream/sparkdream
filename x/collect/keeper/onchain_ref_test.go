@@ -289,23 +289,107 @@ func TestOnChainRef_Forum_InvalidEntityId(t *testing.T) {
 	require.ErrorIs(t, err, types.ErrInvalidOnChainRef)
 }
 
-func TestOnChainRef_UnknownModule(t *testing.T) {
-	f := initTestFixture(t)
-	f.setBlockHeight(100)
+// fakeContentSource answers for one kind of reference in tests.
+type fakeContentSource map[uint64]bool
 
-	collID := f.createCollection(t, f.owner)
+func (s fakeContentSource) IDCount() int { return 1 }
 
-	// Unknown modules should pass (forward-compatible)
+func (s fakeContentSource) ContentVisible(_ context.Context, ids []uint64) bool {
+	return len(ids) == 1 && s[ids[0]]
+}
+
+func (f *testFixture) addOnChainItem(collID uint64, module, entityType, entityID string) error {
 	_, err := f.msgServer.AddItem(f.ctx, &types.MsgAddItem{
 		Creator:       f.owner,
 		CollectionId:  collID,
-		Title:         "unknown-module-ref",
+		Title:         "on-chain-ref",
 		ReferenceType: types.ReferenceType_REFERENCE_TYPE_ON_CHAIN,
-		OnChain: &types.OnChainReference{
-			Module:     "custom_module",
-			EntityType: "widget",
-			EntityId:   "123",
-		},
+		OnChain:       &types.OnChainReference{Module: module, EntityType: entityType, EntityId: entityID},
+	})
+	return err
+}
+
+// A kind nobody answers for is not on-chain content the chain can check:
+// it is refused, and so is anything outside the shared spelling.
+func TestOnChainRef_UnknownKindAndSpelling(t *testing.T) {
+	f := initTestFixture(t)
+	f.setBlockHeight(100)
+	collID := f.createCollection(t, f.owner)
+
+	for _, ref := range [][3]string{
+		{"custom_module", "widget", "123"}, // not a lower-case name
+		{"widgets", "widget", "123"},       // well spelled, but no such kind
+		{"blog", "post", "042"},            // non-canonical id
+		{"blog", "post", "+42"},
+		{"Blog", "post", "42"},
+		{"blog", "post", ""},
+		{"blog", "post", "4/2"}, // blog/post takes one id
+	} {
+		require.ErrorIs(t, f.addOnChainItem(collID, ref[0], ref[1], ref[2]), types.ErrInvalidOnChainRef, ref)
+	}
+}
+
+// A wired ContentSource decides for its kind: the content must be there and
+// shown, whatever the legacy keepers would say.
+func TestOnChainRef_ContentSource(t *testing.T) {
+	f := initTestFixture(t)
+	f.setBlockHeight(100)
+	f.keeper.SetContentSource("rep/initiative", fakeContentSource{5: true})
+	// The source wins over the blog keeper for a kind both know.
+	f.keeper.SetBlogKeeper(&mockBlogKeeperForRef{})
+	f.keeper.SetContentSource("blog/post", fakeContentSource{7: true})
+	f.msgServer = keeper.NewMsgServerImpl(f.keeper)
+	collID := f.createCollection(t, f.owner)
+
+	require.NoError(t, f.addOnChainItem(collID, "rep", "initiative", "5"))
+	require.ErrorIs(t, f.addOnChainItem(collID, "rep", "initiative", "6"), types.ErrOnChainRefNotFound)
+	// The wrong number of ids is a malformed reference, not missing content.
+	require.ErrorIs(t, f.addOnChainItem(collID, "rep", "initiative", "5/1"), types.ErrInvalidOnChainRef)
+	// Each field holds its own part: an id in entity_type would be indexed
+	// under another key than the same content spelled canonically.
+	require.ErrorIs(t, f.addOnChainItem(collID, "rep", "initiative/5", "1"), types.ErrInvalidOnChainRef)
+	require.ErrorIs(t, f.addOnChainItem(collID, "rep/initiative", "x", "5"), types.ErrInvalidOnChainRef)
+	require.NoError(t, f.addOnChainItem(collID, "blog", "post", "7"))
+	require.ErrorIs(t, f.addOnChainItem(collID, "blog", "post", "8"), types.ErrOnChainRefNotFound)
+	// A kind without a source is still refused.
+	require.ErrorIs(t, f.addOnChainItem(collID, "rep", "project", "1"), types.ErrInvalidOnChainRef)
+}
+
+// An item keeps the reference it holds through an update, even when the
+// content has since been withheld; a reference that changes is checked.
+func TestOnChainRef_UpdateKeepsStoredReference(t *testing.T) {
+	f := initTestFixture(t)
+	f.setBlockHeight(100)
+	src := fakeContentSource{5: true}
+	f.keeper.SetContentSource("rep/initiative", src)
+	f.msgServer = keeper.NewMsgServerImpl(f.keeper)
+	collID := f.createCollection(t, f.owner)
+
+	ref := &types.OnChainReference{Module: "rep", EntityType: "initiative", EntityId: "5"}
+	resp, err := f.msgServer.AddItem(f.ctx, &types.MsgAddItem{
+		Creator: f.owner, CollectionId: collID, Title: "on-chain-ref",
+		ReferenceType: types.ReferenceType_REFERENCE_TYPE_ON_CHAIN, OnChain: ref,
 	})
 	require.NoError(t, err)
+	update := func(title, entityID string) error {
+		_, err := f.msgServer.UpdateItem(f.ctx, &types.MsgUpdateItem{
+			Creator: f.owner, Id: resp.Id, Title: title,
+			ReferenceType: types.ReferenceType_REFERENCE_TYPE_ON_CHAIN,
+			OnChain:       &types.OnChainReference{Module: "rep", EntityType: "initiative", EntityId: entityID},
+		})
+		return err
+	}
+
+	delete(src, 5) // the content is withheld after the item was added
+	require.NoError(t, update("new title", "5"))
+	item, err := f.keeper.Item.Get(f.ctx, resp.Id)
+	require.NoError(t, err)
+	require.Equal(t, "new title", item.Title)
+	require.Equal(t, ref, item.OnChain)
+
+	require.ErrorIs(t, update("new title", "6"), types.ErrOnChainRefNotFound)
+	src[6] = true
+	require.NoError(t, update("new title", "6"))
+	// Having moved away, the item cannot go back to withheld content.
+	require.ErrorIs(t, update("new title", "5"), types.ErrOnChainRefNotFound)
 }

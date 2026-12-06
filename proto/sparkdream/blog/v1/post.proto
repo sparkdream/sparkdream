@@ -33,4 +33,5 @@ message Post {
   uint32 media_flags = 23; // OR of sparkdream.common.v1.MediaFlag bits; chain-computed, never author-set
   uint32 media_rules_version = 24; // labelling rules that produced media_flags (common MediaRulesVersion)
   bytes body_hash = 25; // sha256 of the body exactly as stored (post-encoding, pre-decompression)
+  bool profile_bio = 26; // True while the creator's x/season profile names this post as their bio; written only by x/season, so clients can leave bios out of post feeds
 }

@@ -173,3 +173,13 @@ var CurationSeasonCountKey = collections.NewPrefix("curation_season_count/")
 // EndBlocker's capped prune pass visited. Not a genesis field: after an
 // import the pass starts again from the first pair.
 var CurationPairPruneCursorKey = collections.NewPrefix("curation_pair_prune_cursor/")
+
+// Discussion subjects (docs/x-forum-spec.md §19).
+var (
+	// ThreadsBySubjectKey: (subject, root_post_id) for every stored thread
+	// root that carries the subject and is not DELETED. Derived from
+	// Post.subjects; rebuilt in InitGenesis.
+	ThreadsBySubjectKey = collections.NewPrefix("idx/threads_by_subject/")
+	// DiscussionPinsKey: subject -> DiscussionPins.
+	DiscussionPinsKey = collections.NewPrefix("discussion/pins/")
+)

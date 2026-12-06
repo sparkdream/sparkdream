@@ -365,7 +365,8 @@ Trust levels are updated lazily on reputation and interim events, not in the End
 - **Guilds:** Member-created groups (3-100 members), roles (founder/officer/member), seasonal membership, hop cooldown (30 epochs)
 - **Quests:** Governance-defined objectives with XP rewards (max 100 XP), quest chains
 - **Achievements & titles:** Governance-created, rarity tiers, seasonal display
-- **Display names & usernames:** With moderation, DREAM-staked appeals (50/100 DREAM)
+- **Display names:** With moderation, DREAM-staked appeals (50/100 DREAM); the unique handle is the x/name primary name
+- **Profile pointers:** bio, links and avatar point at an x/blog post, an x/collect collection and an x/artifact token (`MsgSetProfile`, `Query/Profile`)
 - **Retroactive public goods funding:** Nomination window (14 epochs before season end). One member, one voice: a member nominates content with `nominate`, which opens the nomination or adds the member's support to an existing one; no DREAM is staked. PROVISIONAL+ members nominate, at most 5 nominations held per season. Support does not count from the content's author or between two members who support each other's content, and a member one invitation hop from the author cannot nominate it. Nominations with at least 3 counted supporters (1 in the test build) are ranked by supporter count; the top 20 share the budget in proportion to their supporters, paid to the content's author (at most 20% of the budget per author). Budget = 25% of initiative minting (10K-75K range, treasury-funded first)
 
 **Messages (42):** Profile management (3), guild operations (14), quest operations (3), governance-created content (9), nominations (2: `nominate`, `withdraw_nomination`), display name moderation (4), season management (5), `update_params`, `update_operational_params`
@@ -523,7 +524,7 @@ Trust levels are updated lazily on reputation and interim events, not in the End
 - **Blocked names:** 60+ reserved names (system terms, crypto projects, real people)
 - **Per-address limits:** Max names per address (configurable)
 
-**Messages (12):** `update_params`, `update_operational_params`, `register_name`, `set_primary`, `file_dispute`, `contest_dispute`, `resolve_dispute`, `update_name`, `set_display_name`, `set_target`, `accept_target`, `transfer_name`
+**Messages (11):** `update_params`, `update_operational_params`, `register_name`, `set_primary`, `file_dispute`, `contest_dispute`, `resolve_dispute`, `update_name`, `set_target`, `accept_target`, `transfer_name`
 
 **Queries (8):** `params`, `resolve`, `reverse_resolve`, `names`, `get_dispute`, `list_dispute`, `get_owner_info`, `targets`
 
@@ -2144,7 +2145,6 @@ COLLECT CURATION
 SEASONAL GAMIFICATION
 ├── Guild creation:              100 DREAM
 ├── Guild size:                  3-100 members
-├── Username cost:               10 DREAM
 ├── Display name appeal:         100 DREAM
 ├── Max XP/epoch:                200
 ├── Retro reward budget:         25% of initiative minting (10K-75K)

@@ -39,6 +39,11 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 			if err := k.RootsByCategory.Set(ctx, collections.Join(elem.CategoryId, elem.PostId)); err != nil {
 				return err
 			}
+			// The discussion index is derived from the subjects of every
+			// root that is not DELETED (removeSubjectIndex).
+			if err := k.indexSubjects(ctx, elem.PostId, nil, elem.Subjects); err != nil {
+				return err
+			}
 		}
 		// A locked root stays in LockedRoots after a soft delete: neither
 		// delete path unindexes it, the lock record and its appeal outlive the
@@ -268,6 +273,11 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 			return err
 		}
 	}
+	for _, pins := range genState.DiscussionPins {
+		if err := k.DiscussionPins.Set(ctx, pins.Subject, pins); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
@@ -431,6 +441,12 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	}
 	if err := k.PollOpenCounts.Walk(ctx, nil, func(_ string, count types.PollOpenCount) (bool, error) {
 		genesis.PollOpenCounts = append(genesis.PollOpenCounts, count)
+		return false, nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := k.DiscussionPins.Walk(ctx, nil, func(_ string, pins types.DiscussionPins) (bool, error) {
+		genesis.DiscussionPins = append(genesis.DiscussionPins, pins)
 		return false, nil
 	}); err != nil {
 		return nil, err

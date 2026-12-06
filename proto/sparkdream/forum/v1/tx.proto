@@ -151,6 +151,17 @@ service Msg {
 
   // CancelPoll withdraws a member poll nobody has voted on.
   rpc CancelPoll(MsgCancelPoll) returns (MsgCancelPollResponse);
+
+  // SetThreadSubjects replaces the list of things a thread is about
+  // (docs/x-forum-spec.md §19). Signed by the thread's author.
+  rpc SetThreadSubjects(MsgSetThreadSubjects) returns (MsgSetThreadSubjectsResponse);
+
+  // PinDiscussion puts a thread first in a subject's discussion list. Signed
+  // by a member who manages the subject.
+  rpc PinDiscussion(MsgPinDiscussion) returns (MsgPinDiscussionResponse);
+
+  // UnpinDiscussion takes a thread out of a subject's pinned list.
+  rpc UnpinDiscussion(MsgUnpinDiscussion) returns (MsgUnpinDiscussionResponse);
 }
 
 // MsgUpdateParams is the Msg/UpdateParams request type.
@@ -213,6 +224,10 @@ message MsgCreatePost {
     (gogoproto.nullable) = true
   ];
   uint64 initiative_id = 8;
+  // subjects are the things a new thread is about, as content references
+  // such as "rep/initiative/5" or "commons/proposal/12" (at most 3, thread
+  // roots only, active members only). See docs/x-forum-spec.md §19.
+  repeated string subjects = 9;
 }
 
 // MsgCreatePostResponse defines the MsgCreatePostResponse message.
@@ -686,6 +701,8 @@ message MsgOpenPoll {
   uint32 min_trust_level = 8;
   // secret_ballot polls are voted through x/shield only.
   bool secret_ballot = 9;
+  // subjects are the things the poll's thread is about (MsgCreatePost.subjects).
+  repeated string subjects = 10;
 }
 
 // MsgOpenPollResponse defines the MsgOpenPollResponse message.
@@ -722,3 +739,51 @@ message MsgCancelPoll {
 
 // MsgCancelPollResponse defines the MsgCancelPollResponse message.
 message MsgCancelPollResponse {}
+
+// MsgSetThreadSubjects replaces the subjects of a thread: the content
+// references the thread is about. Signed by the thread's author; an empty
+// list clears them. Refused while the thread's poll is open or once it has
+// votes, and for an anonymous thread, whose subjects are fixed when it is
+// created.
+message MsgSetThreadSubjects {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/forum/MsgSetThreadSubjects";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // post_id is the thread root.
+  uint64 post_id = 2;
+  // subjects is the whole new list (at most 3, no duplicates). A subject
+  // that is added must exist and be visible; one that stays is not checked
+  // again.
+  repeated string subjects = 3;
+}
+
+// MsgSetThreadSubjectsResponse defines the MsgSetThreadSubjectsResponse message.
+message MsgSetThreadSubjectsResponse {}
+
+// MsgPinDiscussion pins a thread to the top of a subject's discussion list.
+// Signed by a member who manages the subject (its author, owner, proposer
+// or the like); the thread must be live and carry the subject.
+message MsgPinDiscussion {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/forum/MsgPinDiscussion";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string subject = 2;
+  // post_id is the thread root to pin.
+  uint64 post_id = 3;
+}
+
+// MsgPinDiscussionResponse defines the MsgPinDiscussionResponse message.
+message MsgPinDiscussionResponse {}
+
+// MsgUnpinDiscussion removes a pin. Signed by a member who manages the
+// subject, whoever set the pin.
+message MsgUnpinDiscussion {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/forum/MsgUnpinDiscussion";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string subject = 2;
+  uint64 post_id = 3;
+}
+
+// MsgUnpinDiscussionResponse defines the MsgUnpinDiscussionResponse message.
+message MsgUnpinDiscussionResponse {}

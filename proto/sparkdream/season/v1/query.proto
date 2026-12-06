@@ -255,6 +255,13 @@ service Query {
     option (google.api.http).get = "/sparkdream/season/v1/season_stats/{season}";
   }
 
+  // Profile returns a member's profile as a client should show it: the
+  // stored record, the member's x/name primary name and trust level, and
+  // the profile pointers that hold right now.
+  rpc Profile(QueryProfileRequest) returns (QueryProfileResponse) {
+    option (google.api.http).get = "/sparkdream/season/v1/profile/{address}";
+  }
+
   // MemberByDisplayName Queries a list of MemberByDisplayName items.
   rpc MemberByDisplayName(QueryMemberByDisplayNameRequest) returns (QueryMemberByDisplayNameResponse) {
     option (google.api.http).get = "/sparkdream/season/v1/member_by_display_name/{display_name}";
@@ -850,8 +857,42 @@ message QueryMemberByDisplayNameRequest {
 // QueryMemberByDisplayNameResponse defines the QueryMemberByDisplayNameResponse message.
 message QueryMemberByDisplayNameResponse {
   string address = 1;
-  string username = 2;
   uint64 season_xp = 3;
+
+  reserved 2;
+  reserved "username";
+}
+
+// QueryProfileRequest defines the QueryProfileRequest message.
+message QueryProfileRequest {
+  string address = 1;
+}
+
+// QueryProfileResponse is a member's profile as a client should show it.
+message QueryProfileResponse {
+  // The stored profile. Its pointer fields are what the member set; the
+  // fields below are what holds at the time of the query.
+  MemberProfile profile = 1 [(gogoproto.nullable) = false];
+
+  // The member's x/name primary name, "" when they have none.
+  string primary_name = 2;
+
+  // Whether the address is an active x/rep member, and its trust level.
+  bool active_member = 3;
+  uint32 trust_level = 4;
+
+  // The bio post, 0 unless it is live and the member's own.
+  uint64 bio_post_id = 5;
+
+  // The links collection, set only while it is live, public, the member's
+  // own and without collaborators.
+  bool has_links_collection = 6;
+  uint64 links_collection_id = 7;
+
+  // The avatar token, class 0 unless it is visible, of a single-token
+  // class and owned by the member.
+  uint64 avatar_class_id = 8;
+  uint64 avatar_token_id = 9;
 }
 
 // QueryMemberSeasonHistoryRequest defines the QueryMemberSeasonHistoryRequest message.

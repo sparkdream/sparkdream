@@ -339,6 +339,13 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Short:          "Show the open vote a member cast on a member poll",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}, {ProtoField: "voter"}},
 				},
+				{
+					RpcMethod:      "Discussions",
+					Use:            "discussions [subject]",
+					Short:          "List the live threads about a subject, pinned ones first",
+					Long:           "List the live forum threads about a subject. A subject is a content reference such as blog/post/42, collect/collection/3, rep/project/2, rep/initiative/5, artifact/class/4, artifact/token/4/17, commons/proposal/12, commons/poll/3, gov/proposal/1 or reveal/contribution/6.",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "subject"}},
+				},
 			},
 		},
 		Tx: &autocliv1.ServiceCommandDescriptor{
@@ -355,7 +362,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				},
 				{
 					RpcMethod:      "CreatePost",
-					Use:            "create-post [category-id] [parent-id] [content] [--tags tags] [--content-type type]",
+					Use:            "create-post [category-id] [parent-id] [content] [--tags tags] [--content-type type] [--subjects refs]",
 					Short:          "Send a create-post tx",
 					Long:           commontypes.ContentLicenseNotice,
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "category_id"}, {ProtoField: "parent_id"}, {ProtoField: "content"}},
@@ -588,7 +595,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				},
 				{
 					RpcMethod:      "OpenPoll",
-					Use:            "open-poll [category-id] [duration-seconds] [content] [options]... [--min-trust-level level] [--secret-ballot] [--tags tags] [--content-type type]",
+					Use:            "open-poll [category-id] [duration-seconds] [content] [options]... [--min-trust-level level] [--secret-ballot] [--tags tags] [--content-type type] [--subjects refs]",
 					Short:          "Open a non-binding member poll as a new thread",
 					Long:           "Open a non-binding member poll as a new thread in a category. Give 2 to 10 options after the content. Active members at --min-trust-level (0-4, default 0: every member) or above may vote until duration-seconds have passed; the deadline cannot be changed afterwards.\n\n" + commontypes.ContentLicenseNotice,
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "category_id"}, {ProtoField: "duration_seconds"}, {ProtoField: "content"}, {ProtoField: "options", Varargs: true}},
@@ -609,6 +616,25 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Use:            "cancel-poll [post-id]",
 					Short:          "Withdraw an open member poll nobody has voted on (the thread stays)",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}},
+				},
+				{
+					RpcMethod:      "SetThreadSubjects",
+					Use:            "set-thread-subjects [post-id] [subjects]...",
+					Short:          "Replace what your thread is about (no subjects clears the list)",
+					Long:           "Replace the subjects of a thread you wrote: up to 3 content references such as rep/initiative/5 or commons/proposal/12. Give none to clear the list.",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "post_id"}, {ProtoField: "subjects", Varargs: true}},
+				},
+				{
+					RpcMethod:      "PinDiscussion",
+					Use:            "pin-discussion [subject] [post-id]",
+					Short:          "Pin a thread to the top of the discussion list of content you manage",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "subject"}, {ProtoField: "post_id"}},
+				},
+				{
+					RpcMethod:      "UnpinDiscussion",
+					Use:            "unpin-discussion [subject] [post-id]",
+					Short:          "Remove a pinned thread from the discussion list of content you manage",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "subject"}, {ProtoField: "post_id"}},
 				},
 			},
 		},

@@ -85,42 +85,42 @@ FOUNDERS = [
     {"address": "sprkdrm19wsctgkpk93wkquu7t8g07gnvwzwdupshys9mu", "name": "valya",
      "spark": "1250000000000", "dream": "5000000000",
      "trust_level": "TRUST_LEVEL_CORE",        "invitation_credits": 10,
-     "display_name": "Valya",            "username": "valya"},
+     "display_name": "Valya"},
     # Tier 2 (Vocal)
     {"address": "sprkdrm1emtnqs9qw9vrg5lsa58dyt8llq5fyenylmqy3p", "name": "cozmonika",
      "spark":  "750000000000", "dream": "3500000000",
      "trust_level": "TRUST_LEVEL_TRUSTED",     "invitation_credits":  7,
-     "display_name": "Cozmonika",        "username": "cozmonika"},
+     "display_name": "Cozmonika"},
     # Tier 3 (Public)
     {"address": "sprkdrm1yhjdr8kxsrer3kcqpdrc2zd0kggvsj4c3vazkd", "name": "kingofbitchain",
      "spark":  "450000000000", "dream": "2500000000",
      "trust_level": "TRUST_LEVEL_ESTABLISHED", "invitation_credits":  5,
-     "display_name": "King of Bitchain", "username": "kingofbitchain"},
+     "display_name": "King of Bitchain"},
     {"address": "sprkdrm1psq079p8erng2pf37nvvvmpqpetkknpmwxx4r8", "name": "viorika",
      "spark":  "450000000000", "dream": "2500000000",
      "trust_level": "TRUST_LEVEL_ESTABLISHED", "invitation_credits":  5,
-     "display_name": "Viorika",          "username": "viorika"},
+     "display_name": "Viorika"},
     {"address": "sprkdrm1wk6eh9zrw7n6xqmyw2yqja58ekpwy3h5u4gkge", "name": "uyen",
      "spark":  "450000000000", "dream": "2500000000",
      "trust_level": "TRUST_LEVEL_ESTABLISHED", "invitation_credits":  5,
-     "display_name": "Uyen",             "username": "uyen"},
+     "display_name": "Uyen"},
     {"address": "sprkdrm1crwfn2z2230jhtlaxwphyz0xrmuwc5ntc47vak", "name": "houri",
      "spark":  "450000000000", "dream": "2500000000",
      "trust_level": "TRUST_LEVEL_ESTABLISHED", "invitation_credits":  5,
-     "display_name": "Houri",            "username": "houri"},
+     "display_name": "Houri"},
     {"address": "sprkdrm1a7qwr6cvu5s37g6n23668rd9kmnq387h58aw5t", "name": "gilda",
      "spark":  "450000000000", "dream": "2500000000",
      "trust_level": "TRUST_LEVEL_ESTABLISHED", "invitation_credits":  5,
-     "display_name": "Gilda",            "username": "gilda"},
+     "display_name": "Gilda"},
     # Tier 4 (Anon)
     {"address": "sprkdrm1dqpr060l2pxy08j7q4gaahnmchs7qlhmf2w4y9", "name": "anon1",
      "spark":  "375000000000", "dream": "2000000000",
      "trust_level": "TRUST_LEVEL_PROVISIONAL", "invitation_credits":  3,
-     "display_name": "",                 "username": ""},
+     "display_name": ""},
     {"address": "sprkdrm1jqyzam9sewlmf704c84ysmkvhaqy8l0tpwysfs", "name": "anon2",
      "spark":  "375000000000", "dream": "2000000000",
      "trust_level": "TRUST_LEVEL_PROVISIONAL", "invitation_credits":  3,
-     "display_name": "",                 "username": ""},
+     "display_name": ""},
 ]
 
 # Devnet accounts. One roster is the source of truth for the auth/bank
@@ -151,40 +151,40 @@ DEVNET_ACCOUNTS = [
     {"address": "sprkdrm1jct5shlz26j2qgdeyzj2nwe5e79djprhcgpwrc", "name": "alice",
      "spark": "1250000000000", "dream": "5000000000",
      "trust_level": "TRUST_LEVEL_CORE",        "invitation_credits": 10,
-     "display_name": "Alice", "username": "alice", "handles": ["alice"],
+     "display_name": "Alice", "handles": ["alice"],
      "member": True, "founder": True},
     # Tier 2 analog
     {"address": "sprkdrm1ctk6qnsg5rf7ddupvkxth8q6h7d49h80vcjgg0", "name": "bob",
      "spark":  "750000000000", "dream": "3500000000",
      "trust_level": "TRUST_LEVEL_TRUSTED",     "invitation_credits":  7,
-     "display_name": "Bob", "username": "bob", "handles": ["bob"],
+     "display_name": "Bob", "handles": ["bob"],
      "member": True, "founder": False},
     # Tier 3 analogs
     {"address": "sprkdrm17tce9p442054fkwl9zrntt7k7h3fs92fcwjxke", "name": "carol",
      "spark":  "450000000000", "dream": "2500000000",
      "trust_level": "TRUST_LEVEL_ESTABLISHED", "invitation_credits":  5,
-     "display_name": "Carol", "username": "carol", "handles": ["carol"],
+     "display_name": "Carol", "handles": ["carol"],
      "member": True, "founder": False},
     {"address": "sprkdrm1m6xjdt97j9a67smsy6n6h4vqgdkjy7jm8hvq8x", "name": "dave",
      "spark":  "450000000000", "dream": "2500000000",
      "trust_level": "TRUST_LEVEL_ESTABLISHED", "invitation_credits":  5,
-     "display_name": "Dave", "username": "dave", "handles": ["dave"],
+     "display_name": "Dave", "handles": ["dave"],
      "member": True, "founder": False},
     {"address": "sprkdrm1jzxgmcv3xgqlagkfrppaf8jvpvf3lyqpkhljn9", "name": "erin",
      "spark":  "450000000000", "dream": "2500000000",
      "trust_level": "TRUST_LEVEL_ESTABLISHED", "invitation_credits":  5,
-     "display_name": "Erin", "username": "erin", "handles": ["erin"],
+     "display_name": "Erin", "handles": ["erin"],
      "member": True, "founder": False},
     {"address": "sprkdrm1tfl0ys2wws5shrfre259drs5llh4ug83ne7q9e", "name": "felix",
      "spark":  "450000000000", "dream": "2500000000",
      "trust_level": "TRUST_LEVEL_ESTABLISHED", "invitation_credits":  5,
-     "display_name": "Felix", "username": "felix", "handles": ["felix"],
+     "display_name": "Felix", "handles": ["felix"],
      "member": True, "founder": False},
     # Tier 4 analog — devnet's only PROVISIONAL member (trust-gate fixture).
     {"address": "sprkdrm1kllgzkzvjyq09r8unw4l69wl993u0tex5gd3v0", "name": "gwen",
      "spark":  "375000000000", "dream": "2000000000",
      "trust_level": "TRUST_LEVEL_PROVISIONAL", "invitation_credits":  3,
-     "display_name": "Gwen", "username": "gwen", "handles": ["gwen"],
+     "display_name": "Gwen", "handles": ["gwen"],
      "member": True, "founder": False},
     # Non-member fixture. 5 SPARK is enough for a handful of fee-bearing
     # txs and nothing else, so it doubles as the insufficient-funds case.
@@ -432,8 +432,6 @@ def _check_founders(cfg, errors, bond_denom):
         f = by_addr[addr]
         if p.get("display_name") != f["display_name"]:
             errors.append(f"season.member_profile_map[{f['name']}].display_name: config={p.get('display_name')!r} script={f['display_name']!r}")
-        if p.get("username") != f["username"]:
-            errors.append(f"season.member_profile_map[{f['name']}].username: config={p.get('username')!r} script={f['username']!r}")
         expected_ach = _founder_achievements(addr)
         if (p.get("achievements") or []) != expected_ach:
             errors.append(f"season.member_profile_map[{f['name']}].achievements: config={p.get('achievements')!r} script={expected_ach!r}")
@@ -502,7 +500,7 @@ def _check_devnet(cfg, errors, bond_denom):
             errors.append(f"season.member_profile_map: {addr} is not a devnet member in the script roster")
             continue
         ours = _devnet_profile(by_addr[addr])
-        for key in ("display_name", "username", "achievements", "season_xp", "season_level"):
+        for key in ("display_name", "achievements", "season_xp", "season_level"):
             if p.get(key) != ours[key]:
                 errors.append(f"season.member_profile_map[{addr}].{key}: config={p.get(key)!r} script={ours[key]!r}")
     for a in devnet_members():
@@ -865,7 +863,6 @@ def _founder_profile(f):
     return {
         "address": f["address"],
         "display_name": f["display_name"],
-        "username": f["username"],
         "display_title": "",
         "season_xp": 0,
         "lifetime_xp": 0,

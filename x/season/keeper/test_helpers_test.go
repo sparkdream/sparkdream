@@ -1,7 +1,6 @@
 package keeper_test
 
 import (
-	"strings"
 	"testing"
 
 	"cosmossdk.io/core/address"
@@ -15,11 +14,9 @@ import (
 // Test constants
 const (
 	TestDisplayName  = "TestUser"
-	TestUsername     = "testuser"
 	TestGuildName    = "test-guild"
 	TestGuildDesc    = "A test guild for unit testing"
 	TestDisplayName2 = "AnotherUser"
-	TestUsername2    = "anotheruser"
 	TestGuildName2   = "another-guild"
 	TestReportReason = "Inappropriate name"
 	TestAppealReason = "Name is not inappropriate"
@@ -55,7 +52,7 @@ func alwaysMembers() map[string]struct{} {
 }
 
 // SetupMemberProfile creates a member profile for testing
-func SetupMemberProfile(t *testing.T, k keeper.Keeper, ctx sdk.Context, addr sdk.AccAddress, displayName string, username string) {
+func SetupMemberProfile(t *testing.T, k keeper.Keeper, ctx sdk.Context, addr sdk.AccAddress, displayName string) {
 	t.Helper()
 	// Use the keeper's address codec to get the correct string representation
 	addrStr, err := k.GetAddressCodec().BytesToString(addr)
@@ -64,7 +61,6 @@ func SetupMemberProfile(t *testing.T, k keeper.Keeper, ctx sdk.Context, addr sdk
 	profile := types.MemberProfile{
 		Address:     addrStr,
 		DisplayName: displayName,
-		Username:    username,
 		SeasonXp:    0,
 		SeasonLevel: 1,
 		LifetimeXp:  0,
@@ -73,9 +69,6 @@ func SetupMemberProfile(t *testing.T, k keeper.Keeper, ctx sdk.Context, addr sdk
 
 	err = k.MemberProfile.Set(ctx, addrStr, profile)
 	require.NoError(t, err, "failed to setup member profile")
-	if username != "" {
-		require.NoError(t, k.UsernameOwner.Set(ctx, strings.ToLower(username), addrStr))
-	}
 }
 
 // SetupMemberProfileWithGuild creates a member profile in a guild
@@ -87,7 +80,6 @@ func SetupMemberProfileWithGuild(t *testing.T, k keeper.Keeper, ctx sdk.Context,
 	profile := types.MemberProfile{
 		Address:     addrStr,
 		DisplayName: "Member",
-		Username:    "",
 		SeasonXp:    0,
 		SeasonLevel: 1,
 		LifetimeXp:  0,
@@ -101,7 +93,7 @@ func SetupMemberProfileWithGuild(t *testing.T, k keeper.Keeper, ctx sdk.Context,
 // SetupBasicMemberProfile creates a basic member profile without guild
 func SetupBasicMemberProfile(t *testing.T, k keeper.Keeper, ctx sdk.Context, addr sdk.AccAddress) {
 	t.Helper()
-	SetupMemberProfile(t, k, ctx, addr, "Display Name", "")
+	SetupMemberProfile(t, k, ctx, addr, "Display Name")
 }
 
 // GetAddrString is a helper to get consistent address encoding

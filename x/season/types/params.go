@@ -41,10 +41,6 @@ var (
 	DefaultDisplayNameMinLength         uint32 = 1
 	DefaultDisplayNameMaxLength         uint32 = 50
 	DefaultDisplayNameChangeCooldown    uint64 = 1 // 1 epoch
-	DefaultUsernameMinLength            uint32 = 3
-	DefaultUsernameMaxLength            uint32 = 20
-	DefaultUsernameChangeCooldown       uint64 = 30                      // 30 epochs
-	DefaultUsernameCostDream                   = math.NewInt(10_000_000) // 10 DREAM (in udream)
 	DefaultMaxTransitionEpochs          uint64 = 7
 	DefaultTransitionBatchSize          uint32 = 100
 	DefaultMaxSeasonExtensions          uint32 = 3
@@ -137,10 +133,6 @@ func NewParams() Params {
 		DisplayNameMinLength:              DefaultDisplayNameMinLength,
 		DisplayNameMaxLength:              DefaultDisplayNameMaxLength,
 		DisplayNameChangeCooldownEpochs:   DefaultDisplayNameChangeCooldown,
-		UsernameMinLength:                 DefaultUsernameMinLength,
-		UsernameMaxLength:                 DefaultUsernameMaxLength,
-		UsernameChangeCooldownEpochs:      DefaultUsernameChangeCooldown,
-		UsernameCostDream:                 DefaultUsernameCostDream,
 		MaxTransitionEpochs:               DefaultMaxTransitionEpochs,
 		TransitionBatchSize:               DefaultTransitionBatchSize,
 		MaxSeasonExtensions:               DefaultMaxSeasonExtensions,
@@ -215,9 +207,6 @@ func (p Params) Validate() error {
 	}
 	if p.DisplayNameMinLength > p.DisplayNameMaxLength {
 		return errors.Wrapf(ErrInvalidParams, "display_name_min_length (%d) must be <= display_name_max_length (%d)", p.DisplayNameMinLength, p.DisplayNameMaxLength)
-	}
-	if p.UsernameMinLength > p.UsernameMaxLength {
-		return errors.Wrapf(ErrInvalidParams, "username_min_length (%d) must be <= username_max_length (%d)", p.UsernameMinLength, p.UsernameMaxLength)
 	}
 
 	// Member key migration: every season-scoped dedup record must stay inside
@@ -356,10 +345,6 @@ func DefaultSeasonOperationalParams() SeasonOperationalParams {
 		ForumXpSelfReplyCooldownEpochs:  DefaultForumXpSelfReplyCooldown,
 		TransitionGracePeriod:           DefaultTransitionGracePeriod,
 		MaxQuestXpReward:                DefaultMaxQuestXpReward,
-		UsernameMinLength:               DefaultUsernameMinLength,
-		UsernameMaxLength:               DefaultUsernameMaxLength,
-		UsernameChangeCooldownEpochs:    DefaultUsernameChangeCooldown,
-		UsernameCostDream:               DefaultUsernameCostDream,
 		MaxActiveQuestsPerMember:        DefaultMaxActiveQuestsPerMember,
 		DisplayNameReportStakeDream:     DefaultDisplayNameReportStake,
 		MaxDisplayableTitles:            DefaultMaxDisplayableTitles,
@@ -392,9 +377,6 @@ func (op SeasonOperationalParams) Validate() error {
 	}
 	if op.DisplayNameMinLength > op.DisplayNameMaxLength {
 		return fmt.Errorf("display_name_min_length (%d) must be <= display_name_max_length (%d)", op.DisplayNameMinLength, op.DisplayNameMaxLength)
-	}
-	if op.UsernameMinLength > op.UsernameMaxLength {
-		return fmt.Errorf("username_min_length (%d) must be <= username_max_length (%d)", op.UsernameMinLength, op.UsernameMaxLength)
 	}
 	if op.MinGuildMembers < 1 {
 		return fmt.Errorf("min_guild_members must be >= 1: %d", op.MinGuildMembers)
@@ -477,10 +459,6 @@ func (p Params) ApplyOperationalParams(op SeasonOperationalParams) Params {
 	p.ForumXpSelfReplyCooldownEpochs = op.ForumXpSelfReplyCooldownEpochs
 	p.TransitionGracePeriod = op.TransitionGracePeriod
 	p.MaxQuestXpReward = op.MaxQuestXpReward
-	p.UsernameMinLength = op.UsernameMinLength
-	p.UsernameMaxLength = op.UsernameMaxLength
-	p.UsernameChangeCooldownEpochs = op.UsernameChangeCooldownEpochs
-	p.UsernameCostDream = op.UsernameCostDream
 	p.MaxActiveQuestsPerMember = op.MaxActiveQuestsPerMember
 	p.DisplayNameReportStakeDream = op.DisplayNameReportStakeDream
 	p.MaxDisplayableTitles = op.MaxDisplayableTitles
@@ -537,10 +515,6 @@ func (p Params) ExtractOperationalParams() SeasonOperationalParams {
 		ForumXpSelfReplyCooldownEpochs:  p.ForumXpSelfReplyCooldownEpochs,
 		TransitionGracePeriod:           p.TransitionGracePeriod,
 		MaxQuestXpReward:                p.MaxQuestXpReward,
-		UsernameMinLength:               p.UsernameMinLength,
-		UsernameMaxLength:               p.UsernameMaxLength,
-		UsernameChangeCooldownEpochs:    p.UsernameChangeCooldownEpochs,
-		UsernameCostDream:               p.UsernameCostDream,
 		MaxActiveQuestsPerMember:        p.MaxActiveQuestsPerMember,
 		DisplayNameReportStakeDream:     p.DisplayNameReportStakeDream,
 		MaxDisplayableTitles:            p.MaxDisplayableTitles,

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"cosmossdk.io/collections"
+	"github.com/cosmos/cosmos-sdk/codec"
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
@@ -324,4 +326,128 @@ func TestMigrateV4ToV5TagsOpenConfidenceMarkets(t *testing.T) {
 
 	require.NoError(t, k.MigrateV4ToV5(ctx))
 	require.Equal(t, map[uint64]string{3: "technical-policy", 4: "ecosystem-policy"}, fk.tagged)
+}
+
+// The v5 -> v6 migration takes a message the chain no longer has out of every
+// stored proposal. The proposal record stays; one that was still open is
+// closed FAILED, since the rest of it must not run alone.
+func TestMigrateV5ToV6RemovesRetiredMessages(t *testing.T) {
+	useCosmosPrefix(t)
+	k, ctx, _ := setupCommonsKeeper(t)
+	policy, alice, bob := setupTwoMemberCommittee(t, k, ctx)
+
+	// What a pre-upgrade chain holds: proposals carrying the x/name
+	// display-name message this release removed.
+	const retiredURL = "/sparkdream.name.v1.MsgSetDisplayName"
+	retire := func(p types.Proposal, status types.ProposalStatus, only bool) types.Proposal {
+		gone := &codectypes.Any{TypeUrl: retiredURL, Value: []byte{0x0a, 0x01, 0x41}}
+		if only {
+			p.Messages = []*codectypes.Any{gone}
+		} else {
+			p.Messages = append(p.Messages, gone)
+		}
+		p.Status = status
+		require.NoError(t, k.Proposals.Set(ctx, p.Id, p))
+		return p
+	}
+	change := func() sdk.Msg {
+		return &types.MsgUpdateGroupMembers{
+			Authority: policy, GroupPolicyAddress: policy,
+			MembersToAdd: []string{addr("zenith")}, WeightsToAdd: []string{"1"}, MembersToRemove: []string{bob},
+		}
+	}
+	spend := func() sdk.Msg {
+		return &types.MsgSpendFromCommons{Authority: policy, Recipient: addr("zenith"), Amount: sdk.NewCoins(sdk.NewInt64Coin("uspark", 1))}
+	}
+
+	untouched := submitAndVote(t, k, ctx, policy, alice, change())
+	voting := submitAndVote(t, k, ctx, policy, alice, change())
+	require.Equal(t, types.ProposalStatus_PROPOSAL_STATUS_SUBMITTED, voting.Status)
+	voting = retire(voting, voting.Status, false)
+	accepted := submitAndVote(t, k, ctx, policy, alice, spend())
+	require.Equal(t, types.ProposalStatus_PROPOSAL_STATUS_ACCEPTED, accepted.Status)
+	accepted = retire(accepted, accepted.Status, false)
+	executed := submitAndVote(t, k, ctx, policy, alice, spend())
+	executed = retire(executed, types.ProposalStatus_PROPOSAL_STATUS_EXECUTED, true)
+
+	require.NoError(t, k.MigrateV5ToV6(ctx))
+
+	reg := codectypes.NewInterfaceRegistry()
+	types.RegisterInterfaces(reg)
+	cdc := codec.NewProtoCodec(reg)
+	get := func(id uint64) types.Proposal {
+		p, err := k.Proposals.Get(ctx, id)
+		require.NoError(t, err)
+		for _, m := range p.Messages {
+			require.NotEqual(t, retiredURL, m.TypeUrl)
+		}
+		_, err = cdc.MarshalJSON(&p)
+		require.NoError(t, err, "the record marshals to JSON again")
+		return p
+	}
+
+	gotVoting := get(voting.Id)
+	require.Equal(t, types.ProposalStatus_PROPOSAL_STATUS_FAILED, gotVoting.Status)
+	require.Contains(t, gotVoting.FailedReason, "removed from the chain")
+	require.Len(t, gotVoting.Messages, 1, "the message that still exists stays on the record")
+	require.NotNil(t, gotVoting.Result, "leaving SUBMITTED keeps the count as it stood")
+
+	gotAccepted := get(accepted.Id)
+	require.Equal(t, types.ProposalStatus_PROPOSAL_STATUS_FAILED, gotAccepted.Status)
+	require.Equal(t, accepted.Result, gotAccepted.Result, "the result frozen at acceptance is kept")
+
+	gotExecuted := get(executed.Id)
+	require.Equal(t, types.ProposalStatus_PROPOSAL_STATUS_EXECUTED, gotExecuted.Status, "a closed proposal keeps its status")
+	require.Empty(t, gotExecuted.FailedReason)
+	require.Empty(t, gotExecuted.Messages)
+
+	require.Equal(t, untouched, get(untouched.Id))
+
+	// The proposals the migration closed are off the queue and cannot run.
+	var queued []uint64
+	require.NoError(t, k.ProposalQueue.Walk(ctx, nil, func(key collections.Pair[int64, uint64]) (bool, error) {
+		queued = append(queued, key.K2())
+		return false, nil
+	}))
+	require.Contains(t, queued, untouched.Id)
+	require.NotContains(t, queued, voting.Id)
+	require.NotContains(t, queued, accepted.Id)
+	_, err := keeper.NewMsgServerImpl(k).ExecuteProposal(ctx, &types.MsgExecuteProposal{Executor: alice, ProposalId: accepted.Id})
+	require.Error(t, err)
+
+	require.NoError(t, k.MigrateV5ToV6(ctx), "running it again changes nothing")
+	require.Equal(t, gotVoting, get(voting.Id))
+}
+
+// A message that wraps a removed one goes with it; a wrapper of a message
+// that still exists stays.
+func TestMigrateV5ToV6RemovesWrappersOfRetiredMessages(t *testing.T) {
+	useCosmosPrefix(t)
+	k, ctx, _ := setupCommonsKeeper(t)
+	policy, alice, _ := setupTwoMemberCommittee(t, k, ctx)
+	spend := &types.MsgSpendFromCommons{Authority: policy, Recipient: addr("zenith"), Amount: sdk.NewCoins(sdk.NewInt64Coin("uspark", 1))}
+
+	wrap := func(inner *codectypes.Any) *codectypes.Any {
+		a, err := codectypes.NewAnyWithValue(&types.MsgSubmitProposal{Proposer: policy, PolicyAddress: policy, Messages: []*codectypes.Any{inner}})
+		require.NoError(t, err)
+		return a
+	}
+	live, err := codectypes.NewAnyWithValue(spend)
+	require.NoError(t, err)
+
+	p := submitAndVote(t, k, ctx, policy, alice, spend)
+	p.Status = types.ProposalStatus_PROPOSAL_STATUS_EXECUTED
+	p.Messages = []*codectypes.Any{
+		wrap(&codectypes.Any{TypeUrl: "/sparkdream.name.v1.MsgSetDisplayName", Value: []byte{0x0a, 0x01, 0x41}}),
+		wrap(live),
+	}
+	require.NoError(t, k.Proposals.Set(ctx, p.Id, p))
+
+	require.NoError(t, k.MigrateV5ToV6(ctx))
+
+	got, err := k.Proposals.Get(ctx, p.Id)
+	require.NoError(t, err)
+	require.Len(t, got.Messages, 1)
+	require.Equal(t, wrap(live).TypeUrl, got.Messages[0].TypeUrl)
+	require.Equal(t, wrap(live).Value, got.Messages[0].Value)
 }

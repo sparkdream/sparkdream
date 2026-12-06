@@ -270,12 +270,12 @@ func TestParams_MinNotAboveMax(t *testing.T) {
 	require.Error(t, p.Validate())
 }
 
-// NAM-10: a display-name-only owner record does not block a migration onto
-// that address.
-func TestMigrationHooks_DisplayNameOnlyTargetIsFresh(t *testing.T) {
+// NAM-10: an owner record without a primary name does not block a migration
+// onto that address.
+func TestMigrationHooks_BareOwnerRecordTargetIsFresh(t *testing.T) {
 	f := initFixture(t)
 	from, to := sdk.AccAddress([]byte("from_address________")), sdk.AccAddress([]byte("to_address__________"))
-	require.NoError(t, f.keeper.Owners.Set(f.ctx, to.String(), types.OwnerInfo{Address: to.String(), DisplayName: "Nova"}))
+	require.NoError(t, f.keeper.Owners.Set(f.ctx, to.String(), types.OwnerInfo{Address: to.String(), LastActiveTime: 7}))
 	h := keeper.NewMigrationHooks(&f.keeper)
 	require.NoError(t, h.BeforeMemberMigration(f.ctx, from, to, 0))
 

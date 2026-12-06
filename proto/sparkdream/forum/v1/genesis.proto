@@ -6,6 +6,7 @@ import "amino/amino.proto";
 import "gogoproto/gogo.proto";
 import "sparkdream/forum/v1/archive_metadata.proto";
 import "sparkdream/forum/v1/bounty.proto";
+import "sparkdream/forum/v1/discussion.proto";
 import "sparkdream/forum/v1/hide_record.proto";
 import "sparkdream/forum/v1/params.proto";
 import "sparkdream/forum/v1/poll.proto";
@@ -86,6 +87,9 @@ message GenesisState {
   // poll_open_counts are the per-creator poll-opening buckets, so a round
   // trip does not reset the daily opening limit.
   repeated PollOpenCount poll_open_counts = 29 [(gogoproto.nullable) = false];
+  // discussion_pins are the pinned lists of discussion subjects (§19). The
+  // subject index itself is derived from Post.subjects at import.
+  repeated DiscussionPins discussion_pins = 30 [(gogoproto.nullable) = false];
 }
 
 // CurationPairCooldownEntry records the last epoch a sentinel earned curation

@@ -169,7 +169,6 @@ genesis:
       # Tier 1 (Lead Vocal)
       - address: sprkdrm19wsctgkpk93wkquu7t8g07gnvwzwdupshys9mu  # Valya
         display_name: "Valya"
-        username: "valya"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -184,7 +183,6 @@ genesis:
       # Tier 2 (Vocal)
       - address: sprkdrm1emtnqs9qw9vrg5lsa58dyt8llq5fyenylmqy3p  # Cozmonika
         display_name: "Cozmonika"
-        username: "cozmonika"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -199,7 +197,6 @@ genesis:
       # Tier 3 (Public)
       - address: sprkdrm1yhjdr8kxsrer3kcqpdrc2zd0kggvsj4c3vazkd  # King of Bitchain
         display_name: "King of Bitchain"
-        username: "kingofbitchain"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -213,7 +210,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm1psq079p8erng2pf37nvvvmpqpetkknpmwxx4r8  # Viorika
         display_name: "Viorika"
-        username: "viorika"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -227,7 +223,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm1wk6eh9zrw7n6xqmyw2yqja58ekpwy3h5u4gkge  # Uyen
         display_name: "Uyen"
-        username: "uyen"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -241,7 +236,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm1crwfn2z2230jhtlaxwphyz0xrmuwc5ntc47vak  # Houri
         display_name: "Houri"
-        username: "houri"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -255,7 +249,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm1a7qwr6cvu5s37g6n23668rd9kmnq387h58aw5t  # Gilda
         display_name: "Gilda"
-        username: "gilda"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -270,7 +263,6 @@ genesis:
       # Tier 4 (Anon)
       - address: sprkdrm1dqpr060l2pxy08j7q4gaahnmchs7qlhmf2w4y9  # Anon 1
         display_name: ""
-        username: ""
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -284,7 +276,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm1jqyzam9sewlmf704c84ysmkvhaqy8l0tpwysfs  # Anon 2
         display_name: ""
-        username: ""
         display_title: ""
         season_xp: 0
         lifetime_xp: 0

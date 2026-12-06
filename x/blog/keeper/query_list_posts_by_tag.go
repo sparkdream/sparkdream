@@ -45,6 +45,9 @@ func (q queryServer) ListPostsByTag(ctx context.Context, req *types.QueryListPos
 		if post.Status == types.PostStatus_POST_STATUS_HIDDEN {
 			return nil
 		}
+		if excludedAsBio(req.ExcludeProfileBios, post) {
+			return nil
+		}
 		posts = append(posts, withholdPostBody(post))
 		return nil
 	})

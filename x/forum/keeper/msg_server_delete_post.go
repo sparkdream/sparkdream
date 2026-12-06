@@ -106,6 +106,10 @@ func (k msgServer) DeletePost(ctx context.Context, msg *types.MsgDeletePost) (*t
 		if err := k.removePoll(ctx, msg.PostId); err != nil {
 			return nil, errorsmod.Wrap(err, "failed to remove the thread's poll")
 		}
+		// So do its entries in the discussion lists of its subjects.
+		if err := k.removeSubjectIndex(ctx, post); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to remove the thread's subject index")
+		}
 	}
 
 	// Emit event

@@ -795,8 +795,8 @@ type FoundingMember struct {
 	// address is the member's bech32 account address. The account must exist
 	// in the auth genesis state or the bootstrap skips it.
 	Address string `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
-	// display_name is seeded as the x/name OwnerInfo display name and recorded
-	// as membership metadata.
+	// display_name is recorded as membership metadata. It is a label for the
+	// bootstrap only: the name a member shows is on their x/season profile.
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// handles are x/name handles claimed for this address at genesis; the
 	// first one becomes the primary handle.

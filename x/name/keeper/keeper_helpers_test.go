@@ -343,3 +343,28 @@ func TestReleaseName(t *testing.T) {
 	require.NoError(t, f.keeper.ReleaseName(f.ctx, "zenith", owner.String()))
 	require.NoError(t, f.keeper.ClaimName(f.ctx, "zenith", other.String(), "username"))
 }
+
+// TestPrimaryNameOf: the primary name another module shows for an address
+// is the one Query/ReverseResolve would answer with.
+func TestPrimaryNameOf(t *testing.T) {
+	f := initFixture(t)
+	owner := sdk.AccAddress([]byte("owner_primary_______"))
+	other := sdk.AccAddress([]byte("owner_primary_other_"))
+
+	require.Empty(t, f.keeper.PrimaryNameOf(f.ctx, owner.String()), "no name information")
+
+	require.NoError(t, f.keeper.ClaimName(f.ctx, "zenith", owner.String(), ""))
+	require.Empty(t, f.keeper.PrimaryNameOf(f.ctx, owner.String()), "owning a name does not make it primary")
+
+	require.NoError(t, f.keeper.SetPrimaryName(f.ctx, owner, "zenith"))
+	require.Equal(t, "zenith", f.keeper.PrimaryNameOf(f.ctx, owner.String()))
+	require.Empty(t, f.keeper.PrimaryNameOf(f.ctx, other.String()))
+
+	// A primary pointer left behind once the name belongs to someone else
+	// shows nothing.
+	record, found := f.keeper.GetName(f.ctx, "zenith")
+	require.True(t, found)
+	record.Owner = other.String()
+	require.NoError(t, f.keeper.SetName(f.ctx, record))
+	require.Empty(t, f.keeper.PrimaryNameOf(f.ctx, owner.String()))
+}

@@ -335,6 +335,8 @@ Three capped passes (`MaxEndBlockerPassItems` each), the same bounded-pass patte
 Approve and execute already refuse a proposal past `expires_at` or with a stale
 `config_version` before the EndBlocker reaches it.
 
+**Retired messages (v1 → v2 migration).** A proposal stores its inner messages as they were sent. When a release removes a message from the chain (`commontypes.RetiredMsgTypeURLs`), a stored proposal that carries it, directly or inside a message that wraps others (a session `MsgCreateGrant`, a commons `MsgSubmitProposal`; `commontypes.CarriesRetiredMsg`), could never execute and no longer marshals to JSON, which would fail the proposal queries that return it and a genesis export. The upgrade that removes the message therefore deletes those proposals, pending or resolved, with their index and queue entries (`vault_proposal_pruned` with `reason = message_retired`); a pending one is cancelled first, which frees its proposer's slot under the pending caps.
+
 ## 6. No personhood
 
 A vault is never a member and is never trusted as a governance body:

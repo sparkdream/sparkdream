@@ -24,6 +24,7 @@ import (
 	forumkeeper "sparkdream/x/forum/keeper"
 	forumtypes "sparkdream/x/forum/types"
 	futarchytypes "sparkdream/x/futarchy/types"
+	nametypes "sparkdream/x/name/types"
 	repkeeper "sparkdream/x/rep/keeper"
 	reptypes "sparkdream/x/rep/types"
 	seasontypes "sparkdream/x/season/types"
@@ -32,6 +33,7 @@ import (
 	shieldtypes "sparkdream/x/shield/types"
 	storagekeeper "sparkdream/x/storage/keeper"
 	storagetypes "sparkdream/x/storage/types"
+	vaulttypes "sparkdream/x/vault/types"
 )
 
 // A plan whose name has no handler halts every node at its height with
@@ -416,6 +418,8 @@ func TestUpgradeGrantsServiceControllerMessages(t *testing.T) {
 
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
+	// The handler runs every migration up to the binary's version, the
+	// later v5 -> v6 one included.
 	require.Equal(t, uint64(6), after[commonstypes.ModuleName])
 }
 
@@ -998,7 +1002,8 @@ func TestUpgradeBringsMemberPolls(t *testing.T) {
 	require.NoError(t, app.ShieldKeeper.ShieldedOps.Remove(ctx, voteURL))
 
 	isPoll := map[string]bool{}
-	for _, m := range sessiontypes.ForumPollMsgTypes {
+	newForum := append(append([]string(nil), sessiontypes.ForumPollMsgTypes...), sessiontypes.ForumDiscussionMsgTypes...)
+	for _, m := range newForum {
 		isPoll[m] = true
 	}
 	sessionParams := sessiontypes.DefaultParams()
@@ -1008,7 +1013,7 @@ func TestUpgradeBringsMemberPolls(t *testing.T) {
 			without = append(without, m)
 		}
 	}
-	require.Len(t, without, len(sessionParams.MaxAllowedMsgTypes)-len(sessiontypes.ForumPollMsgTypes))
+	require.Len(t, without, len(sessionParams.MaxAllowedMsgTypes)-len(newForum))
 	sessionParams.MaxAllowedMsgTypes, sessionParams.AllowedMsgTypes = without, without
 	require.NoError(t, sessionParams.Validate())
 	require.NoError(t, app.SessionKeeper.Params.Set(ctx, sessionParams))
@@ -1038,5 +1043,106 @@ func TestUpgradeBringsMemberPolls(t *testing.T) {
 	gotSession, err := app.SessionKeeper.Params.Get(ctx)
 	require.NoError(t, err)
 	require.ElementsMatch(t, sessiontypes.DefaultAllowedMsgTypes, gotSession.MaxAllowedMsgTypes)
-	require.Subset(t, gotSession.AllowedMsgTypes, sessiontypes.ForumPollMsgTypes)
+	require.Subset(t, gotSession.AllowedMsgTypes, newForum)
+}
+
+// A chain that used the x/name display name upgrades cleanly: owner records
+// written by the previous binary still carry OwnerInfo field 4, which this
+// binary no longer has. They must decode, lose the value, and leave a module
+// state that exports to JSON; a record that only held a display name goes.
+// The message itself comes off the session allowlist.
+func TestUpgradeRetiresNameDisplayName(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 1000}).
+		WithHeaderInfo(header.Info{Height: 1000})
+
+	// Owner records exactly as the previous binary stored them: the
+	// current encoding plus field 4 (display_name).
+	legacy := func(info nametypes.OwnerInfo, displayName string) []byte {
+		bz, err := info.Marshal()
+		require.NoError(t, err)
+		require.Less(t, len(displayName), 128)
+		return append(append(bz, 0x22, byte(len(displayName))), displayName...)
+	}
+	named := sdk.AccAddress([]byte("named_owner_________")).String()
+	holder := sdk.AccAddress([]byte("holder_no_primary___")).String()
+	seeded := sdk.AccAddress([]byte("display_name_seeded_")).String()
+	viaMsg := sdk.AccAddress([]byte("display_name_by_msg_")).String()
+	before := map[string][]byte{
+		named:  legacy(nametypes.OwnerInfo{Address: named, PrimaryName: "phoenix", LastActiveTime: 40}, "Phoenix Rising"),
+		holder: legacy(nametypes.OwnerInfo{Address: holder, LastActiveTime: 12}, "Aurora"),
+		seeded: legacy(nametypes.OwnerInfo{Address: seeded}, "Zenith"),
+		viaMsg: legacy(nametypes.OwnerInfo{Address: viaMsg, LastActiveTime: 77}, "Nova ✨"),
+	}
+	require.NoError(t, app.NameKeeper.Params.Set(ctx, nametypes.DefaultParams()))
+	store := ctx.KVStore(app.GetKey(nametypes.StoreKey))
+	for addr, bz := range before {
+		key, err := collections.EncodeKeyWithPrefix(nametypes.KeyOwners.Bytes(), collections.StringKey, addr)
+		require.NoError(t, err)
+		store.Set(key, bz)
+	}
+	require.NoError(t, app.NameKeeper.OwnerNames.Set(ctx, collections.Join(named, "phoenix")))
+	require.NoError(t, app.NameKeeper.OwnerNames.Set(ctx, collections.Join(holder, "aurora")))
+
+	// Before the migration runs the records already read without error.
+	info, err := app.NameKeeper.Owners.Get(ctx, named)
+	require.NoError(t, err)
+	require.Equal(t, "phoenix", info.PrimaryName)
+
+	const retired = "/sparkdream.name.v1.MsgSetDisplayName"
+	sessionParams := sessiontypes.DefaultParams()
+	sessionParams.MaxAllowedMsgTypes = append([]string{retired}, sessionParams.MaxAllowedMsgTypes...)
+	sessionParams.AllowedMsgTypes = append([]string{retired}, sessionParams.AllowedMsgTypes...)
+	require.NoError(t, app.SessionKeeper.Params.Set(ctx, sessionParams))
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[nametypes.ModuleName] = 1
+	vm[vaulttypes.ModuleName] = 1
+	vm[commonstypes.ModuleName] = 5
+	vm[sessiontypes.ModuleName] = 2
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "scanner-session-profile", Height: 1000}))
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), after[nametypes.ModuleName])
+	require.Equal(t, uint64(2), after[vaulttypes.ModuleName])
+	require.Equal(t, uint64(6), after[commonstypes.ModuleName])
+	require.Equal(t, uint64(3), after[sessiontypes.ModuleName])
+
+	// Records that say something stay, re-encoded without field 4.
+	for addr, want := range map[string]nametypes.OwnerInfo{
+		named:  {Address: named, PrimaryName: "phoenix", LastActiveTime: 40},
+		holder: {Address: holder, LastActiveTime: 12},
+	} {
+		key, err := collections.EncodeKeyWithPrefix(nametypes.KeyOwners.Bytes(), collections.StringKey, addr)
+		require.NoError(t, err)
+		clean, err := want.Marshal()
+		require.NoError(t, err)
+		require.Equal(t, clean, store.Get(key), "the stored bytes no longer carry the display name")
+	}
+	// Records that only held a display name are gone, however they were made.
+	for _, addr := range []string{seeded, viaMsg} {
+		has, err := app.NameKeeper.Owners.Has(ctx, addr)
+		require.NoError(t, err)
+		require.False(t, has)
+	}
+
+	// The module state exports, marshals to JSON and validates.
+	gs, err := app.NameKeeper.ExportGenesis(ctx)
+	require.NoError(t, err)
+	bz, err := app.AppCodec().MarshalJSON(gs)
+	require.NoError(t, err)
+	require.NotContains(t, string(bz), "display_name")
+	require.NoError(t, gs.Validate())
+
+	gotSession, err := app.SessionKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NotContains(t, gotSession.MaxAllowedMsgTypes, retired)
+	require.NotContains(t, gotSession.AllowedMsgTypes, retired)
+	require.NoError(t, gotSession.Validate())
+
+	// The retired message is unknown to this binary.
+	_, err = app.InterfaceRegistry().Resolve(retired)
+	require.Error(t, err)
 }

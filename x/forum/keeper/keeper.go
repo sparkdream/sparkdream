@@ -104,6 +104,10 @@ type Keeper struct {
 	PollOpenCounts     collections.Map[string, types.PollOpenCount]
 	PollQueue          collections.KeySet[collections.Pair[int64, uint64]]
 	PollVotePruneQueue collections.KeySet[collections.Pair[int64, uint64]]
+	// Discussion subjects (docs/x-forum-spec.md §19). ThreadsBySubject is
+	// derived from Post.subjects and rebuilt in InitGenesis.
+	ThreadsBySubject collections.KeySet[collections.Pair[string, uint64]]
+	DiscussionPins   collections.Map[string, types.DiscussionPins]
 	// late holds the keepers wired after depinject (app.go Set*Keeper).
 	// It is a pointer so the AppModule's value copy of the keeper sees
 	// them too (docs/development-conventions.md, AppModule value-copy bug).
@@ -115,6 +119,9 @@ type Keeper struct {
 type lateKeepers struct {
 	seasonKeeper   types.SeasonKeeper
 	identityKeeper types.IdentityKeeper
+	// subjectSources answer for the content a thread may be about, one per
+	// subject kind (SetSubjectSource).
+	subjectSources map[string]types.SubjectSource
 }
 
 func NewKeeper(
@@ -226,6 +233,10 @@ func NewKeeper(
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
 		PollVotePruneQueue: collections.NewKeySet(sb, types.PollVotePruneQueueKey, "pollVotePruneQueue",
 			collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
+		ThreadsBySubject: collections.NewKeySet(sb, types.ThreadsBySubjectKey, "threadsBySubject",
+			collections.PairKeyCodec(collections.StringKey, collections.Uint64Key)),
+		DiscussionPins: collections.NewMap(sb, types.DiscussionPinsKey, "discussionPins",
+			collections.StringKey, codec.CollValue[types.DiscussionPins](cdc)),
 	}
 	schema, err := sb.Build()
 	if err != nil {

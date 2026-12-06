@@ -8,6 +8,18 @@ import (
 
 func RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgUnpinDiscussion{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgPinDiscussion{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgSetThreadSubjects{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgCancelPoll{},
 	)
 

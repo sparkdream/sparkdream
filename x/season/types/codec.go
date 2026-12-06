@@ -128,7 +128,7 @@ func RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 	)
 
 	registrar.RegisterImplementations((*sdk.Msg)(nil),
-		&MsgSetUsername{},
+		&MsgSetProfile{},
 	)
 
 	registrar.RegisterImplementations((*sdk.Msg)(nil),

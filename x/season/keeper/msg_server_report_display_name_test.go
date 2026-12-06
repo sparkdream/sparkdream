@@ -54,7 +54,7 @@ func TestMsgServerReportDisplayName(t *testing.T) {
 		reporter := TestAddrReporter
 		reporterStr, _ := f.addressCodec.BytesToString(reporter)
 
-		SetupMemberProfile(t, k, ctx, reporter, "MyDisplayName", "")
+		SetupMemberProfile(t, k, ctx, reporter, "MyDisplayName")
 
 		_, err := ms.ReportDisplayName(ctx, &types.MsgReportDisplayName{
 			Creator: reporterStr,
@@ -103,7 +103,7 @@ func TestMsgServerReportDisplayName(t *testing.T) {
 
 		SetupBasicMemberProfile(t, k, ctx, reporter)
 		// Setup target with empty display name
-		SetupMemberProfile(t, k, ctx, target, "", "")
+		SetupMemberProfile(t, k, ctx, target, "")
 
 		_, err := ms.ReportDisplayName(ctx, &types.MsgReportDisplayName{
 			Creator: reporterStr,
@@ -127,7 +127,7 @@ func TestMsgServerReportDisplayName(t *testing.T) {
 		targetStr, _ := f.addressCodec.BytesToString(target)
 
 		SetupBasicMemberProfile(t, k, ctx, reporter)
-		SetupMemberProfile(t, k, ctx, target, "BadName", "")
+		SetupMemberProfile(t, k, ctx, target, "BadName")
 
 		// Setup existing moderation record
 		SetupDisplayNameModeration(t, k, ctx, target, "BadName")
@@ -154,7 +154,7 @@ func TestMsgServerReportDisplayName(t *testing.T) {
 		targetStr, _ := f.addressCodec.BytesToString(target)
 
 		SetupBasicMemberProfile(t, k, ctx, reporter)
-		SetupMemberProfile(t, k, ctx, target, "InappropriateName", "")
+		SetupMemberProfile(t, k, ctx, target, "InappropriateName")
 
 		_, err := ms.ReportDisplayName(ctx, &types.MsgReportDisplayName{
 			Creator: reporterStr,
@@ -191,7 +191,7 @@ func TestMsgServerReportDisplayName(t *testing.T) {
 		targetStr, _ := f.addressCodec.BytesToString(target)
 
 		SetupBasicMemberProfile(t, k, ctx, reporter)
-		SetupMemberProfile(t, k, ctx, target, "ReportedName", "")
+		SetupMemberProfile(t, k, ctx, target, "ReportedName")
 
 		_, err := ms.ReportDisplayName(ctx, &types.MsgReportDisplayName{
 			Creator: reporterStr,
@@ -221,7 +221,7 @@ func TestMsgServerReportDisplayName(t *testing.T) {
 		targetStr, _ := f.addressCodec.BytesToString(target)
 
 		SetupBasicMemberProfile(t, k, ctx, reporter)
-		SetupMemberProfile(t, k, ctx, target, "NewBadName", "")
+		SetupMemberProfile(t, k, ctx, target, "NewBadName")
 
 		// Setup inactive moderation record (resolved appeal)
 		oldModeration := types.DisplayNameModeration{

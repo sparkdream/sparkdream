@@ -131,7 +131,6 @@ genesis:
       # Alice - High level founder with multiple achievements and titles
       - address: sprkdrm1afyuna8gqe55t7jztxcg0aleg0k5txep72pfan  # alice
         display_name: "Alice"
-        username: "alice"
         display_title: "veteran"
         season_xp: 5000
         lifetime_xp: 5000
@@ -152,7 +151,6 @@ genesis:
       # Bob - Mid level with some achievements
       - address: sprkdrm1g5ad4qmzqpfkfzgktx6za005qt2t0v56jy529y  # bob
         display_name: "Bob"
-        username: "bob"
         display_title: "newcomer"
         season_xp: 1500
         lifetime_xp: 1500
@@ -170,7 +168,6 @@ genesis:
       # Carol - New member, minimal progress
       - address: sprkdrm1a0gkdyzcnsjrl2s5vlywkancparhp53fucz3zz  # carol
         display_name: "Carol"
-        username: "carol"
         display_title: ""
         season_xp: 300
         lifetime_xp: 300

@@ -1296,13 +1296,12 @@ restore_from_snapshot_into_home() {
 EOF
     fi
 
-    # Put back the .test_env saved with the snapshot (snapshot_datadir.sh):
-    # its addresses belong to the keyring just restored, while the one on
-    # disk may come from a later setup run against another keyring.
+    # The snapshot's own .test_env: the one in the module directory may come
+    # from a later setup run with other keys (see snapshot_datadir.sh).
     if [ -f "$snap/test_env" ]; then
         cp "$snap/test_env" "$TEST_DIR/$module/.test_env" || return 1
-    elif [ -f "$TEST_DIR/$module/.test_env" ]; then
-        echo "    [WARN] $module snapshot has no saved .test_env; using the one on disk, which may not match its keyring" >&2
+    elif [ -f "$TEST_DIR/$module/setup_test_accounts.sh" ]; then
+        echo "    [WARN] $module snapshot holds no test_env; using $TEST_DIR/$module/.test_env as it is" >&2
     fi
 
     # Marker so run_suite skips setup_test_accounts.sh.
@@ -1327,12 +1326,23 @@ ignite_init_into_home() {
 
     # Serialize via flock when available — see CONCURRENCY CONSTRAINT above.
     local _ignite_lock="$E2E_ROOT/ignite_init.lock"
+    # The lock is released and fd 8 closed on every way out (_release_init_lock):
+    # an fd left open is inherited by every child the runner spawns later,
+    # the per-suite `tail -F | sed` log pipeline included, and such a child
+    # that outlives a killed runner keeps the lock held. The next run then
+    # waits on `flock 8` forever, with every suite PENDING.
     local _have_flock=0
     if command -v flock >/dev/null 2>&1; then
         _have_flock=1
         exec 8>"$_ignite_lock"
         flock 8
     fi
+    _release_init_lock() {
+        if [ "$_have_flock" = "1" ]; then
+            flock -u 8 2>/dev/null
+            exec 8>&-
+        fi
+    }
 
     local backup=""
     if [ -e "$HOME/.sparkdream" ]; then
@@ -1350,6 +1360,7 @@ ignite_init_into_home() {
         # state. safe_rmtree refuses /, $HOME, empty, or non-absolute paths.
         safe_rmtree "$HOME/.sparkdream"
         [ -n "$backup" ] && mv "$backup" "$HOME/.sparkdream"
+        _release_init_lock
         return 1
     fi
 
@@ -1357,12 +1368,13 @@ ignite_init_into_home() {
     # safe_rmtree's own checks).
     case "$home" in
         "$PARALLEL_DIR"/*) ;;
-        *) echo "ignite_init_into_home: refusing — $home outside $PARALLEL_DIR" >&2; return 1 ;;
+        *) echo "ignite_init_into_home: refusing — $home outside $PARALLEL_DIR" >&2; _release_init_lock; return 1 ;;
     esac
-    safe_rmtree "$home" || return 1
+    safe_rmtree "$home" || { _release_init_lock; return 1; }
     mkdir -p "$(dirname "$home")"
     mv "$HOME/.sparkdream" "$home"
     [ -n "$backup" ] && mv "$backup" "$HOME/.sparkdream"
+    _release_init_lock
     return 0
 }
 
@@ -1719,9 +1731,9 @@ run_suite() {
             echo "[$module] (legacy pseudo-module — skipping setup_test_accounts.sh)"
         elif [ -f "$home/.from_snapshot" ]; then
             echo "[$module] (chain restored from snapshot — skipping setup_test_accounts.sh)"
-            # restore_from_snapshot_into_home put the snapshot's own .test_env
+            # restore_from_snapshot_into_home put the snapshot's .test_env
             # back in the module dir, where the test scripts source it
-            # (relative to their own SCRIPT_DIR). Nothing to do here.
+            # (they always read it relative to their own SCRIPT_DIR).
         elif [ -f "$module_dir/setup_test_accounts.sh" ]; then
             echo "[$module] --- setup_test_accounts.sh ---"
             if (cd "$module_dir" && bash ./setup_test_accounts.sh); then
@@ -2051,7 +2063,8 @@ while [ $batch_start -lt $NUM_SUITES ]; do
     # we kill them explicitly at end-of-batch, and adding them to CHILD_PIDS
     # would let the array grow unboundedly across batches with stale PIDs.
     for ((i=batch_start; i<batch_end; i++)); do
-        ( tail -F -n +1 "${LOGS[$i]}" 2>/dev/null | sed -u "s/^/[${MODULES[$i]}] /" ) &
+        # 8>&- 9>&-: never hand the tailers the runner's lock fds.
+        ( tail -F -n +1 "${LOGS[$i]}" 2>/dev/null | sed -u "s/^/[${MODULES[$i]}] /" ) 8>&- 9>&- &
         BATCH_TAIL_PIDS+=($!)
     done
 

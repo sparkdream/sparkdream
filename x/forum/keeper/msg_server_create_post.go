@@ -246,6 +246,21 @@ func (k msgServer) createPost(ctx context.Context, msg *types.MsgCreatePost) (ui
 		}
 	}
 
+	// Discussion subjects (docs/x-forum-spec.md §19): what a new thread is
+	// about. Only a thread root has them and only a member points a thread
+	// at something (an anonymous poster is a proven member).
+	if len(msg.Subjects) > 0 {
+		if msg.ParentId != 0 {
+			return 0, errorsmod.Wrap(types.ErrSubjectsNotAllowed, "only a thread root has subjects")
+		}
+		if !isMember {
+			return 0, errorsmod.Wrap(types.ErrNotMember, "only an active member opens a thread about a subject")
+		}
+		if err := k.checkAddedSubjects(ctx, msg.Subjects, nil); err != nil {
+			return 0, err
+		}
+	}
+
 	// Validate initiative reference before creating the post
 	if msg.InitiativeId > 0 && k.repKeeper != nil {
 		if err := k.repKeeper.ValidateInitiativeReference(ctx, msg.InitiativeId); err != nil {
@@ -294,6 +309,7 @@ func (k msgServer) createPost(ctx context.Context, msg *types.MsgCreatePost) (ui
 		Tags:           msg.Tags,
 		ContentType:    msg.ContentType,
 		InitiativeId:   msg.InitiativeId,
+		Subjects:       msg.Subjects,
 	}
 	applyPostMediaLabels(&post)
 
@@ -311,6 +327,9 @@ func (k msgServer) createPost(ctx context.Context, msg *types.MsgCreatePost) (ui
 		}
 	} else if err := k.RootsByCategory.Set(ctx, collections.Join(post.CategoryId, postID)); err != nil {
 		return 0, errorsmod.Wrap(err, "failed to index thread under category")
+	}
+	if err := k.indexSubjects(ctx, postID, nil, post.Subjects); err != nil {
+		return 0, errorsmod.Wrap(err, "failed to index the thread's subjects")
 	}
 
 	// A reply is engagement the parent's author may earn XP for.
@@ -374,6 +393,7 @@ func (k msgServer) createPost(ctx context.Context, msg *types.MsgCreatePost) (ui
 			sdk.NewAttribute("author", msg.Creator),
 			sdk.NewAttribute("is_ephemeral", fmt.Sprintf("%t", expirationTime > 0)),
 			sdk.NewAttribute("tags", strings.Join(msg.Tags, ",")),
+			sdk.NewAttribute("subjects", strings.Join(msg.Subjects, ",")),
 		),
 	)
 

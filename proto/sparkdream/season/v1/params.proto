@@ -88,15 +88,6 @@ message Params {
   uint32 transition_grace_period = 40;
   uint64 max_quest_xp_reward = 41;
 
-  // Usernames
-  uint32 username_min_length = 42;
-  uint32 username_max_length = 43;
-  uint64 username_change_cooldown_epochs = 44;
-  string username_cost_dream = 45 [
-    (gogoproto.customtype) = "cosmossdk.io/math.Int",
-    (gogoproto.nullable) = false
-  ];
-
   // Transition max retries
   uint32 transition_max_retries = 46;
 
@@ -138,6 +129,11 @@ message Params {
   // nominations became one member, one voice.
   reserved 59, 60, 63, 64;
   reserved "retro_reward_min_conviction", "nomination_conviction_half_life_epochs", "nomination_stake_min_trust_level", "nomination_min_stake";
+
+  // The season username was retired (a member's handle is their x/name
+  // primary name).
+  reserved 42, 43, 44, 45;
+  reserved "username_min_length", "username_max_length", "username_change_cooldown_epochs", "username_cost_dream";
   uint32 nomination_rationale_max_length = 61;
   // nomination_min_trust_level is the lowest trust level that may nominate
   // (default 1 = PROVISIONAL).
@@ -258,15 +254,6 @@ message SeasonOperationalParams {
   uint32 transition_grace_period = 32;
   uint64 max_quest_xp_reward = 33;
 
-  // Usernames
-  uint32 username_min_length = 34;
-  uint32 username_max_length = 35;
-  uint64 username_change_cooldown_epochs = 36;
-  string username_cost_dream = 37 [
-    (gogoproto.customtype) = "cosmossdk.io/math.Int",
-    (gogoproto.nullable) = false
-  ];
-
   // Quest limits
   uint32 max_active_quests_per_member = 38;
 
@@ -303,6 +290,10 @@ message SeasonOperationalParams {
   // 50, 51, 54, 55: the removed DREAM stake on nominations (see Params).
   reserved 50, 51, 54, 55;
   reserved "retro_reward_min_conviction", "nomination_conviction_half_life_epochs", "nomination_stake_min_trust_level", "nomination_min_stake";
+
+  // The season username was retired.
+  reserved 34, 35, 36, 37;
+  reserved "username_min_length", "username_max_length", "username_change_cooldown_epochs", "username_cost_dream";
   uint32 nomination_rationale_max_length = 52;
   uint32 nomination_min_trust_level = 53;
 

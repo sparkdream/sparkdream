@@ -120,9 +120,8 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 
 		// Member.metadata is generic per-membership context (matches the
 		// other entries below: "Founder", "Lead Core Dev", "Tech Guardian",
-		// etc.). The human-readable display name also lives on x/name
-		// OwnerInfo.display_name (seeded below) — that is the field the UI
-		// resolves; this metadata is just bookkeeping for the membership row.
+		// etc.). It is bookkeeping for the membership row: the name a member
+		// shows is the display name on their x/season profile.
 		foundingMembers = append(foundingMembers, MemberRequest{Address: addr, Weight: "1", Metadata: name})
 
 		if addr == founderAddr {
@@ -130,28 +129,12 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 		}
 	}
 
-	// Seed OwnerInfo.display_name for each genesis member so the UI can
-	// render human-readable names without falling back to Member.metadata.
-	// Also claim canonical x/name handles for each founder (per
+	// Claim canonical x/name handles for each founder (per
 	// GenesisHandles) so a squatter cannot snipe a founder's identity in the
 	// open registration window. SetNameKeeper is wired in app.go after
 	// depinject; if the keeper is missing (e.g. tests that don't wire it) we
 	// skip silently and log.
 	if k.late.nameKeeper != nil {
-		// Iterate the names in sorted order so the seeded display-name
-		// state is deterministic across nodes.
-		nameAddrs := make([]string, 0, len(genesisNames))
-		for addr := range genesisNames {
-			nameAddrs = append(nameAddrs, addr)
-		}
-		sort.Strings(nameAddrs)
-		for _, addr := range nameAddrs {
-			displayName := genesisNames[addr]
-			if err := k.late.nameKeeper.SetDisplayName(ctx, addr, displayName); err != nil {
-				logger.Warn("failed to seed display name for genesis member", "address", addr, "name", displayName, "error", err)
-			}
-		}
-
 		// Claim canonical handles. Iterate the handle map in sorted order so
 		// that, if two addresses ever request the same handle (a misconfig),
 		// the earliest bech32 wins deterministically. The first handle in

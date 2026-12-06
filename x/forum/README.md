@@ -267,6 +267,18 @@ A member poll is a non-binding, single-choice question attached to a new thread 
 
 One member, one vote, with no weight for trust level, DREAM or SPARK, and no rewards. The deadline cannot be moved and a poll cannot be closed early. The thread root cannot be edited while its poll is open, nor afterwards once the poll has a vote, and its author cannot delete it while a voted poll is open. The EndBlocker closes polls at their deadline and prunes the individual vote records 30 days later; the tallies stay with the thread.
 
+### Discussion Subjects
+
+A thread says what it is about with up to 3 content references (`subjects`), such as `rep/initiative/5`, `commons/proposal/12` or `collect/collection/3` (spec §19). The forum indexes them, so anything on the chain has a discussion list; the subject's own module stores nothing. Many threads may discuss one subject. Subjects are set when the thread is created (`MsgCreatePost.subjects`, `MsgOpenPoll.subjects`) or later by the author.
+
+| Message | Description | Access |
+|---------|-------------|--------|
+| `MsgSetThreadSubjects` | Replace the subjects of a thread (empty clears). Stamps `subjects_updated_at`. Refused while the thread's poll is open or has votes, and for anonymous threads | Thread author; adding a subject needs an active member |
+| `MsgPinDiscussion` | Put a thread first in a subject's discussion list (at most 5 pins per subject) | A member who manages the subject (author, owner, proposer, holder) |
+| `MsgUnpinDiscussion` | Remove a pin, whoever set it | A member who manages the subject |
+
+Subject kinds: `blog/post`, `collect/collection`, `rep/project`, `rep/initiative`, `artifact/class`, `artifact/token`, `commons/proposal`, `commons/poll`, `gov/proposal`, `reveal/contribution`. A subject must exist and be visible when it is added; visibility and who manages it are read again on every list read, so a hide, a sale or a transfer needs no cleanup. Managers order the list with pins and cannot remove a thread from it. Discussion has no effect on tallies, conviction or rewards (unlike `initiative_id`, which propagates conviction).
+
 ### Archival
 
 | Message | Description | Access |
@@ -363,6 +375,12 @@ One member, one vote, with no weight for trust level, DREAM or SPARK, and no rew
 | `Polls` | Polls by status (open when none is given), paginated |
 | `PollVotes` | The open votes cast on a poll (none for a secret poll; pruned after the retention window) |
 | `PollVote` | One member's vote on a poll |
+
+### Discussion Subjects
+
+| Query | Description |
+|-------|-------------|
+| `Discussions` | The live threads about a subject: the pinned ones in full, then every thread, paginated. Empty while the subject is missing or withheld |
 
 ## Parameters
 

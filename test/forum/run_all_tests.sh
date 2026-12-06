@@ -651,6 +651,10 @@ if [ "$RUN_TESTS" = true ]; then
     # the suite opens polls as alice.
     run_test "Member Poll Tests" "poll_test.sh"
 
+    # Discussion subjects (spec section 19): threads about other content,
+    # attaching a thread after the fact, pins, on-read resolution.
+    run_test "Discussion Subject Tests" "discussion_test.sh"
+
     # Pause flags tests (P1)
     run_test "Pause Flags Tests" "pause_flags_test.sh"
 

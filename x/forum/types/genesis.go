@@ -345,5 +345,44 @@ func (gs GenesisState) Validate() error {
 		}
 	}
 
+	// Discussion subjects (§19): only thread roots carry them, and a
+	// pinned list names a subject once, holds at most MaxDiscussionPins
+	// distinct threads and is never stored empty. Whether a pin still
+	// counts is decided on read, so pins of threads that are gone pass.
+	for _, post := range gs.PostMap {
+		if len(post.Subjects) == 0 {
+			continue
+		}
+		if post.ParentId != 0 {
+			return fmt.Errorf("reply %d carries discussion subjects", post.PostId)
+		}
+		if err := ValidateSubjects(post.Subjects); err != nil {
+			return fmt.Errorf("post %d: %w", post.PostId, err)
+		}
+	}
+	pinnedSubjects := make(map[string]struct{}, len(gs.DiscussionPins))
+	for _, pins := range gs.DiscussionPins {
+		if _, _, err := ParseSubject(pins.Subject); err != nil {
+			return fmt.Errorf("discussion pins: %w", err)
+		}
+		if _, dup := pinnedSubjects[pins.Subject]; dup {
+			return fmt.Errorf("duplicated discussion pins for %s", pins.Subject)
+		}
+		pinnedSubjects[pins.Subject] = struct{}{}
+		if len(pins.Pins) == 0 || len(pins.Pins) > MaxDiscussionPins {
+			return fmt.Errorf("discussion pins for %s: %d pins, want 1 to %d", pins.Subject, len(pins.Pins), MaxDiscussionPins)
+		}
+		seen := make(map[uint64]struct{}, len(pins.Pins))
+		for _, pin := range pins.Pins {
+			if pin.PostId == 0 || pin.PinnedBy == "" {
+				return fmt.Errorf("discussion pins for %s: pin without a thread or a member", pins.Subject)
+			}
+			if _, dup := seen[pin.PostId]; dup {
+				return fmt.Errorf("discussion pins for %s: post %d pinned twice", pins.Subject, pin.PostId)
+			}
+			seen[pin.PostId] = struct{}{}
+		}
+	}
+
 	return gs.Params.Validate()
 }

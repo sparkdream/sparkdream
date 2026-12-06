@@ -7371,3 +7371,260 @@ valid `poll_min_trust_level` (`NEW`). An operational-params proposal built
 before the upgrade, or by a client that does not know the field, therefore
 sets it to 0 when it executes. Such proposals must be rebuilt after the
 upgrade, as for any new operational param.
+
+## 19. Discussion Subjects
+
+A thread can say what it is about: an initiative, a council proposal, a
+collection, a mint. The forum indexes that, so every piece of content on the
+chain has a discussion list without its own module storing or knowing
+anything. Discussion never feeds back: it has no effect on a tally, on
+conviction or on any reward.
+
+This is separate from `Post.initiative_id`, which links a post to an
+initiative so that conviction staked on the post propagates to the
+initiative. A subject carries no economic weight and can be changed.
+
+### 19.1. Rules
+
+- **One direction.** The thread points at its subjects (`Post.subjects`).
+  The subject's module holds no pointer back; `ThreadsBySubject` answers
+  "what discusses this?".
+- **Many threads per subject, none official.** Anyone who may open a thread
+  about a subject does so. The subject's managers put up to
+  `MaxDiscussionPins` (5) threads first; they cannot remove anyone's thread
+  from the list.
+- **Up to `MaxThreadSubjects` (3) subjects per thread**, on thread roots
+  only. A thread about a proposal and the project it funds names both.
+- **Set at creation or later.** `MsgCreatePost.subjects` and
+  `MsgOpenPoll.subjects` set them when the thread is opened;
+  `MsgSetThreadSubjects` replaces the list at any time, so an existing
+  thread can be attached to a subject after the fact. A change stamps
+  `Post.subjects_updated_at` and emits `thread_subjects_set` with the old
+  and new lists, so a client can show that a thread was pointed somewhere
+  later.
+- **Checked when added, resolved on every read.** A subject must exist and
+  be visible when it is added. Nothing is cleaned up afterwards: when a
+  subject is hidden, made private or deleted the threads stay in the forum
+  and its discussion list is empty until it is shown again; when it changes
+  hands the old manager's pins stop counting.
+- **Members only.** An active member opens a thread about a subject or adds
+  one to a thread. A non-member's thread has no subjects. Anyone may take
+  subjects off their own thread.
+
+### 19.2. Subject kinds
+
+A subject is a content reference in the chain-wide spelling
+(`commontypes.ParseContentRef`, shared with x/season nominations):
+`module/kind/id`, lower-case names and canonical decimal ids, so one piece of
+content has exactly one reference. Id 0 is accepted as a spelling (the
+first council proposal is `commons/proposal/0`); for a kind whose ids start
+at 1 the content is simply not found.
+
+| Subject | Reference | Visible when | Managers (may pin) |
+|---|---|---|---|
+| Blog post | `blog/post/<id>` | the post is ACTIVE | its author |
+| Collection | `collect/collection/<id>` | ACTIVE, public, not encrypted | its owner |
+| Project | `rep/project/<id>` | it exists (any status) | its creator and its accepted admins |
+| Initiative | `rep/initiative/<id>` | it exists (any status) | the project's creator and accepted admins, the initiative's creator, its assignee |
+| Artifact class | `artifact/class/<id>` | not hidden | the class owner |
+| Artifact token | `artifact/token/<class>/<token>` | a visible token of a visible single-token class, not nested under hidden content | its current holder |
+| Council proposal | `commons/proposal/<id>` | it exists (any status) | its proposer |
+| Council poll | `commons/poll/<id>` | it exists | the member who opened it |
+| Chain governance proposal | `gov/proposal/<id>` | x/gov still stores it | its proposer |
+| Reveal contribution | `reveal/contribution/<id>` | it exists (any status) | its contributor |
+
+A token's pins follow the token: a sale hands the right to pin to the buyer
+and the seller's pins stop counting. An edition has many holders and is
+discussed as its class. A reveal contribution and the x/rep project it
+becomes are two subjects; a client shows both lists.
+
+Deliberately not subjects:
+
+- **Members and profiles.** A thread "about" a person invites pile-ons;
+  conduct goes through x/rep member reports.
+- **Challenges, jury cases and appeals.** A public thread attached to an
+  open case leans on the jurors. The initiative or post under dispute can
+  still be discussed as itself.
+- **Forum threads and forum polls.** A thread is its own discussion, and a
+  member poll is a thread.
+- **Private collections and hidden content**, by the visibility rule.
+
+Each kind is answered by a `SubjectSource` (`SubjectVisible`,
+`SubjectManagers`), wired from `app/discussion_subjects.go`, the one place
+that reads every keeper: the forum imports no content module and no content
+module imports the forum. Each answer is one or two reads by key. Adding a
+kind is a line in `x/forum/types/subjects.go` and a source there;
+`TestDiscussionSubjectSources` fails when a kind has none. A kind without a
+source refuses every subject.
+
+Managers are read through member key migrations (`CanActAs`).
+
+### 19.3. State
+
+```protobuf
+message Post {
+  // ...
+  repeated string subjects = 39;       // thread roots only, at most 3
+  int64 subjects_updated_at = 40;      // last MsgSetThreadSubjects, 0 if never
+}
+
+message DiscussionPins {
+  string subject = 1;
+  repeated DiscussionPin pins = 2;     // at most 5, oldest first
+}
+
+message DiscussionPin {
+  uint64 post_id = 1;                  // the thread root
+  string pinned_by = 2;
+  int64 pinned_at = 3;
+}
+```
+
+| Collection | Key | Notes |
+|---|---|---|
+| `ThreadsBySubject` | `(subject, root_post_id)` | every stored root that carries the subject and is not DELETED; derived from `Post.subjects`, rebuilt in `InitGenesis` |
+| `DiscussionPins` | `subject` | exported in genesis (`discussion_pins`); never stored empty |
+
+A hidden or archived thread keeps its index entry, because it can come
+back, and is filtered out on read. Every path that makes a root DELETED or
+prunes it calls `removeSubjectIndex` next to `removePoll`.
+
+A pin counts while the member who set it still manages the subject and the
+thread is ACTIVE and still carries the subject. The member is read through
+key migrations (`SameMember`): a manager who moves to a new address keeps
+their pins, and the threads they wrote keep `by_manager`.
+
+The next `MsgPinDiscussion` on a subject drops from the stored list the pins
+that can never count again: a past manager's, and those of a thread that
+was deleted or no longer carries the subject. The pin of a hidden or
+archived thread is kept, because the thread can come back (an appeal that
+restores it restores its pin). It holds no seat while it waits: only pins
+that count are counted against the limit. The stored list never exceeds
+`MaxDiscussionPins` either, so when it is full the oldest waiting pin gives
+way to the new one.
+
+The `discussion-subjects` module invariant checks that the index holds
+exactly the subjects of every root that is not DELETED and that every pinned
+list is well formed.
+
+### 19.4. Messages
+
+**`MsgCreatePost.subjects` / `MsgOpenPoll.subjects`**: refused on a reply
+(`ErrSubjectsNotAllowed`), from a non-member (`ErrNotMember`), when the list
+is malformed, holds a duplicate or an unknown kind (`ErrInvalidSubject`) or
+more than 3 entries (`ErrTooManySubjects`), and when a subject is missing or
+withheld (`ErrSubjectNotFound`). An anonymous thread (x/shield) may carry
+subjects: the poster is a proven member.
+
+**`MsgSetThreadSubjects { creator, post_id, subjects }`** replaces the list;
+an empty list clears it.
+
+1. The forum is not paused; the post is a thread root (`ErrSubjectsNotAllowed`).
+2. Neither the thread nor the signer is anonymous: an anonymous thread has
+   no author to answer for a change, so its subjects are fixed when it is
+   created (`ErrSubjectsNotAllowed`).
+3. The signer is the author, read through key migrations (`ErrNotPostAuthor`).
+4. The thread is ACTIVE (`ErrSubjectsNotAllowed`).
+5. The thread's poll allows an edit (§18.6): not while it is open
+   (`ErrPollOpen`) nor once it has votes (`ErrPollHasVotes`). What the
+   thread is about is part of the question.
+6. The list differs from the current one as a set (`ErrNoSubjectChange`).
+7. The list is valid, and each subject that was not already on the thread
+   exists and is visible. A subject that stays is not checked again, so the
+   author can drop one subject of a thread whose other subject was hidden.
+8. A signer who adds a subject is an active member (`ErrNotMember`).
+
+**`MsgPinDiscussion { creator, subject, post_id }`**: the forum is not
+paused (`ErrForumPaused`), the subject is visible
+(`ErrSubjectNotFound`), the signer manages it (`ErrNotSubjectManager`), the
+thread is an ACTIVE root that carries it (`ErrThreadNotAboutSubject`), it is
+not already pinned (`ErrDiscussionAlreadyPinned`) and fewer than 5 pins
+count (`ErrTooManyDiscussionPins`).
+
+**`MsgUnpinDiscussion { creator, subject, post_id }`**: any current manager
+removes any pin of the subject, whoever set it (`ErrNotSubjectManager`,
+`ErrDiscussionNotPinned`). It searches the stored list, so a pin that no
+longer counts can still be cleared, and it works while the subject is
+withheld: a source names the managers of content that exists whether or not
+it is shown. Refused while the forum is paused (`ErrForumPaused`).
+
+None of the three charges a fee beyond gas or moves funds.
+
+### 19.5. Query
+
+`Discussions(subject, pagination)` (`GET /sparkdream/forum/v1/discussions?subject=...`;
+the subject is a query parameter because it contains slashes) returns:
+
+- `pinned`: the pins that count, oldest pin first, always complete;
+- `threads`: one page of every live thread about the subject in post id
+  order (`pagination.reverse` for newest first), the pinned ones included.
+
+Each entry carries `post_id`, `category_id`, `author`, `created_at`,
+`subjects_updated_at`, `pinned`, `by_manager` (the thread's author manages
+the subject) and `has_poll`. Hidden and archived threads are skipped and do
+not count toward the page limit. A subject
+that is missing or withheld returns an empty list; a malformed one or an
+unknown kind is `InvalidArgument`.
+
+`Post.subjects` is returned by every post query, so a thread shows what it
+is about.
+
+### 19.6. Events
+
+| Event | Attributes |
+|---|---|
+| `post_created` | gains `subjects` |
+| `thread_subjects_set` | `post_id`, `author`, `subjects`, `previous_subjects` |
+| `discussion_pinned` | `subject`, `post_id`, `pinned_by` |
+| `discussion_unpinned` | `subject`, `post_id`, `unpinned_by` |
+
+### 19.7. Errors
+
+| Code | Name | Description |
+|---|---|---|
+| 2600 | `ErrInvalidSubject` | invalid discussion subject |
+| 2601 | `ErrSubjectNotFound` | discussion subject not found or not visible |
+| 2602 | `ErrTooManySubjects` | too many discussion subjects |
+| 2603 | `ErrSubjectsNotAllowed` | subjects cannot be set here |
+| 2604 | `ErrNoSubjectChange` | the thread already has exactly these subjects |
+| 2605 | `ErrNotSubjectManager` | signer does not manage the subject |
+| 2606 | `ErrThreadNotAboutSubject` | the thread is not a live discussion of the subject |
+| 2607 | `ErrDiscussionAlreadyPinned` | the thread is already pinned for the subject |
+| 2608 | `ErrTooManyDiscussionPins` | the subject's pinned list is full |
+| 2609 | `ErrDiscussionNotPinned` | the thread is not pinned for the subject |
+
+### 19.8. Session keys and x/shield
+
+`MsgSetThreadSubjects`, `MsgPinDiscussion` and `MsgUnpinDiscussion` are
+session-delegable (`sessiontypes.ForumDiscussionMsgTypes`): they move no
+funds and no ownership, and each is undone by the granter's next message of
+the same kind. None is shield-compatible. A shielded `MsgCreatePost` may
+carry subjects.
+
+### 19.9. Security considerations
+
+- **Bait and switch.** A thread could gather replies about one proposal and
+  then be pointed at another. The change is stamped on the thread
+  (`subjects_updated_at`), shown in the list and emitted with the previous
+  subjects; a poll's thread cannot be re-pointed at all while the poll is
+  open or once it has votes.
+- **Owners cannot hide criticism.** Managers order the top of the list with
+  pins and nothing else. Off-topic or abusive threads are handled by the
+  forum's ordinary flags and hides, which remove them from every list.
+- **Spam on a popular subject.** Only active members attach threads, each
+  thread pays the ordinary posting costs and counts against the daily post
+  limit, and pins keep the top of the list useful whatever is below.
+- **No stale rights.** Visibility and management are never copied: a
+  transferred collection, a sold token or a migrated key is read at the
+  moment of the pin and of every list read.
+- **Gas.** A write checks at most 3 subjects, each one or two reads by key
+  in the owning module, and moves at most 6 index keys. A pin reads at most
+  5 stored pins. The query is the only place that walks, and it is paged.
+
+### 19.10. Upgrade
+
+Discussion subjects ship in the `scanner-session-profile` release entry.
+They need no forum migration: the new `Post` fields decode as empty on
+every stored post, and the two collections use new store prefixes that
+start empty. The x/session v2 → v3 migration of the same entry admits the
+three messages to the allowlist of a running network.

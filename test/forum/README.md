@@ -34,6 +34,7 @@ cd test/forum
 | `appeals_test.sh` | Tests post/thread appeals, hide records, lock records |
 | `advanced_test.sh` | Tests freeze, archive, tag reports, proposed replies |
 | `poll_test.sh` | Tests member polls: open, vote, cancel, trust-level gates, deadline close, vote pruning, secret ballots |
+| `discussion_test.sh` | Tests discussion subjects: threads about other content, attaching a thread later, pins by the subject's manager, hidden subjects and deleted threads |
 | `run_all_tests.sh` | Master test runner with CLI options |
 
 ## Test Accounts

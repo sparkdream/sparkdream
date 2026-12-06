@@ -146,8 +146,9 @@ Anonymous posts, replies, and reactions are submitted via `x/shield`'s `MsgShiel
 |-------|-------------|
 | `Params` | Module parameters |
 | `ShowPost` | Single post by ID |
-| `ListPost` | Paginated list of all active posts |
-| `ListPostsByCreator` | Posts by a specific creator (optional: include hidden) |
+| `ListPost` | Paginated list of all active posts (optional: `exclude_profile_bios`) |
+| `ListPostsByCreator` | Posts by a specific creator (optional: include hidden, `exclude_profile_bios`) |
+| `ListPostsByTag` | Posts carrying a tag (optional: `exclude_profile_bios`) |
 | `ShowReply` | Single reply by ID |
 | `ListReplies` | Replies for a post (optional: filter by parent, include hidden) |
 | `ReactionCounts` | Aggregate reaction counts for a post or reply |
@@ -157,6 +158,8 @@ Anonymous posts, replies, and reactions are submitted via `x/shield`'s `MsgShiel
 | `ListExpiringContent` | Find ephemeral content expiring before a given timestamp |
 | `PostBody` | Stored body of one post, including a media-labelled body the queries above withhold |
 | `ReplyBody` | Stored body of one reply, including a media-labelled body |
+
+**Profile bios.** A member's x/season profile can name one of their posts as their bio (`MsgSetProfile`). The post stays an ordinary post; x/season marks it (`Post.profile_bio`, written only through `SetPostProfileBio`) so a feed can leave bios out with `exclude_profile_bios` on the three list queries. See "Profile bios" in the [spec](../../docs/x-blog-spec.md).
 
 **Media labels.** Every post and reply carries chain-computed `media_flags`, `media_rules_version` and `body_hash` (recomputed on every body write and on genesis import). When `media_flags != 0` every query above returns `body = ""`; clients fetch it through `PostBody` / `ReplyBody` after scanner verdicts clear it, and check it against `body_hash`. See [docs/content-scanning.md](../../docs/content-scanning.md).
 

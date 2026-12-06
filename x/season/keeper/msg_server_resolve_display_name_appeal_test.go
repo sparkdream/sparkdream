@@ -136,7 +136,7 @@ func TestMsgServerResolveDisplayNameAppeal(t *testing.T) {
 		reporterStr, _ := f.addressCodec.BytesToString(TestAddrReporter)
 
 		// Set up member profile with cleared display name
-		SetupMemberProfile(t, k, ctx, TestAddrTarget, "", "")
+		SetupMemberProfile(t, k, ctx, TestAddrTarget, "")
 
 		// Set up active moderation with appeal
 		blockHeight := ctx.BlockHeight()
@@ -208,7 +208,7 @@ func TestMsgServerResolveDisplayNameAppeal(t *testing.T) {
 		reporterStr, _ := f.addressCodec.BytesToString(TestAddrReporter)
 
 		// Set up member profile with cleared display name
-		SetupMemberProfile(t, k, ctx, TestAddrTarget, "", "")
+		SetupMemberProfile(t, k, ctx, TestAddrTarget, "")
 
 		// Set up active moderation with appeal
 		blockHeight := ctx.BlockHeight()
@@ -281,7 +281,7 @@ func TestMsgServerResolveDisplayNameAppeal(t *testing.T) {
 
 		// Set up profiles
 		SetupBasicMemberProfile(t, k, ctx, TestAddrReporter)
-		SetupMemberProfile(t, k, ctx, TestAddrTarget, "", "") // cleared by report
+		SetupMemberProfile(t, k, ctx, TestAddrTarget, "") // cleared by report
 
 		// Set up resolved moderation with appeal (appeal will restore this name)
 		blockHeight := ctx.BlockHeight()
@@ -353,7 +353,7 @@ func TestMsgServerResolveDisplayNameAppeal(t *testing.T) {
 		require.NoError(t, k.SetDisplayNameModeration(ctx, targetStr, moderation))
 
 		// Set up member profile
-		SetupMemberProfile(t, k, ctx, TestAddrTarget, "", "")
+		SetupMemberProfile(t, k, ctx, TestAddrTarget, "")
 
 		_, err := ms.ResolveDisplayNameAppeal(ctx, &types.MsgResolveDisplayNameAppeal{
 			Authority:       addrStr,

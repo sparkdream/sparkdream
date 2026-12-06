@@ -316,6 +316,39 @@ message OnChainReference {
 }
 ```
 
+The three fields are one content reference in the chain-wide spelling
+(`commontypes.ParseContentRef`): `module/entity_type/entity_id`, lower-case
+names and canonical decimal ids, the spelling x/forum discussion subjects
+(x-forum-spec §19) and x/season nominations use. A kind with two ids puts
+both in `entity_id` (`"3/17"` for `artifact/token/3/17`). One piece of
+content therefore has exactly one reference and one `ItemsByOnChainRef` key.
+`module` and `entity_type` are single names: a slash in either is refused,
+so the ids are always in `entity_id`. The REST route of
+`CollectionsByContent` takes the rest of the path as `entity_id`
+(`.../collections_by_content/artifact/token/3/17`).
+
+When an item is added or updated (`validateOnChainReference`):
+
+- A reference outside that spelling, or with another number of ids than its
+  kind takes, is refused (`ErrInvalidOnChainRef`).
+- The content must exist and be shown (`ErrOnChainRefNotFound`). Each kind is
+  answered by a `commontypes.ContentSource` wired from
+  `app/discussion_subjects.go`: every forum discussion subject kind
+  (`blog/post`, `collect/collection`, `rep/project`, `rep/initiative`,
+  `artifact/class`, `artifact/token`, `commons/proposal`, `commons/poll`,
+  `gov/proposal`, `reveal/contribution`) under the same visibility rule,
+  plus `forum/post` and `forum/reply` (an ACTIVE post). `blog/reply` is
+  checked for existence through `BlogKeeper`.
+- A kind nobody answers for is refused (`ErrInvalidOnChainRef`): a
+  reference the chain cannot check is a `CustomReference`.
+
+The check runs when the reference is written. An item keeps a reference
+whose content is later hidden or deleted; clients resolve it on display.
+Items stored before this rule keep the reference they were written with.
+`MsgUpdateItem` re-sends the whole item, so it checks the reference only
+when it differs from the one the item holds: the rest of such an item stays
+editable.
+
 ### 3.9. CustomReference
 
 ```protobuf
@@ -2542,7 +2575,7 @@ Challenges filed before the index existed (or imported via genesis, which does n
 | `ErrMaxFlagsPerTarget` | 1186 | Target has reached `max_flaggers_per_target` |
 | `ErrFlagReasonTextRequired` | 1187 | `reason_text` required when `reason_code = OTHER` |
 | `ErrFlagReasonTextTooLong` | 1188 | `reason_text` exceeds `max_flag_reason_length` |
-| `ErrInvalidOnChainRef` | 1189 | Invalid on-chain reference: unknown `entity_type` or malformed `entity_id` |
+| `ErrInvalidOnChainRef` | 1189 | Invalid on-chain reference: not in the content reference spelling (§3.8), or a kind the chain cannot check |
 | `ErrOnChainRefNotFound` | 1190 | On-chain referenced content not found |
 | `ErrCannotPinActive` | 1214 | (Legacy — retained for proto codec compat with replayed historical txs; Pin no longer rejects permanent targets) |
 | `ErrPinTrustLevelTooLow` | 1215 | Below required pin/unpin trust level |
@@ -2715,9 +2748,9 @@ Client-side join: resolve `owner` → name for display. No keeper dependency.
 - **Community conviction staking**: Any active member can stake DREAM on a public collection via `MsgStake` (x/rep) with `target_type = STAKE_TARGET_CONTENT` and `target_identifier = "collect/collection/{id}"`. Conviction builds over time using the `content_conviction_half_life_epochs` half-life formula (see x/rep spec §Content Staking). No DREAM rewards — conviction is the only output. Authors cannot stake conviction on their own collections (use author bonds instead). `max_content_stake_per_member` caps individual whale influence. Works for both anonymous and regular collections; for an anonymous collection the recorded author is the shield module account, so this exclusion does not stop the anonymous creator from staking from an identified account (section 18.9).
 - **Author bonds**: Collection creators can deposit DREAM as an author bond via x/rep's `CreateAuthorBond()`, keyed to `"collect/collection/{id}"`. Bonds signal skin-in-the-game quality commitment; slashable via sentinel moderation. Author bonds do NOT contribute to conviction score — the two signals are independent (see x/rep spec §Author Bonds).
 
-### 15.4. x/blog (OnChainReference Validation)
-- **Post/reply existence checks**: `BlogKeeper.HasPost()` and `BlogKeeper.HasReply()` validate OnChainReference entries pointing to blog posts and replies.
-- **Optional dependency**: If `BlogKeeper` is nil (e.g., during early development), blog references are accepted without validation.
+### 15.4. OnChainReference Validation (content sources, x/blog)
+- **Content sources**: an on-chain reference is checked through the `commontypes.ContentSource` wired for its kind (§3.8), the same sources x/forum asks about discussion subjects. x/collect imports none of the owning modules.
+- **Blog fallback**: `BlogKeeper.HasPost()` and `BlogKeeper.HasReply()` answer for `blog/post` and `blog/reply` when no source is wired for the kind (`blog/reply` always). If `BlogKeeper` is nil (standalone tests), those references are accepted on spelling alone.
 
 **BlogKeeper interface** (defined in `x/collect/types/expected_keepers.go`):
 
@@ -2759,6 +2792,10 @@ type ForumKeeper interface {
 
 ### 15.6. x/reveal (Progressive Open-Source)
 Track contributions via `OnChainReference` with `module: "reveal"`.
+
+### 15.7. x/season (Nominations, Profile Links)
+- **Nominations**: x/season checks a nominated collection through `HasCollection` / `LiveCollection`.
+- **Profile links**: a member's season profile can name one of their collections as their links (x-season-spec.md "Profile pointers"). x/season asks `ProfileLinksCollection(id)`, which returns the owner only while the collection is ACTIVE, public, not encrypted and has **no collaborators** (`collaborator_count == 0`), so every item on a profile was put there by its owner. The check runs when the pointer is set and on every profile read: adding a collaborator, making the collection private or a hide that stands takes the links off the profile without any message. x/collect stores nothing for this and refuses nothing because of it.
 
 ---
 

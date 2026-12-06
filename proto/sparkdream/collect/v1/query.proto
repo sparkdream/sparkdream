@@ -105,7 +105,7 @@ service Query {
   // CollectionsByContent returns collections that reference a specific on-chain entity
   // (e.g., a blog post or forum thread) via OnChainReference items.
   rpc CollectionsByContent(QueryCollectionsByContentRequest) returns (QueryCollectionsByContentResponse) {
-    option (google.api.http).get = "/sparkdream/collect/v1/collections_by_content/{module}/{entity_type}/{entity_id}";
+    option (google.api.http).get = "/sparkdream/collect/v1/collections_by_content/{module}/{entity_type}/{entity_id=**}";
   }
 
   // CollectionConviction returns the current conviction score, stake count, total staked,

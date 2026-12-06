@@ -92,6 +92,13 @@ echo ""
 echo "Step 1: poster1 proposes a project to the Commons Council, bob becomes its admin"
 RUN_TAG=$(date +%s)
 BUDGET="1000000"
+# Proposing burns the project creation fee in DREAM, and the suite's setup
+# makes poster1 a member without any. Alice tips what is missing.
+MAKER_DREAM=$($BINARY query rep get-member "$MAKER_ADDR" --output json 2>/dev/null | jq -r '.member.dream_balance // "0"')
+if [ "${MAKER_DREAM:-0}" -lt 20000000 ] 2>/dev/null; then
+    tx alice "$SMALL_FEE" rep transfer-dream "$MAKER_ADDR" 50000000 tip "project creation fee" --gas 400000 \
+        || { fail "funding poster1 with DREAM: $(log)"; finish; }
+fi
 if tx poster1 "$SMALL_FEE" rep propose-project --gas 600000 "recusal-$RUN_TAG" "admin recusal target" \
         infrastructure commons "$BUDGET" 0; then
     PID=$(echo "$LAST_TX" | jq -r '[.events[]?.attributes[]? | select(.key=="project_id") | .value] | last // empty' | tr -d '"')

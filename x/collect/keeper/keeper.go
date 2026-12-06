@@ -12,6 +12,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/codec"
 
 	"sparkdream/x/collect/types"
+	commontypes "sparkdream/x/common/types"
 )
 
 type Keeper struct {
@@ -117,6 +118,9 @@ type lateKeepers struct {
 	repKeeper      types.RepKeeper
 	forumKeeper    types.ForumKeeper
 	identityKeeper types.IdentityKeeper
+	// contentSources answer for the content an on-chain item may reference,
+	// one per "module/kind" (SetContentSource).
+	contentSources map[string]commontypes.ContentSource
 }
 
 func NewKeeper(
@@ -295,6 +299,16 @@ func (k *Keeper) SetForumKeeper(fk types.ForumKeeper) {
 	k.late.forumKeeper = fk
 }
 
+// SetContentSource wires the module that answers for one kind of on-chain
+// reference ("module/kind", e.g. "rep/initiative"). Called from app.go after
+// depinject; see validateOnChainReference.
+func (k *Keeper) SetContentSource(kind string, src commontypes.ContentSource) {
+	if k.late.contentSources == nil {
+		k.late.contentSources = map[string]commontypes.ContentSource{}
+	}
+	k.late.contentSources[kind] = src
+}
+
 // SetIdentityKeeper late-binds the identity keeper for federated-denom
 // resolution. Called from app.go post-depinject.
 func (k *Keeper) SetIdentityKeeper(idk types.IdentityKeeper) {
@@ -332,3 +346,18 @@ func (k Keeper) LiveCollection(ctx context.Context, id uint64) (string, int64, b
 
 // DefaultEpochDuration is the fallback epoch duration (~5 months in seconds).
 const DefaultEpochDuration int64 = 13_140_000
+
+// ProfileLinksCollection returns the owner of a collection a member's
+// profile may show as their links (x/season, "Profile pointers"): ACTIVE,
+// public, not encrypted and without collaborators, so that every item in it
+// was put there by its owner.
+func (k Keeper) ProfileLinksCollection(ctx context.Context, id uint64) (string, bool) {
+	c, err := k.Collection.Get(ctx, id)
+	if err != nil ||
+		c.Status != types.CollectionStatus_COLLECTION_STATUS_ACTIVE ||
+		c.Visibility != types.Visibility_VISIBILITY_PUBLIC ||
+		c.Encrypted || c.CollaboratorCount != 0 {
+		return "", false
+	}
+	return c.Owner, true
+}

@@ -220,30 +220,6 @@ func validDisplayNameChars(name string) error {
 	return nil
 }
 
-// ValidateUsername validates a username against params constraints
-func (k Keeper) ValidateUsername(ctx context.Context, username string) error {
-	params, err := k.Params.Get(ctx)
-	if err != nil {
-		return err
-	}
-
-	usernameLen := commontypes.Saturate[uint32](len(username))
-	if usernameLen < params.UsernameMinLength {
-		return types.ErrUsernameTooShort
-	}
-	if usernameLen > params.UsernameMaxLength {
-		return types.ErrUsernameTooLong
-	}
-
-	// Username must be alphanumeric with underscores, lowercase
-	validUsername := regexp.MustCompile(`^[a-z0-9_]+$`)
-	if !validUsername.MatchString(username) {
-		return types.ErrUsernameInvalidChars
-	}
-
-	return nil
-}
-
 // Guild validation and helpers
 
 // Guild-name bounds: x/name's default name length (3-30) and character set.
@@ -635,7 +611,7 @@ func (k Keeper) GetDREAMBalance(ctx context.Context, addr string) (uint64, error
 }
 
 // ReserveName atomically claims a name via x/name integration.
-// nameType can be "guild", "username", etc. and is stored as the record's Data field.
+// nameType ("guild") is stored as the record's Data field.
 func (k Keeper) ReserveName(ctx context.Context, name string, nameType string, owner string) error {
 	if k.late.nameKeeper == nil {
 		// No name keeper available - skip name reservation (development mode)

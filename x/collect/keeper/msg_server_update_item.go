@@ -67,8 +67,13 @@ func (k msgServer) UpdateItem(ctx context.Context, msg *types.MsgUpdateItem) (*t
 		return nil, err
 	}
 
-	// Validate OnChainReference if present
-	if msg.ReferenceType == types.ReferenceType_REFERENCE_TYPE_ON_CHAIN && msg.OnChain != nil {
+	// Validate OnChainReference if present. A reference the item already
+	// holds is not checked again: the owner must be able to edit the rest
+	// of an item whose content has since been hidden, or whose reference
+	// was stored before the check existed.
+	keepsRef := item.ReferenceType == types.ReferenceType_REFERENCE_TYPE_ON_CHAIN &&
+		item.OnChain != nil && msg.OnChain != nil && *item.OnChain == *msg.OnChain
+	if msg.ReferenceType == types.ReferenceType_REFERENCE_TYPE_ON_CHAIN && msg.OnChain != nil && !keepsRef {
 		if err := k.validateOnChainReference(ctx, msg.OnChain); err != nil {
 			return nil, err
 		}

@@ -67,7 +67,7 @@ type Keeper struct {
 	AppealQueue               collections.KeySet[collections.Pair[int64, string]]                                                          // (appealed_at, member), active + appealed only (SEA-23)
 	RetroPayoutRetry          collections.KeySet[collections.Pair[uint64, uint64]]                                                         // (season, nominationID), failed payouts (SEA-21)
 	PendingSeasonalPoolInit   collections.Item[uint64]                                                                                     // season whose rep pool init is owed (SEA-22)
-	UsernameOwner             collections.Map[string, string]                                                                              // lowercase username -> member (SEA-28)
+	LegacyUsernameOwner       collections.Map[string, string]                                                                              // retired username index, cleared by the v3 migration
 	NominationsByRef          collections.KeySet[collections.Pair[uint64, string]]                                                         // (season, content_ref); legacy, emptied by the v3 migration
 	NominationIDByRef         collections.Map[collections.Pair[uint64, string], uint64]                                                    // (season, content_ref) -> nomination id
 	NominationCountBy         collections.Map[collections.Pair[uint64, string], uint64]                                                    // (season, member) -> nominations held (SEA-20)
@@ -143,7 +143,7 @@ func NewKeeper(
 		RetroPayoutRetry: collections.NewKeySet(sb, types.RetroPayoutRetryKey, "retroPayoutRetry",
 			collections.PairKeyCodec(collections.Uint64Key, collections.Uint64Key)),
 		PendingSeasonalPoolInit: collections.NewItem(sb, types.PendingSeasonalPoolInitKey, "pendingSeasonalPoolInit", collections.Uint64Value),
-		UsernameOwner:           collections.NewMap(sb, types.UsernameOwnerKey, "usernameOwner", collections.StringKey, collections.StringValue),
+		LegacyUsernameOwner:     collections.NewMap(sb, types.LegacyUsernameOwnerKey, "usernameOwner", collections.StringKey, collections.StringValue),
 		NominationsByRef: collections.NewKeySet(sb, types.NominationsByRefKey, "nominationsByRef",
 			collections.PairKeyCodec(collections.Uint64Key, collections.StringKey)),
 		NominationCountBy: collections.NewMap(sb, types.NominationCountByNominatorKey, "nominationCountBy",

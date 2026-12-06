@@ -61,3 +61,21 @@ func (k Keeper) ImpactCertificateInfo(ctx context.Context, classID, editionID ui
 	}
 	return e.Creator, e.CreatedAt, true
 }
+
+// AvatarToken returns the owner of a token a member's profile may show as
+// their avatar (x/season, "Profile pointers"): a visible token of a visible
+// single-token class. Editions are held as balances by many members at
+// once, so an edition is never an avatar.
+func (k Keeper) AvatarToken(ctx context.Context, classID, tokenID uint64) (string, bool) {
+	c, err := k.Classes.Get(ctx, classID)
+	if err != nil || c.TokenModel != types.TokenModel_TOKEN_MODEL_UNIQUE || c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
+		return "", false
+	}
+	t, err := k.Tokens.Get(ctx, collections.Join(classID, tokenID))
+	// A nested token is withheld with its tree: a hidden ancestor (or
+	// ancestor class) hides it everywhere x/artifact shows it.
+	if err != nil || t.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN || k.treeWithheld(ctx, t) {
+		return "", false
+	}
+	return t.Owner, true
+}

@@ -319,7 +319,7 @@ func (k *Keeper) SetRouter(router baseapp.MessageRouter) {
 }
 
 // SetNameKeeper wires the NameKeeper after depinject. Used by genesis bootstrap
-// to seed OwnerInfo.display_name for founding members. Late-wired to avoid a
+// to claim the founding members' handles. Late-wired to avoid a
 // depinject cycle (x/name already depends on x/commons).
 func (k Keeper) SetNameKeeper(nk types.NameKeeper) {
 	k.late.nameKeeper = nk

@@ -256,7 +256,7 @@ Supply Dynamics:
    ├── Initiative on a permissionless project: 1 DREAM (Apprentice),
    │   3 DREAM (Standard)
    ├── Tag: 10 DREAM
-   └── Guild: 100 DREAM; username: 10 DREAM (x/season)
+   └── Guild: 100 DREAM (x/season)
 ```
 
 ### Transfer Rules

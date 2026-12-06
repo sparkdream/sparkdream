@@ -89,10 +89,10 @@ var (
 )
 
 var (
-	// UsernameOwnerKey maps a lowercase username to the member holding it,
-	// so SetUsername checks uniqueness in one read (SEA-28). Rebuilt at
-	// InitGenesis from the profiles.
-	UsernameOwnerKey = collections.NewPrefix("memberProfile/byUsername/")
+	// LegacyUsernameOwnerKey held the lowercase-username index of the
+	// retired season username. The v3 migration clears it; the prefix is
+	// never reused.
+	LegacyUsernameOwnerKey = collections.NewPrefix("memberProfile/byUsername/")
 
 	// GuildsByNameKey indexes guilds by lowercase name; dissolved guilds
 	// index under "" (SEA-28).

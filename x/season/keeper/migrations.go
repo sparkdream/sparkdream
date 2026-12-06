@@ -56,8 +56,19 @@ func (k Keeper) MigrateRetroRecipientShare(ctx context.Context) error {
 //
 // A nomination already awarded but not yet paid keeps no payee and is paid
 // to its nominator, as it was awarded.
+//
+// The same migration retires the season username: see the first step.
 func (k Keeper) MigrateNominationSupport(ctx context.Context) error {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
+
+	// The season username is retired (a member's handle is their x/name
+	// primary name): drop its index. The usernames themselves were claimed
+	// in x/name and stay there as names their members own. The username
+	// fields of stored profiles and params are no longer decoded and go
+	// with each record's next write.
+	if err := k.LegacyUsernameOwner.Clear(ctx, nil); err != nil {
+		return err
+	}
 
 	// Params.
 	params, err := k.Params.Get(ctx)

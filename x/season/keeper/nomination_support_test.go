@@ -31,6 +31,8 @@ func (b supportBlog) GetPostAuthor(_ context.Context, id uint64) (string, error)
 	}
 	return a, nil
 }
+func (b supportBlog) SetPostProfileBio(context.Context, uint64, bool) error { return nil }
+
 func (b supportBlog) LivePost(_ context.Context, id uint64) (string, int64, bool) {
 	a, ok := b.authors[id]
 	return a, 1, ok

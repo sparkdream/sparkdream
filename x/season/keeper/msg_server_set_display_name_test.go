@@ -24,6 +24,17 @@ func TestMsgServerSetDisplayName(t *testing.T) {
 		require.Contains(t, err.Error(), "invalid creator address")
 	})
 
+	t.Run("a non-member has no display name", func(t *testing.T) {
+		f := initFixture(t)
+		ms := keeper.NewMsgServerImpl(f.keeper)
+		outsider, _ := f.addressCodec.BytesToString(sdk.AccAddress([]byte("nonexistent_____")))
+
+		_, err := ms.SetDisplayName(f.ctx, &types.MsgSetDisplayName{Creator: outsider, Name: "Zenith"})
+		require.ErrorIs(t, err, types.ErrNotMember)
+		_, err = f.keeper.MemberProfile.Get(f.ctx, outsider)
+		require.Error(t, err, "no profile is created for a non-member")
+	})
+
 	t.Run("display name too short", func(t *testing.T) {
 		f := initFixture(t)
 		ctx := sdk.UnwrapSDKContext(f.ctx)

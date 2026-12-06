@@ -161,11 +161,16 @@ var (
 		"/sparkdream.forum.v1.MsgOpenPoll",
 		"/sparkdream.forum.v1.MsgVotePoll",
 		"/sparkdream.forum.v1.MsgCancelPoll",
+		// Discussion subjects (ForumDiscussionMsgTypes below): saying what
+		// the granter's own thread is about, and ordering the discussion
+		// list of content the granter manages.
+		"/sparkdream.forum.v1.MsgSetThreadSubjects",
+		"/sparkdream.forum.v1.MsgPinDiscussion",
+		"/sparkdream.forum.v1.MsgUnpinDiscussion",
 		// x/name — identity metadata (no fee, no dispute). MsgRegisterName, transfer,
 		// and dispute messages are deliberately excluded.
 		"/sparkdream.name.v1.MsgSetPrimary",
 		"/sparkdream.name.v1.MsgUpdateName",
-		"/sparkdream.name.v1.MsgSetDisplayName",
 		"/sparkdream.name.v1.MsgSetTarget",
 		"/sparkdream.name.v1.MsgAcceptTarget",
 		// x/collect — UX-frequent collection actions (collect has no
@@ -178,8 +183,9 @@ var (
 		"/sparkdream.collect.v1.MsgReorderItem",
 		"/sparkdream.collect.v1.MsgSetSeekingEndorsement",
 		// x/season — gamification UX (guild membership, quests, identity cosmetics).
-		// Excluded: MsgCreateGuild and MsgSetUsername (burn DREAM), report/appeal
-		// (lock DREAM), founder-transfer/dissolve (rare, identity-significant), and
+		// MsgSetProfile (SeasonProfileMsgTypes below) is the same class as the
+		// display name and title. Excluded: MsgCreateGuild (burns DREAM),
+		// report/appeal (lock DREAM), founder-transfer/dissolve (rare, identity-significant), and
 		// all admin Msgs (Create/Update/Delete{Achievement,Title,Quest}, season
 		// transition controls).
 		"/sparkdream.season.v1.MsgJoinGuild",
@@ -194,6 +200,7 @@ var (
 		"/sparkdream.season.v1.MsgDemoteOfficer",
 		"/sparkdream.season.v1.MsgSetDisplayName",
 		"/sparkdream.season.v1.MsgSetDisplayTitle",
+		"/sparkdream.season.v1.MsgSetProfile",
 		"/sparkdream.season.v1.MsgStartQuest",
 		"/sparkdream.season.v1.MsgAbandonQuest",
 		"/sparkdream.season.v1.MsgClaimQuestReward",
@@ -340,6 +347,36 @@ var ForumPollMsgTypes = []string{
 	"/sparkdream.forum.v1.MsgVotePoll",
 	"/sparkdream.forum.v1.MsgCancelPoll",
 }
+
+// ForumDiscussionMsgTypes are the x/forum discussion-subject messages a
+// session key may send (docs/x-forum-spec.md §19). They move no funds and
+// no ownership: one re-points the granter's own thread, the same class as
+// MsgEditPost, and the other two order at most 5 pins on content the
+// granter manages. Each is undone by the granter's next message of the
+// same kind, and a change of subjects is stamped on the thread.
+// The x/session v2 -> v3 migration adds these to a running chain.
+var ForumDiscussionMsgTypes = []string{
+	"/sparkdream.forum.v1.MsgSetThreadSubjects",
+	"/sparkdream.forum.v1.MsgPinDiscussion",
+	"/sparkdream.forum.v1.MsgUnpinDiscussion",
+}
+
+// SeasonProfileMsgTypes is the x/season profile-pointer message a session key
+// may send (docs/x-season-spec.md "Profile pointers"). It moves no funds and
+// no ownership: it names content the granter already owns as their bio,
+// links and avatar, each checked again on every read, and the granter's next
+// MsgSetProfile replaces whatever a stolen key set.
+// The x/session v2 -> v3 migration adds it to a running chain.
+var SeasonProfileMsgTypes = []string{
+	"/sparkdream.season.v1.MsgSetProfile",
+}
+
+// RetiredMsgTypes are messages that no longer exist
+// (commontypes.RetiredMsgTypeURLs). The x/session v2 -> v3 migration takes
+// them off the ceiling and the active list of a running chain, where they
+// would delegate nothing and only take room under the list caps, and removes
+// the scheduled execs that still carry one.
+var RetiredMsgTypes = commontypes.RetiredMsgTypeURLs
 
 // StorageWorkerMsgTypes are the x/storage messages a session key may send:
 // what a storage operator worker and a content-scanner worker sign

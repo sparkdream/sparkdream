@@ -1,0 +1,45 @@
+syntax = "proto3";
+package sparkdream.forum.v1;
+
+import "gogoproto/gogo.proto";
+
+option go_package = "sparkdream/x/forum/types";
+
+// DiscussionPins is the pinned list of one subject (docs/x-forum-spec.md
+// §19): the threads its managers put first in its discussion list. A pin
+// counts only while the member who set it still manages the subject and the
+// thread is live and still carries the subject; that is checked on every
+// read, so nothing is cleaned up when ownership or the thread changes.
+message DiscussionPins {
+  // subject is the content reference, such as "collect/collection/12".
+  string subject = 1;
+  repeated DiscussionPin pins = 2 [(gogoproto.nullable) = false];
+}
+
+// DiscussionPin is one pinned thread.
+message DiscussionPin {
+  // post_id is the thread root.
+  uint64 post_id = 1;
+  string pinned_by = 2;
+  int64 pinned_at = 3;
+}
+
+// DiscussionThread is one thread in a subject's discussion list.
+message DiscussionThread {
+  // post_id is the thread root.
+  uint64 post_id = 1;
+  uint64 category_id = 2;
+  string author = 3;
+  int64 created_at = 4;
+  // subjects_updated_at is when the author last changed the thread's
+  // subjects after creating it (0: never), so a client can show that the
+  // thread was pointed here later.
+  int64 subjects_updated_at = 5;
+  // pinned: a manager of the subject pinned the thread and the pin counts.
+  bool pinned = 6;
+  // by_manager: the thread's author manages the subject (its author, owner,
+  // proposer or the like).
+  bool by_manager = 7;
+  // has_poll: the thread carries a member poll.
+  bool has_poll = 8;
+}

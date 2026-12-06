@@ -178,6 +178,7 @@ func TestSEA23_UpheldNameStaysBlockedAfterClosure(t *testing.T) {
 	activeSeason(t, f, 1, types.SeasonStatus_SEASON_STATUS_ACTIVE)
 	target := addrStr(t, f, "target__________")
 	reporter := addrStr(t, f, "reporter________")
+	f.repKeeper.Members[target] = true // only a member sets a display name
 	require.NoError(t, f.keeper.MemberProfile.Set(f.ctx, target, types.MemberProfile{Address: target, DisplayName: "Rudename", SeasonLevel: 1}))
 	ms := keeper.NewMsgServerImpl(f.keeper)
 	f.ctx = f.ctx.WithBlockHeight(100)
@@ -349,23 +350,14 @@ func TestSEA27_GuildJoinCapResetsEachSeason(t *testing.T) {
 	require.Equal(t, uint64(2), m.GuildsJoinedSeason)
 }
 
-func TestSEA28_UsernameAndGuildNameIndexes(t *testing.T) {
+func TestSEA28_ActiveQuestCountIndex(t *testing.T) {
 	f := initFixture(t)
 	ctx := sdk.UnwrapSDKContext(f.ctx)
 	k := f.keeper
-	ms := keeper.NewMsgServerImpl(k)
 	m1, _ := f.addressCodec.BytesToString(TestAddrMember1)
 	m2, _ := f.addressCodec.BytesToString(TestAddrMember2)
 	SetupBasicMemberProfile(t, k, ctx, TestAddrMember1)
 	SetupBasicMemberProfile(t, k, ctx, TestAddrMember2)
-
-	_, err := ms.SetUsername(ctx, &types.MsgSetUsername{Creator: m1, Username: "phoenix"})
-	require.NoError(t, err)
-	owner, err := k.UsernameOwner.Get(ctx, "phoenix")
-	require.NoError(t, err)
-	require.Equal(t, m1, owner)
-	_, err = ms.SetUsername(ctx, &types.MsgSetUsername{Creator: m2, Username: "PHOENIX"})
-	require.ErrorIs(t, err, types.ErrUsernameAlreadyTaken)
 
 	// Active-quest count reads only the member's Open index entries.
 	require.NoError(t, k.MemberQuestProgress.Set(ctx, m1+":a", types.MemberQuestProgress{MemberQuest: m1 + ":a"}))
@@ -526,6 +518,8 @@ type stubCert struct {
 	creator   string
 	createdAt int64
 }
+
+func (s stubCert) AvatarToken(context.Context, uint64, uint64) (string, bool) { return "", false }
 
 func (s stubCert) ImpactCertificateInfo(_ context.Context, _, _ uint64) (string, int64, bool) {
 	return s.creator, s.createdAt, true

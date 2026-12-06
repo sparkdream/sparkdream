@@ -1720,7 +1720,7 @@ None in v1. NFTs are neither federated content nor bridged. Each federated chain
 
 ### 11.8. x/season
 
-`artifact/certificate/{class_id}/{edition_id}` nominates an impact certificate for retroactive rewards (x/season checks it through `ArtifactKeeper.ImpactCertificateInfo`, which also returns the creator). The DREAM reward goes to the certificate's creator, who is the author of the nominated content, never to the certificate's holders (§7.21). Renderer state v2 (§7.16) reads the current season and the owner's season level and XP through the late-wired `SeasonKeeper` adapter (`CurrentSeason`, `MemberSeason`).
+`artifact/certificate/{class_id}/{edition_id}` nominates an impact certificate for retroactive rewards (x/season checks it through `ArtifactKeeper.ImpactCertificateInfo`, which also returns the creator). The DREAM reward goes to the certificate's creator, who is the author of the nominated content, never to the certificate's holders (§7.21). Renderer state v2 (§7.16) reads the current season and the owner's season level and XP through the late-wired `SeasonKeeper` adapter (`CurrentSeason`, `MemberSeason`). A member's season profile can name a token as their avatar (x-season-spec.md "Profile pointers"): x/season asks `AvatarToken(class_id, token_id)`, which returns the owner of a visible token of a visible `TOKEN_MODEL_UNIQUE` class, and checks it on every profile read, so a sold, transferred, burned or hidden token stops being an avatar at once. An edition is never an avatar. x/artifact stores nothing for this and the token is not locked.
 
 ---
 

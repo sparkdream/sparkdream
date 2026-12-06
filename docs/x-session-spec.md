@@ -757,6 +757,7 @@ The following message types form the genesis ceiling (`max_allowed_msg_types`) a
 | `/sparkdream.forum.v1.MsgConfirmProposedReply` | Author confirms a sentinel's accepted-reply proposal |
 | `/sparkdream.forum.v1.MsgRejectProposedReply` | Author rejects a sentinel's accepted-reply proposal |
 | `/sparkdream.forum.v1.MsgOpenPoll` / `MsgVotePoll` / `MsgCancelPoll` | Member polls (x-forum-spec §18): the same class as posting and voting, bounded by the per-creator poll caps. `ForumPollMsgTypes`, admitted on running networks by the session v2 → v3 migration |
+| `/sparkdream.forum.v1.MsgSetThreadSubjects` / `MsgPinDiscussion` / `MsgUnpinDiscussion` | Discussion subjects (x-forum-spec §19): re-pointing the granter's own thread and ordering the discussion list of content the granter manages. No funds, no ownership. `ForumDiscussionMsgTypes`, admitted on running networks by the session v2 → v3 migration |
 | `/sparkdream.forum.v1.MsgHidePost` / `MsgUnhidePost` | Sentinel moderation — admitted as an exception (msg server re-checks the granter's sentinel bond at dispatch, so the session key grants nothing the granter doesn't already hold) |
 
 > **Implementation note:** `forum.MsgCreatePost` also has an optional `author_bond` field that locks DREAM. Like the blog equivalents, this field is zeroed out at dispatch via `DreamFieldsToStrip`.
@@ -779,9 +780,10 @@ The following message types form the genesis ceiling (`max_allowed_msg_types`) a
 |-------------|-----------|
 | `/sparkdream.name.v1.MsgSetPrimary` | Changing primary display name |
 | `/sparkdream.name.v1.MsgUpdateName` | Updating name metadata |
-| `/sparkdream.name.v1.MsgSetDisplayName` | Setting per-name display label |
 | `/sparkdream.name.v1.MsgSetTarget` | Pointing a name at a routing target (consent-gated) |
 | `/sparkdream.name.v1.MsgAcceptTarget` | Accepting a name pointed at the grantee |
+
+`MsgSetDisplayName` was on this list until the x/name display name was retired (x-name-spec §3.2); the session v2 → v3 migration takes it off the ceiling and the active list of a running network (`RetiredMsgTypes`, the chain-wide `commontypes.RetiredMsgTypeURLs`). The same migration deletes every scheduled exec whose inner message is on that list, or wraps one that is (`commontypes.CarriesRetiredMsg`), and refunds its gas deposit to the granter (`grant_revoked` with `source = message_retired`; a refund the bank refuses is logged and named in the event's `refund_failed` attribute rather than stopping the upgrade, and that deposit stays in the module account): it could never fire, and a record carrying a message the binary cannot resolve does not marshal to JSON, which would fail the grant list queries and a genesis export. A session key that names a retired type in its own `allowed_msg_types` is left alone: the entry is a string that matches nothing.
 
 **Excluded** (governance-gated, fund-locking, or identity-significant):
 - `MsgRegisterName` — requires council membership, pays fee
@@ -823,13 +825,13 @@ The following message types form the genesis ceiling (`max_allowed_msg_types`) a
 | `/sparkdream.season.v1.MsgDemoteOfficer` | Founder demotes an officer |
 | `/sparkdream.season.v1.MsgSetDisplayName` | Setting season-scoped display name (cooldown-gated) |
 | `/sparkdream.season.v1.MsgSetDisplayTitle` | Equipping an earned title |
+| `/sparkdream.season.v1.MsgSetProfile` | Profile pointers (x-season-spec "Profile pointers"): names content the granter already owns as bio, links and avatar; moves no funds or ownership, and the granter's next one replaces it. `SeasonProfileMsgTypes`, admitted on running networks by the session v2 → v3 migration |
 | `/sparkdream.season.v1.MsgStartQuest` | Beginning a quest |
 | `/sparkdream.season.v1.MsgAbandonQuest` | Abandoning quest progress |
 | `/sparkdream.season.v1.MsgClaimQuestReward` | Claiming XP from a completed quest |
 
 **Excluded** (DREAM-burning, fund-locking, identity-significant, or admin-only):
 - `MsgCreateGuild` — burns DREAM (guild creation cost)
-- `MsgSetUsername` — burns DREAM, reserves a name in x/name
 - `MsgReportDisplayName` / `MsgAppealDisplayNameModeration` — lock DREAM
 - `MsgClaimGuildFounder` / `MsgTransferGuildFounder` / `MsgDissolveGuild` — rare, identity-significant
 - `Msg{Create,Update,Deactivate}Quest`, `Msg{Create,Update,Delete}Achievement`, `Msg{Create,Update,Delete}Title`, `MsgResolveDisplayNameAppeal`, `MsgResolveUnappealedModeration`, `Msg{SetNextSeasonInfo,SkipTransitionPhase,ExtendSeason,RetrySeasonTransition,AbortSeasonTransition}` — admin/governance-only
@@ -925,7 +927,7 @@ At genesis, `max_allowed_msg_types` and `allowed_msg_types` are identical — al
 3. No duplicate entries in either list
 4. Both lists are non-empty (a chain with zero delegable messages means the module is useless — reject)
 
-At genesis the ceiling and active list are identical. Both lists below are abbreviated for readability — see [Section 12](#12-default-allowed-message-types) for the full annotated breakdown by module. The 41 entries are: blog (6), forum (9), name (5), collect (6), season (15).
+At genesis the ceiling and active list are identical. Both lists below are abbreviated for readability — see [Section 12](#12-default-allowed-message-types) for the full annotated breakdown by module. The 94 entries are: blog (14), forum (14), name (4), collect (4), season (16), artifact (21), rep (10), storage (5), service (3), federation (3).
 
 ```json
 {
@@ -948,7 +950,6 @@ At genesis the ceiling and active list are identical. Both lists below are abbre
       "/sparkdream.forum.v1.MsgRejectProposedReply",
       "/sparkdream.name.v1.MsgSetPrimary",
       "/sparkdream.name.v1.MsgUpdateName",
-      "/sparkdream.name.v1.MsgSetDisplayName",
       "/sparkdream.name.v1.MsgSetTarget",
       "/sparkdream.name.v1.MsgAcceptTarget",
       "/sparkdream.collect.v1.MsgUpvoteContent",
@@ -967,6 +968,7 @@ At genesis the ceiling and active list are identical. Both lists below are abbre
       "/sparkdream.season.v1.MsgDemoteOfficer",
       "/sparkdream.season.v1.MsgSetDisplayName",
       "/sparkdream.season.v1.MsgSetDisplayTitle",
+      "/sparkdream.season.v1.MsgSetProfile",
       "/sparkdream.season.v1.MsgStartQuest",
       "/sparkdream.season.v1.MsgAbandonQuest",
       "/sparkdream.season.v1.MsgClaimQuestReward"

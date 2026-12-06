@@ -487,7 +487,7 @@ func (e *simEnv) ownedName(keepOwner func(simtypes.Account) bool, keepName func(
 
 // --- Random data ---
 
-// fictionalNames are the generic names simulated handles and display names
+// fictionalNames are the generic names simulated handles
 // draw from.
 var fictionalNames = []string{"phoenix", "aurora", "zenith", "nebula", "cascade", "ember", "horizon", "prism"}
 
@@ -562,20 +562,6 @@ func normalize(s string) string {
 // randomData returns random name metadata (well under MaxNameDataLen).
 func randomData(r *rand.Rand) string {
 	return fmt.Sprintf("ipfs://%s", randomLowerAlnum(r, 10+r.Intn(40)))
-}
-
-// randomDisplayName returns a valid display name (ASCII, NFC, no edge
-// whitespace, 1-32 code points).
-func randomDisplayName(r *rand.Rand) string {
-	stem := fictionalNames[r.Intn(len(fictionalNames))]
-	switch r.Intn(3) {
-	case 0:
-		return stem
-	case 1:
-		return fmt.Sprintf("%s %d", stem, r.Intn(1000))
-	default:
-		return fmt.Sprintf("%s of %s", stem, fictionalNames[r.Intn(len(fictionalNames))])
-	}
 }
 
 // randomReason returns a short dispute or contest reason.

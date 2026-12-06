@@ -890,8 +890,8 @@ type QueryClient interface {
 	GetDispute(ctx context.Context, in *QueryGetDisputeRequest, opts ...grpc.CallOption) (*QueryGetDisputeResponse, error)
 	// ListDispute defines the ListDispute RPC.
 	ListDispute(ctx context.Context, in *QueryAllDisputeRequest, opts ...grpc.CallOption) (*QueryAllDisputeResponse, error)
-	// GetOwnerInfo returns the OwnerInfo (primary_name, display_name,
-	// last_active_time) for an address. Works for any address, including
+	// GetOwnerInfo returns the OwnerInfo (primary_name, last_active_time)
+	// for an address. Works for any address, including
 	// ones that never registered a handle.
 	GetOwnerInfo(ctx context.Context, in *QueryGetOwnerInfoRequest, opts ...grpc.CallOption) (*QueryGetOwnerInfoResponse, error)
 	// Targets returns the list of names where the given address is the
@@ -994,8 +994,8 @@ type QueryServer interface {
 	GetDispute(context.Context, *QueryGetDisputeRequest) (*QueryGetDisputeResponse, error)
 	// ListDispute defines the ListDispute RPC.
 	ListDispute(context.Context, *QueryAllDisputeRequest) (*QueryAllDisputeResponse, error)
-	// GetOwnerInfo returns the OwnerInfo (primary_name, display_name,
-	// last_active_time) for an address. Works for any address, including
+	// GetOwnerInfo returns the OwnerInfo (primary_name, last_active_time)
+	// for an address. Works for any address, including
 	// ones that never registered a handle.
 	GetOwnerInfo(context.Context, *QueryGetOwnerInfoRequest) (*QueryGetOwnerInfoResponse, error)
 	// Targets returns the list of names where the given address is the

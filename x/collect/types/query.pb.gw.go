@@ -2824,7 +2824,7 @@ var (
 
 	pattern_Query_Endorsement_0 = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 2, 3, 1, 0, 4, 1, 5, 4}, []string{"sparkdream", "collect", "v1", "endorsement", "collection_id"}, "", runtime.AssumeColonVerbOpt(false)))
 
-	pattern_Query_CollectionsByContent_0 = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 2, 3, 1, 0, 4, 1, 5, 4, 1, 0, 4, 1, 5, 5, 1, 0, 4, 1, 5, 6}, []string{"sparkdream", "collect", "v1", "collections_by_content", "module", "entity_type", "entity_id"}, "", runtime.AssumeColonVerbOpt(false)))
+	pattern_Query_CollectionsByContent_0 = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 2, 3, 1, 0, 4, 1, 5, 4, 1, 0, 4, 1, 5, 5, 3, 0, 4, 1, 5, 6}, []string{"sparkdream", "collect", "v1", "collections_by_content", "module", "entity_type", "entity_id"}, "", runtime.AssumeColonVerbOpt(false)))
 
 	pattern_Query_CollectionConviction_0 = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 2, 3, 1, 0, 4, 1, 5, 4}, []string{"sparkdream", "collect", "v1", "collection_conviction", "collection_id"}, "", runtime.AssumeColonVerbOpt(false)))
 

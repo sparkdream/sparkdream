@@ -63,7 +63,14 @@ func (e *simEnv) buildExec(g types.Grant) (*types.MsgExecSession, sdk.Coins, str
 		if !ok || !e.globallyAllowed(t) {
 			continue
 		}
-		inners = append(inners, build(e, g.Granter))
+		// Keep only what the granter may send: a granter who is not an
+		// active member has no display name, and picking that message
+		// would waste the exec when the key also allows another one.
+		inner := build(e, g.Granter)
+		if e.dryRun(inner) != nil {
+			continue
+		}
+		inners = append(inners, inner)
 	}
 	inner, ok := pick(e.r, inners)
 	// A self-revoke key revokes one of the granter's grants half the time.

@@ -319,6 +319,9 @@ func (k Keeper) PruneExpiredPosts(ctx context.Context, now int64) error {
 			if err := k.removePoll(ctx, postID); err != nil {
 				sdk.UnwrapSDKContext(ctx).Logger().Error("PruneExpiredPosts: removePoll failed", "post_id", postID, "err", err)
 			}
+			if err := k.removeSubjectIndex(ctx, post); err != nil {
+				sdk.UnwrapSDKContext(ctx).Logger().Error("PruneExpiredPosts: removeSubjectIndex failed", "post_id", postID, "err", err)
+			}
 		}
 		if removeErr := k.Post.Remove(ctx, postID); removeErr != nil {
 			sdkCtx.Logger().Error("failed to remove expired post", "post_id", postID, "error", removeErr)
@@ -550,6 +553,9 @@ func (k Keeper) softDeleteHiddenPost(ctx context.Context, postID uint64, post ty
 		// The thread's poll goes with it.
 		if err := k.removePoll(ctx, post.PostId); err != nil {
 			sdk.UnwrapSDKContext(ctx).Logger().Error("softDeleteHiddenPost: removePoll failed", "post_id", post.PostId, "err", err)
+		}
+		if err := k.removeSubjectIndex(ctx, post); err != nil {
+			sdk.UnwrapSDKContext(ctx).Logger().Error("softDeleteHiddenPost: removeSubjectIndex failed", "post_id", post.PostId, "err", err)
 		}
 	}
 	return nil

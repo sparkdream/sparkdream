@@ -1,11 +1,10 @@
 package forum
 
 import (
-	"math/rand"
-
 	"github.com/cosmos/cosmos-sdk/types/module"
 	simtypes "github.com/cosmos/cosmos-sdk/types/simulation"
 	"github.com/cosmos/cosmos-sdk/x/simulation"
+	"math/rand"
 
 	forumsimulation "sparkdream/x/forum/simulation"
 	"sparkdream/x/forum/types"
@@ -622,6 +621,51 @@ func (am AppModule) WeightedOperations(simState module.SimulationState) []simtyp
 	operations = append(operations, simulation.NewWeightedOperation(
 		weightMsgCancelPoll,
 		forumsimulation.SimulateMsgCancelPoll(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgSetThreadSubjects          = "op_weight_msg_forum"
+		defaultWeightMsgSetThreadSubjects int = 100
+	)
+
+	var weightMsgSetThreadSubjects int
+	simState.AppParams.GetOrGenerate(opWeightMsgSetThreadSubjects, &weightMsgSetThreadSubjects, nil,
+		func(_ *rand.Rand) {
+			weightMsgSetThreadSubjects = defaultWeightMsgSetThreadSubjects
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgSetThreadSubjects,
+		forumsimulation.SimulateMsgSetThreadSubjects(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgPinDiscussion          = "op_weight_msg_forum"
+		defaultWeightMsgPinDiscussion int = 100
+	)
+
+	var weightMsgPinDiscussion int
+	simState.AppParams.GetOrGenerate(opWeightMsgPinDiscussion, &weightMsgPinDiscussion, nil,
+		func(_ *rand.Rand) {
+			weightMsgPinDiscussion = defaultWeightMsgPinDiscussion
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgPinDiscussion,
+		forumsimulation.SimulateMsgPinDiscussion(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgUnpinDiscussion          = "op_weight_msg_forum"
+		defaultWeightMsgUnpinDiscussion int = 100
+	)
+
+	var weightMsgUnpinDiscussion int
+	simState.AppParams.GetOrGenerate(opWeightMsgUnpinDiscussion, &weightMsgUnpinDiscussion, nil,
+		func(_ *rand.Rand) {
+			weightMsgUnpinDiscussion = defaultWeightMsgUnpinDiscussion
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgUnpinDiscussion,
+		forumsimulation.SimulateMsgUnpinDiscussion(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
 	))
 
 	return operations

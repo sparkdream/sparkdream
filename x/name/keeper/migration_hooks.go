@@ -14,8 +14,8 @@ import (
 // MigrationHooks implements x/rep's MemberMigrationHooks for x/name
 // (member-key-migration plan §8, name row). Names are identity, so they
 // move eagerly: every name the old address owns (at most
-// MaxNamesPerAddress), its OwnerInfo with primary_name, display_name and
-// the scavenging clock, and every name whose target is the old address.
+// MaxNamesPerAddress), its OwnerInfo with primary_name and the
+// scavenging clock, and every name whose target is the old address.
 type MigrationHooks struct {
 	k *Keeper
 }
@@ -30,7 +30,7 @@ var _ reptypes.MemberMigrationHooks = MigrationHooks{}
 // BeforeMemberMigration refuses a KEY migration while the old address owns a
 // name under an ACTIVE dispute (the owner settles it first; a resolved
 // dispute record is history and never blocks), and refuses a target that
-// already owns names or has an owner record beyond a bare display name
+// already owns names or has an owner record that names a primary
 // (freshness, plan §7.1).
 //
 // On the RECOVERY and COUNCIL paths an active dispute does not veto: the
@@ -42,9 +42,9 @@ var _ reptypes.MemberMigrationHooks = MigrationHooks{}
 func (h MigrationHooks) BeforeMemberMigration(ctx context.Context, from, to sdk.AccAddress, path reptypes.MigrationPath) error {
 	k := h.k
 	fromStr, toStr := from.String(), to.String()
-	// A display-name-only OwnerInfo (MsgSetDisplayName needs no names and
-	// no membership) still counts as fresh: refusing it would let a
-	// recovery key that once set a display name block its own migration.
+	// An OwnerInfo without a primary name (an activity timestamp left
+	// behind after its names moved on) still counts as fresh: refusing it
+	// would let a stray record block a recovery key's own migration.
 	if info, err := k.Owners.Get(ctx, toStr); err == nil && info.PrimaryName != "" {
 		return fmt.Errorf("x/name: %s already has an owner record", toStr)
 	}

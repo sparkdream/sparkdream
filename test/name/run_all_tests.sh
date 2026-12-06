@@ -12,7 +12,6 @@
 #   ./run_all_tests.sh --no-registration  # Skip name registration test
 #   ./run_all_tests.sh --no-primary       # Skip primary-name test
 #   ./run_all_tests.sh --no-target        # Skip target & transfer test
-#   ./run_all_tests.sh --no-display       # Skip display-name test
 #   ./run_all_tests.sh --no-dispute       # Skip dispute resolution test
 #   ./run_all_tests.sh --no-params        # Skip operational params test
 #   ./run_all_tests.sh --save-setup       # Run setup, save chain state, exit
@@ -46,7 +45,6 @@ RUN_GENESIS=true
 RUN_REGISTRATION=true
 RUN_PRIMARY=true
 RUN_TARGET=true
-RUN_DISPLAY=true
 RUN_DISPUTE=true
 RUN_PARAMS=true
 SAVE_SETUP=false
@@ -70,9 +68,6 @@ for arg in "$@"; do
         --no-target)
             RUN_TARGET=false
             ;;
-        --no-display)
-            RUN_DISPLAY=false
-            ;;
         --no-dispute)
             RUN_DISPUTE=false
             ;;
@@ -84,7 +79,6 @@ for arg in "$@"; do
             RUN_REGISTRATION=false
             RUN_PRIMARY=false
             RUN_TARGET=false
-            RUN_DISPLAY=false
             RUN_DISPUTE=false
             RUN_PARAMS=false
             ;;
@@ -95,7 +89,6 @@ for arg in "$@"; do
             RUN_REGISTRATION=false
             RUN_PRIMARY=false
             RUN_TARGET=false
-            RUN_DISPLAY=false
             RUN_DISPUTE=false
             RUN_PARAMS=false
             ;;
@@ -108,7 +101,6 @@ for arg in "$@"; do
             RUN_REGISTRATION=false
             RUN_PRIMARY=false
             RUN_TARGET=false
-            RUN_DISPLAY=false
             RUN_DISPUTE=false
             RUN_PARAMS=false
             ;;
@@ -124,7 +116,6 @@ for arg in "$@"; do
             echo "  --no-registration     Skip name_registration_test.sh"
             echo "  --no-primary          Skip primary_name_test.sh"
             echo "  --no-target           Skip target_and_transfer_test.sh"
-            echo "  --no-display          Skip display_name_test.sh"
             echo "  --no-dispute          Skip dispute_resolution_test.sh"
             echo "  --no-params           Skip operational_params_test.sh"
             echo "  --only-setup          Run only setup (skip all tests)"
@@ -392,13 +383,6 @@ if [ "$RUN_TARGET" = true ]; then
     run_test "Target & Transfer"          "target_and_transfer_test.sh"
 else
     echo "Skipping target/transfer test (--no-target)"
-    echo ""
-fi
-
-if [ "$RUN_DISPLAY" = true ]; then
-    run_test "Display Name"               "display_name_test.sh"
-else
-    echo "Skipping display-name test (--no-display)"
     echo ""
 fi
 

@@ -74,6 +74,7 @@ func (k msgServer) OpenPoll(ctx context.Context, msg *types.MsgOpenPoll) (*types
 		Content:     msg.Content,
 		Tags:        msg.Tags,
 		ContentType: msg.ContentType,
+		Subjects:    msg.Subjects,
 	})
 	if err != nil {
 		return nil, err

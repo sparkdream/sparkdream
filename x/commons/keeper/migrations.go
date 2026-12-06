@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 
 	"cosmossdk.io/collections"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
+	commontypes "sparkdream/x/common/types"
 	"sparkdream/x/commons/types"
 )
 
@@ -326,7 +329,8 @@ var UnusableGrants = []UnusableGrant{
 // Operations Committees the one they did not hold. A body that does not
 // exist is skipped; an entry already there is kept and not added twice.
 //
-// It also takes away UnusableGrants.
+// It also takes away UnusableGrants, and takes the messages the chain no
+// longer has out of stored proposals (removeRetiredProposalMessages).
 func (k Keeper) MigrateV5ToV6(ctx context.Context) error {
 	for _, grant := range UnusableGrants {
 		if err := k.revokeMessage(ctx, grant.Group, grant.Msg); err != nil {
@@ -348,7 +352,7 @@ func (k Keeper) MigrateV5ToV6(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return k.removeRetiredProposalMessages(ctx)
 }
 
 // backfillMarketTargetPolicies tags every Confidence Vote market still open
@@ -504,4 +508,79 @@ func (k Keeper) grantMessages(ctx context.Context, policy string, msgs []string)
 		}
 	}
 	return k.PolicyPermissions.Set(ctx, policy, perms)
+}
+
+// retiredMessageReason is the failed_reason of a proposal the v5 -> v6
+// migration closed.
+const retiredMessageReason = "carried a message removed from the chain by an upgrade"
+
+// removeRetiredProposalMessages, part of MigrateV5ToV6, takes the messages
+// the chain no longer has (commontypes.RetiredMsgTypeURLs) out of every stored proposal. A record
+// that carries one decodes from the store but no longer marshals to JSON,
+// which would fail the proposal queries that return it and a genesis export.
+// A message that wraps a removed one (commontypes.CarriesRetiredMsg) goes
+// with it.
+//
+// Proposals are a permanent record, so the proposal stays and only the
+// unreadable message goes; the proposal_retired_messages_removed event names
+// what was removed. A proposal that was still open (voting, or accepted and
+// not yet executed) is closed FAILED: what its voters decided on can no
+// longer run, and the rest of it must not run alone. One that was voting
+// keeps its count as it stood (Proposal.result), like every other path out
+// of SUBMITTED.
+func (k Keeper) removeRetiredProposalMessages(ctx context.Context) error {
+	var affected []types.Proposal
+	err := k.Proposals.Walk(ctx, nil, func(_ uint64, p types.Proposal) (bool, error) {
+		for _, m := range p.Messages {
+			if commontypes.CarriesRetiredMsg(m, k.cdc.InterfaceRegistry()) {
+				affected = append(affected, p)
+				break
+			}
+		}
+		return false, nil
+	})
+	if err != nil {
+		return err
+	}
+	sdkCtx := sdk.UnwrapSDKContext(ctx)
+	for _, p := range affected {
+		before := p.Status
+		open := before == types.ProposalStatus_PROPOSAL_STATUS_SUBMITTED ||
+			before == types.ProposalStatus_PROPOSAL_STATUS_ACCEPTED
+		if open {
+			// The queue entry is keyed by the status the proposal has now.
+			if err := k.dequeueProposal(ctx, p); err != nil {
+				return err
+			}
+			if before == types.ProposalStatus_PROPOSAL_STATUS_SUBMITTED {
+				// Nothing to keep when the vote cannot be counted.
+				if eval, err := k.checkThreshold(ctx, p); err == nil {
+					p.Result = k.proposalResult(ctx, eval)
+				}
+				k.dropProposalVoterTree(ctx, p.Id)
+			}
+			p.Status = types.ProposalStatus_PROPOSAL_STATUS_FAILED
+			p.FailedReason = retiredMessageReason
+		}
+		var removed []string
+		kept := p.Messages[:0:0]
+		for _, m := range p.Messages {
+			if commontypes.CarriesRetiredMsg(m, k.cdc.InterfaceRegistry()) {
+				removed = append(removed, m.TypeUrl)
+				continue
+			}
+			kept = append(kept, m)
+		}
+		p.Messages = kept
+		if err := k.Proposals.Set(ctx, p.Id, p); err != nil {
+			return err
+		}
+		sdkCtx.EventManager().EmitEvent(sdk.NewEvent("proposal_retired_messages_removed",
+			sdk.NewAttribute("proposal_id", strconv.FormatUint(p.Id, 10)),
+			sdk.NewAttribute("removed", strings.Join(removed, ",")),
+			sdk.NewAttribute("status_before", before.String()),
+			sdk.NewAttribute("status", p.Status.String()),
+		))
+	}
+	return nil
 }

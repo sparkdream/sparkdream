@@ -72,11 +72,6 @@ func (h MigrationHooks) AfterMemberMigration(ctx context.Context, from, to sdk.A
 		if err := k.MemberProfile.Set(ctx, toStr, profile); err != nil {
 			return err
 		}
-		if profile.Username != "" {
-			if err := k.UsernameOwner.Set(ctx, strings.ToLower(profile.Username), toStr); err != nil {
-				return err
-			}
-		}
 	}
 	if reg, err := k.MemberRegistration.Get(ctx, fromStr); err == nil {
 		if err := k.MemberRegistration.Remove(ctx, fromStr); err != nil {

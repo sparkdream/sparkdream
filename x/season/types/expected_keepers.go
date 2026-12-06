@@ -123,6 +123,10 @@ type NameKeeper interface {
 	// ClaimName atomically checks availability and registers a name,
 	// preventing TOCTOU races within the same block.
 	ClaimName(ctx context.Context, name string, owner string, data string) error
+
+	// PrimaryNameOf returns the primary name an address shows, "" when it
+	// has none (Query/Profile).
+	PrimaryNameOf(ctx context.Context, addr string) string
 }
 
 // BlogKeeper defines the expected interface for the x/blog module.
@@ -136,6 +140,9 @@ type BlogKeeper interface {
 	// LivePost: creator and creation time (unix seconds) of a post that
 	// exists and is ACTIVE (not hidden or deleted), from one read.
 	LivePost(ctx context.Context, id uint64) (author string, createdAt int64, live bool)
+	// SetPostProfileBio marks or unmarks a post as its creator's profile
+	// bio, so clients can leave bios out of post feeds.
+	SetPostProfileBio(ctx context.Context, id uint64, on bool) error
 }
 
 // ForumKeeper defines the expected interface for the x/forum module.
@@ -157,6 +164,9 @@ type CollectKeeper interface {
 	// LiveCollection returns the owner and creation block height of an
 	// ACTIVE collection.
 	LiveCollection(ctx context.Context, id uint64) (string, int64, bool)
+	// ProfileLinksCollection returns the owner of a collection a profile
+	// may show as links: ACTIVE, public, not encrypted, no collaborators.
+	ProfileLinksCollection(ctx context.Context, id uint64) (owner string, ok bool)
 }
 
 // ArtifactKeeper defines the expected interface for the x/artifact module:
@@ -167,6 +177,9 @@ type ArtifactKeeper interface {
 	// ImpactCertificateInfo returns the creator and creation time (unix
 	// seconds) of a visible impact certificate (SEA-30).
 	ImpactCertificateInfo(ctx context.Context, classID, editionID uint64) (creator string, createdAt int64, ok bool)
+	// AvatarToken returns the owner of a token a profile may show as an
+	// avatar: a visible token of a visible single-token class.
+	AvatarToken(ctx context.Context, classID, tokenID uint64) (owner string, ok bool)
 }
 
 // CommonsKeeper defines the expected interface for the x/commons module.

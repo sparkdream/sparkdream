@@ -18,6 +18,94 @@ func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
 	ir.RegisterRoute(types.ModuleName, "category-root-index", CategoryRootIndexInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "hide-record-consistency", HideRecordConsistencyInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "poll-consistency", PollConsistencyInvariant(k))
+	ir.RegisterRoute(types.ModuleName, "discussion-subjects", DiscussionSubjectsInvariant(k))
+}
+
+// DiscussionSubjectsInvariant checks the discussion index and the pinned
+// lists (docs/x-forum-spec.md §19): only thread roots carry subjects, at
+// most MaxThreadSubjects well-formed ones; ThreadsBySubject holds exactly
+// the subjects of every root that is not DELETED, as InitGenesis rebuilds
+// it; a pinned list is keyed by its subject, never empty, within
+// MaxDiscussionPins and names each thread once. Whether a pin still counts
+// is decided on read, so pins of threads that are gone are not a breach.
+func DiscussionSubjectsInvariant(k Keeper) sdk.Invariant {
+	const route = "discussion-subjects"
+	return func(ctx sdk.Context) (string, bool) {
+		var broken int
+		var msg string
+		fail := func(format string, args ...any) {
+			broken++
+			msg += "  " + fmt.Sprintf(format, args...) + "\n"
+		}
+		walkErr := func(what string, err error) (string, bool) {
+			return sdk.FormatInvariant(types.ModuleName, route, fmt.Sprintf("error walking %s: %v", what, err)), true
+		}
+
+		// collections.Pair holds pointers, so it cannot key a map.
+		type entry struct {
+			subject string
+			postID  uint64
+		}
+		want := map[entry]bool{}
+		if err := k.Post.Walk(ctx, nil, func(id uint64, post types.Post) (bool, error) {
+			if len(post.Subjects) == 0 {
+				return false, nil
+			}
+			if post.ParentId != 0 {
+				fail("reply %d carries subjects", id)
+				return false, nil
+			}
+			if err := types.ValidateSubjects(post.Subjects); err != nil {
+				fail("post %d: %v", id, err)
+			}
+			if post.Status != types.PostStatus_POST_STATUS_DELETED {
+				for _, s := range post.Subjects {
+					want[entry{s, id}] = true
+				}
+			}
+			return false, nil
+		}); err != nil {
+			return walkErr("posts", err)
+		}
+		indexed := 0
+		if err := k.ThreadsBySubject.Walk(ctx, nil, func(key collections.Pair[string, uint64]) (bool, error) {
+			indexed++
+			if !want[entry{key.K1(), key.K2()}] {
+				fail("index entry (%s, %d) has no live root carrying the subject", key.K1(), key.K2())
+			}
+			return false, nil
+		}); err != nil {
+			return walkErr("the subject index", err)
+		}
+		if indexed < len(want) {
+			fail("%d subject index entries for %d subjects on live roots", indexed, len(want))
+		}
+
+		if err := k.DiscussionPins.Walk(ctx, nil, func(subject string, pins types.DiscussionPins) (bool, error) {
+			if pins.Subject != subject {
+				fail("pinned list stored under %s names %s", subject, pins.Subject)
+			}
+			if _, _, err := types.ParseSubject(subject); err != nil {
+				fail("pinned list %s: %v", subject, err)
+			}
+			if len(pins.Pins) == 0 || len(pins.Pins) > types.MaxDiscussionPins {
+				fail("pinned list %s holds %d pins", subject, len(pins.Pins))
+			}
+			seen := map[uint64]bool{}
+			for _, pin := range pins.Pins {
+				if seen[pin.PostId] {
+					fail("pinned list %s names post %d twice", subject, pin.PostId)
+				}
+				seen[pin.PostId] = true
+			}
+			return false, nil
+		}); err != nil {
+			return walkErr("the pinned lists", err)
+		}
+
+		return sdk.FormatInvariant(types.ModuleName, route,
+			fmt.Sprintf("%d discussion subject inconsistencies\n%s", broken, msg)), broken > 0
+	}
 }
 
 // PollConsistencyInvariant checks the member poll records against their

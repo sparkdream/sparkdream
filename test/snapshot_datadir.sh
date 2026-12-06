@@ -90,17 +90,22 @@ else
     exit 1
 fi
 
-# Save the module's .test_env with the data. setup_test_accounts.sh writes it
-# beside itself (test/<module>/.test_env) with the addresses of the keys it
-# just created, and the keys live in the copied keyring: the two only match
-# for this one setup run. Left outside the snapshot, a later setup run on
-# another chain home (a parallel suite whose snapshot was stale, for one)
-# overwrites it, and the next restore pairs this keyring with those addresses.
-MODULE_DIR_FOR_ENV="$(dirname "$SNAPSHOT_DIR")"
-if [ -f "$MODULE_DIR_FOR_ENV/.test_env" ]; then
-    cp "$MODULE_DIR_FOR_ENV/.test_env" "$SNAPSHOT_PATH/test_env"
-    echo "  [ OK ] Test environment saved (.test_env)"
+# Save the module's .test_env beside the data. setup_test_accounts.sh writes
+# it with the addresses of the keys it just created, so it only matches the
+# keyring in this copy: a later setup run (another snapshot, a parallel suite
+# that started from genesis) rewrites the file in the module directory, and a
+# restore of this snapshot would then run against the wrong addresses.
+# The module directory is the parent of the snapshots directory.
+MODULE_ENV="$(dirname "$SNAPSHOT_DIR")/.test_env"
+if [ -f "$MODULE_ENV" ]; then
+    if cp "$MODULE_ENV" "$SNAPSHOT_PATH/test_env"; then
+        echo "  [ OK ] Test environment saved (.test_env)"
+    else
+        echo "  [FAIL] Failed to save $MODULE_ENV"
+        exit 1
+    fi
 else
+    # No env for this snapshot: drop one left by an earlier save.
     rm -f "$SNAPSHOT_PATH/test_env"
 fi
 
@@ -192,16 +197,19 @@ PVSTATE
 fi
 
 # Put back the .test_env saved with this snapshot (see snapshot_datadir.sh):
-# its addresses belong to the keyring just restored. The snapshot sits at
-# test/<module>/snapshots/<name>/, so the module dir is two levels up.
-MODULE_ENV="$SCRIPT_DIR/../../.test_env"
+# the one in the module directory may come from a later setup run with other
+# keys. The module directory is two levels up (test/<module>/snapshots/<name>).
+MODULE_DIR="$( cd "$SCRIPT_DIR/../.." && pwd )"
 if [ -f "$SCRIPT_DIR/test_env" ]; then
-    cp "$SCRIPT_DIR/test_env" "$MODULE_ENV"
-    echo "  [ OK ] Test environment restored (.test_env)"
-elif [ -f "$MODULE_ENV" ]; then
-    echo "  [WARN] This snapshot was saved without its .test_env; the one on disk"
-    echo "         may hold addresses from a later setup run. Re-save the snapshot"
-    echo "         (--save-setup) if tests fail on unknown accounts."
+    if cp "$SCRIPT_DIR/test_env" "$MODULE_DIR/.test_env"; then
+        echo "  [ OK ] Test environment restored (.test_env)"
+    else
+        echo "  [FAIL] Failed to restore $MODULE_DIR/.test_env"
+        exit 1
+    fi
+elif [ -f "$MODULE_DIR/setup_test_accounts.sh" ]; then
+    echo "  [WARN] This snapshot holds no test_env (saved before snapshots carried one)."
+    echo "         $MODULE_DIR/.test_env is used as it is and may name other keys; save the snapshot again."
 fi
 
 echo ""

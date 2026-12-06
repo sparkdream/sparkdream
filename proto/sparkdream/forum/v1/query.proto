@@ -9,6 +9,7 @@ import "google/api/annotations.proto";
 import "sparkdream/common/v1/content_type.proto";
 import "sparkdream/forum/v1/archive_metadata.proto";
 import "sparkdream/forum/v1/bounty.proto";
+import "sparkdream/forum/v1/discussion.proto";
 import "sparkdream/forum/v1/hide_record.proto";
 import "sparkdream/forum/v1/params.proto";
 import "sparkdream/forum/v1/poll.proto";
@@ -288,6 +289,15 @@ service Query {
   // through the member's key migrations.
   rpc PollVote(QueryPollVoteRequest) returns (QueryPollVoteResponse) {
     option (google.api.http).get = "/sparkdream/forum/v1/poll_vote/{post_id}/{voter}";
+  }
+
+  // Discussions lists the live threads about a subject (a content reference
+  // such as "rep/initiative/5"): the pinned ones in full, then every thread
+  // in post id order (pagination.reverse for newest first). Empty while the
+  // subject is missing or withheld. The subject is a query parameter because
+  // it contains slashes.
+  rpc Discussions(QueryDiscussionsRequest) returns (QueryDiscussionsResponse) {
+    option (google.api.http).get = "/sparkdream/forum/v1/discussions";
   }
 }
 
@@ -896,4 +906,21 @@ message QueryPollVoteRequest {
 // QueryPollVoteResponse defines the QueryPollVoteResponse message.
 message QueryPollVoteResponse {
   PollVote vote = 1 [(gogoproto.nullable) = false];
+}
+
+// QueryDiscussionsRequest defines the QueryDiscussionsRequest message.
+message QueryDiscussionsRequest {
+  string subject = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// QueryDiscussionsResponse defines the QueryDiscussionsResponse message.
+message QueryDiscussionsResponse {
+  // pinned are the threads the subject's managers pinned that still count,
+  // oldest pin first. Always complete, whatever the page.
+  repeated DiscussionThread pinned = 1 [(gogoproto.nullable) = false];
+  // threads is one page of every live thread about the subject, the pinned
+  // ones included (marked pinned).
+  repeated DiscussionThread threads = 2 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 3;
 }

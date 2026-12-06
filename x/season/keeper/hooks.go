@@ -222,6 +222,9 @@ func (k Keeper) onMemberZeroed(ctx context.Context, member sdk.AccAddress) error
 	profile.VotesCast = 0
 	profile.ForumHelpfulCount = 0
 	profile.InvitationsSuccessful = 0
+	if err := k.clearProfilePointers(ctx, &profile); err != nil {
+		return err
+	}
 	if err := k.MemberProfile.Set(ctx, memberStr, profile); err != nil {
 		return err
 	}

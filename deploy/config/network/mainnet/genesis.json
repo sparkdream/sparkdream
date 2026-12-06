@@ -598,6 +598,7 @@
       "bounty_list": [],
       "curation_pair_cooldown_list": [],
       "curation_season_count_list": [],
+      "discussion_pins": [],
       "hide_record_map": [],
       "params": {
         "accept_proposal_timeout": "172800",
@@ -1630,7 +1631,6 @@
           "season_level": 0,
           "season_xp": 0,
           "unlocked_titles": [],
-          "username": "valya",
           "votes_cast": 0
         },
         {
@@ -1648,7 +1648,6 @@
           "season_level": 0,
           "season_xp": 0,
           "unlocked_titles": [],
-          "username": "cozmonika",
           "votes_cast": 0
         },
         {
@@ -1666,7 +1665,6 @@
           "season_level": 0,
           "season_xp": 0,
           "unlocked_titles": [],
-          "username": "kingofbitchain",
           "votes_cast": 0
         },
         {
@@ -1684,7 +1682,6 @@
           "season_level": 0,
           "season_xp": 0,
           "unlocked_titles": [],
-          "username": "viorika",
           "votes_cast": 0
         },
         {
@@ -1702,7 +1699,6 @@
           "season_level": 0,
           "season_xp": 0,
           "unlocked_titles": [],
-          "username": "uyen",
           "votes_cast": 0
         },
         {
@@ -1720,7 +1716,6 @@
           "season_level": 0,
           "season_xp": 0,
           "unlocked_titles": [],
-          "username": "houri",
           "votes_cast": 0
         },
         {
@@ -1738,7 +1733,6 @@
           "season_level": 0,
           "season_xp": 0,
           "unlocked_titles": [],
-          "username": "gilda",
           "votes_cast": 0
         },
         {
@@ -1756,7 +1750,6 @@
           "season_level": 0,
           "season_xp": 0,
           "unlocked_titles": [],
-          "username": "",
           "votes_cast": 0
         },
         {
@@ -1774,7 +1767,6 @@
           "season_level": 0,
           "season_xp": 0,
           "unlocked_titles": [],
-          "username": "",
           "votes_cast": 0
         }
       ],
@@ -1853,10 +1845,6 @@
         "transition_batch_size": "100",
         "transition_grace_period": "50400",
         "transition_max_retries": 3,
-        "username_change_cooldown_epochs": "30",
-        "username_cost_dream": "10000000",
-        "username_max_length": 20,
-        "username_min_length": 3,
         "vote_xp_record_retention_seasons": 2,
         "xp_forum_marked_helpful": "5",
         "xp_forum_reply_received": "2",
@@ -2090,9 +2078,11 @@
           "/sparkdream.forum.v1.MsgOpenPoll",
           "/sparkdream.forum.v1.MsgVotePoll",
           "/sparkdream.forum.v1.MsgCancelPoll",
+          "/sparkdream.forum.v1.MsgSetThreadSubjects",
+          "/sparkdream.forum.v1.MsgPinDiscussion",
+          "/sparkdream.forum.v1.MsgUnpinDiscussion",
           "/sparkdream.name.v1.MsgSetPrimary",
           "/sparkdream.name.v1.MsgUpdateName",
-          "/sparkdream.name.v1.MsgSetDisplayName",
           "/sparkdream.name.v1.MsgSetTarget",
           "/sparkdream.name.v1.MsgAcceptTarget",
           "/sparkdream.collect.v1.MsgUpvoteContent",
@@ -2111,6 +2101,7 @@
           "/sparkdream.season.v1.MsgDemoteOfficer",
           "/sparkdream.season.v1.MsgSetDisplayName",
           "/sparkdream.season.v1.MsgSetDisplayTitle",
+          "/sparkdream.season.v1.MsgSetProfile",
           "/sparkdream.season.v1.MsgStartQuest",
           "/sparkdream.season.v1.MsgAbandonQuest",
           "/sparkdream.season.v1.MsgClaimQuestReward",
@@ -2193,9 +2184,11 @@
           "/sparkdream.forum.v1.MsgOpenPoll",
           "/sparkdream.forum.v1.MsgVotePoll",
           "/sparkdream.forum.v1.MsgCancelPoll",
+          "/sparkdream.forum.v1.MsgSetThreadSubjects",
+          "/sparkdream.forum.v1.MsgPinDiscussion",
+          "/sparkdream.forum.v1.MsgUnpinDiscussion",
           "/sparkdream.name.v1.MsgSetPrimary",
           "/sparkdream.name.v1.MsgUpdateName",
-          "/sparkdream.name.v1.MsgSetDisplayName",
           "/sparkdream.name.v1.MsgSetTarget",
           "/sparkdream.name.v1.MsgAcceptTarget",
           "/sparkdream.collect.v1.MsgUpvoteContent",
@@ -2214,6 +2207,7 @@
           "/sparkdream.season.v1.MsgDemoteOfficer",
           "/sparkdream.season.v1.MsgSetDisplayName",
           "/sparkdream.season.v1.MsgSetDisplayTitle",
+          "/sparkdream.season.v1.MsgSetProfile",
           "/sparkdream.season.v1.MsgStartQuest",
           "/sparkdream.season.v1.MsgAbandonQuest",
           "/sparkdream.season.v1.MsgClaimQuestReward",

@@ -100,7 +100,7 @@ Key principles:
 | `x/futarchy` | `CreateMarketInternal` (initiated by commons for confidence-vote markets); commons registers as a `FutarchyHooks` consumer for elastic tenure on resolution. Injected directly via depinject |
 | `x/split` | `SetShareByAddress` registers the policy address with the revenue split when a `Group` is created. Injected directly via depinject |
 | `x/shield` | Anonymous proposal and vote routing — the `IsShieldCompatible` adapter advertises `MsgSubmit/AnonymousVoteProposal` to the shield router. No direct keeper dependency |
-| `x/name` | *(optional)* Genesis bootstrap calls `SetDisplayName` and `ClaimName` to seed founding-member display names and reserve canonical handles. Wired post-depinject via `SetNameKeeper`; missing keeper is logged and skipped |
+| `x/name` | *(optional)* Genesis bootstrap calls `ClaimName` and `SetPrimaryName` to reserve the founding members' canonical handles. Wired post-depinject via `SetNameKeeper`; missing keeper is logged and skipped |
 | `x/rep` | *(reverse direction)* `x/rep` reads `IsCommitteeMember`, `IsCouncilAuthorized`, `IsGroupPolicyAddress`, `IsGroupPolicyMember`. `x/commons` does **not** import `x/rep` |
 
 A small set of keepers (`gov`, the message router, `name`) are wired
@@ -312,6 +312,8 @@ member (§6.2a, §6.3) is not in it, although the vote itself stays listed.
 `body_weight` is recorded under either policy type; for a secret ballot it
 is the weight of the voter snapshot. A proposal that closed before results
 were kept has no `result` and is still counted live.
+
+**Messages a release removes (v5 → v6 migration).** A proposal stores its messages as they were submitted. When a release removes a message from the chain (`commontypes.RetiredMsgTypeURLs`), a proposal that carries it could not execute and its record would no longer marshal to JSON, which would fail the proposal queries and a genesis export. Proposals are a permanent record, so the upgrade keeps the proposal and takes only that message out of it (with a message that wraps it, `commontypes.CarriesRetiredMsg`); the `proposal_retired_messages_removed` event names what was removed. A proposal that was still open (SUBMITTED, or ACCEPTED and not executed) is closed FAILED, because the rest of it must not run alone; one that was voting keeps its count as it stood in `result`, like every other path out of SUBMITTED. A closed proposal keeps its status.
 
 A proposal invalidated by a policy change (it closes `VETOED` at its
 deadline) also keeps the count at its deadline. Votes are refused from the
@@ -719,15 +721,13 @@ The voting windows and term durations are fixed across all builds; only the
 *minimum execution period* differs, so the `verify_test_params` helper uses
 that single field as the canary signal.
 
-After the council graph, bootstrap optionally:
+After the council graph, bootstrap optionally reserves canonical handles
+(e.g. `alice` → alice's address) via `nameKeeper.ClaimName` so squatters
+cannot snipe a founder's identity in the open registration window. A founding
+member's `display_name` is membership metadata only; the name they show is
+the one on their x/season profile (seeded in x/season genesis).
 
-- Seeds `OwnerInfo.display_name` for each genesis member via
-  `nameKeeper.SetDisplayName`.
-- Reserves canonical handles (e.g. `alice` → alice's address) via
-  `nameKeeper.ClaimName` so squatters cannot snipe a founder's identity in
-  the open registration window.
-
-Both `name`-keeper hooks are best-effort: a missing `nameKeeper` (e.g. in
+The `name`-keeper hook is best-effort: a missing `nameKeeper` (e.g. in
 unit tests that don't wire it) is logged and skipped.
 
 ---
@@ -1840,8 +1840,8 @@ commons genesis carries no recurring-spend state.
 
 `InitGenesis`:
 
-1. **Bootstrap** — `BootstrapGovernance` (with the optional x/name display
-   names and handles) runs only when `group_map` is empty, i.e. a fresh
+1. **Bootstrap** — `BootstrapGovernance` (with the optional x/name
+   handles) runs only when `group_map` is empty, i.e. a fresh
    launch.
 2. **Restore** — every state object above is written back into its
    collection. Sequences are reset to `next_*_id`. Groups are keyed by

@@ -110,7 +110,9 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		// messages their Operations Committees hold, and all six bodies
 		// may name admins for a project whose creator is no longer an
 		// active member. It also takes away two entries their holders
-		// cannot use (keeper.UnusableGrants).
+		// cannot use (keeper.UnusableGrants), and takes the messages this
+		// release removed from the chain out of stored proposals, closing
+		// the ones still open.
 		if err := cfg.RegisterMigration(types.ModuleName, 5, func(ctx sdk.Context) error {
 			return am.keeper.MigrateV5ToV6(ctx)
 		}); err != nil {

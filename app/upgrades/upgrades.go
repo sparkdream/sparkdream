@@ -274,7 +274,21 @@ var All = []Upgrade{
 	// any member open one. x/shield v3 registers MsgVotePoll as a shielded
 	// operation (nullifier domain 13, scoped to the poll) and x/session v3
 	// admits the three poll messages to the session allowlist, whose
-	// ceiling only an upgrade can raise.
+	// ceiling only an upgrade can raise (and, with them, MsgSetProfile
+	// below).
+	//
+	// Discussion subjects (docs/x-forum-spec.md §19): a thread says what it
+	// is about with content references (Post.subjects, at creation or by
+	// MsgSetThreadSubjects), the forum indexes them for the Discussions
+	// query, and the subject's managers pin threads (MsgPinDiscussion,
+	// MsgUnpinDiscussion). No forum migration: the new Post fields decode
+	// as empty and the two collections use new prefixes in the forum
+	// store. x/session v3 admits the three messages to the session
+	// allowlist with the poll messages. x/collect checks an on-chain
+	// item's reference the same way from this release (canonical
+	// spelling, the content must exist and be shown, unknown kinds
+	// refused; docs/x-collect-spec.md §3.8). Items already stored keep
+	// their reference: the check runs only when one is written.
 	//
 	// Session key grantee accounts (docs/x-session-spec.md §9.5): creating
 	// a session key now creates the grantee's account when it has none, so
@@ -312,6 +326,43 @@ var All = []Upgrade{
 	// entries their holders could never use: the Technical Operations
 	// Committee's MsgVoteProposal and the Ecosystem Operations Committee's
 	// MsgUpdateGroupConfig.
+	//
+	// Profile pointers and the retired season username (docs/x-season-spec.md
+	// "Profile pointers", "Display Name"): a member's profile names a blog
+	// post as their bio, a collection without collaborators as their links
+	// and a single artifact token as their avatar (MsgSetProfile; new
+	// fields on the profile record, unset on existing ones), read through
+	// Query/Profile, which checks each pointer again on every read. x/blog
+	// marks the post a profile names (a new field on the post record,
+	// written only by x/season) and its list queries can leave marked posts
+	// out. MsgSetUsername is gone, with the username fields of the profile
+	// and the four username params (tags reserved): a member's handle is
+	// their x/name primary name. The x/season v3 migration clears the
+	// username index; names claimed as usernames stay in x/name as names
+	// their members own. A node on this binary cannot decode a historical
+	// transaction that carries MsgSetUsername.
+	//
+	// One display name (docs/x-name-spec.md §3.2, docs/x-season-spec.md
+	// "Display Name"): x/name's unmoderated display name is gone
+	// (MsgSetDisplayName there and OwnerInfo.display_name, tag reserved).
+	// The x/name v2 migration rewrites every owner record without the
+	// value (a record written with tag 4 decodes on this binary, which
+	// skips the field) and deletes a record left with no primary name, no
+	// scavengeable mark and no name owned; the x/session v3 migration takes
+	// the message off the session allowlist. x/season's MsgSetDisplayName
+	// now requires an active member (logic only; names already set stay).
+	// A node on this binary cannot decode a historical transaction that
+	// carries x/name's MsgSetDisplayName.
+	//
+	// Stored inner messages of removed types
+	// (commontypes.RetiredMsgTypeURLs: the two messages above): a record
+	// that carries one decodes from the store but no longer marshals to
+	// JSON, which would fail list queries and a genesis export. The
+	// x/session v3 migration deletes such scheduled execs and refunds
+	// their deposits; the x/vault v2 migration deletes such proposals. The
+	// x/commons v6 migration keeps the proposal, a permanent record, and
+	// takes the message out of it; one still voting or awaiting execution
+	// is closed FAILED, so the rest of it never runs alone.
 	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.

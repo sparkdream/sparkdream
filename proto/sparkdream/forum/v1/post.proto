@@ -58,4 +58,15 @@ message Post {
   // body_hash is the sha256 of content exactly as stored (post-encoding,
   // pre-decompression).
   bytes body_hash = 38;
+
+  // subjects are the things a thread is about, as content references such
+  // as "rep/initiative/5" (thread roots only, at most 3). Set at creation
+  // or by the author with MsgSetThreadSubjects; indexed for the Discussions
+  // query. Each is checked when it is added and resolved again on every
+  // read, so a subject that is later hidden or removed needs no cleanup.
+  // See docs/x-forum-spec.md §19.
+  repeated string subjects = 39;
+  // subjects_updated_at is the block time of the last MsgSetThreadSubjects
+  // on this thread (0: the subjects are those it was created with).
+  int64 subjects_updated_at = 40;
 }

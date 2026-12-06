@@ -36,6 +36,9 @@ func (q queryServer) ListPostsByCreator(ctx context.Context, req *types.QueryLis
 		if post.Status == types.PostStatus_POST_STATUS_HIDDEN && !req.IncludeHidden {
 			return posts
 		}
+		if excludedAsBio(req.ExcludeProfileBios, post) {
+			return posts
+		}
 		return append(posts, withholdPostBody(post))
 	}
 

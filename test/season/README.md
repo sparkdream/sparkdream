@@ -19,7 +19,7 @@ This directory contains end-to-end (e2e) integration bash test scripts for the `
 | File | Description |
 |------|-------------|
 | `setup_test_accounts.sh` | Creates and funds test accounts, invites them to x/rep |
-| `profile_test.sh` | Tests display names, usernames, display titles, achievements |
+| `profile_test.sh` | Tests display names, profile pointers (bio, links, avatar), display titles, achievements |
 | `guild_test.sh` | Tests guild creation, joining, leaving, officers, invites |
 | `guild_advanced_test.sh` | Tests kick, transfer founder, dissolve, claim founder |
 | `quest_test.sh` | Tests quest listing, starting, progress, abandoning, completing |
@@ -107,7 +107,7 @@ echo $GUILD_OFFICER_ADDR
 - Get member profile
 - Set display name
 - Display name validation
-- Set username
+- Set profile pointers (bio post, links collection, avatar token) and read them back through `q season profile`
 - Query by display name
 - Query titles and achievements
 

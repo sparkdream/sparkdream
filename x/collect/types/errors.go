@@ -103,7 +103,7 @@ var (
 	ErrFlagReasonTextForbidden = errors.Register(ModuleName, 1265, "reason_text is only accepted with reason OTHER; leave it empty for every other reason")
 
 	// OnChainReference validation errors (1189-1199)
-	ErrInvalidOnChainRef  = errors.Register(ModuleName, 1189, "invalid on-chain reference: unknown entity_type or malformed entity_id")
+	ErrInvalidOnChainRef  = errors.Register(ModuleName, 1189, "invalid on-chain reference: malformed, or a kind of content the chain cannot check")
 	ErrOnChainRefNotFound = errors.Register(ModuleName, 1190, "on-chain referenced content not found")
 
 	// Pinning errors (1214-1219)

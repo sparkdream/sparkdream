@@ -61,7 +61,6 @@ func (am AppModule) WeightedOperations(simState module.SimulationState) []simtyp
 		{"op_weight_msg_register_name", 60, namesimulation.SimulateMsgRegisterName(ak, bk, k, txGen)},
 		{"op_weight_msg_set_primary", 30, namesimulation.SimulateMsgSetPrimary(ak, bk, k, txGen)},
 		{"op_weight_msg_update_name", 30, namesimulation.SimulateMsgUpdateName(ak, bk, k, txGen)},
-		{"op_weight_msg_set_display_name", 30, namesimulation.SimulateMsgSetDisplayName(ak, bk, k, txGen)},
 		{"op_weight_msg_set_target", 25, namesimulation.SimulateMsgSetTarget(ak, bk, k, txGen)},
 		{"op_weight_msg_accept_target", 25, namesimulation.SimulateMsgAcceptTarget(ak, bk, k, txGen)},
 		{"op_weight_msg_transfer_name", 20, namesimulation.SimulateMsgTransferName(ak, bk, k, txGen)},

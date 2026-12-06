@@ -53,9 +53,9 @@ func TestWeightedOperations(t *testing.T) {
 	}
 	ops := am.WeightedOperations(simState)
 	// One operation per user-facing name message (NAM-07): RegisterName,
-	// SetPrimary, UpdateName, SetDisplayName, SetTarget, AcceptTarget,
-	// TransferName, FileDispute, ContestDispute and ResolveDispute.
-	require.Len(t, ops, 10)
+	// SetPrimary, UpdateName, SetTarget, AcceptTarget, TransferName,
+	// FileDispute, ContestDispute and ResolveDispute.
+	require.Len(t, ops, 9)
 }
 
 func TestProposalMsgs(t *testing.T) {

@@ -174,18 +174,16 @@ _snapshot_stale_label() {
 # Decides whether to auto-restore or auto-save based on snapshot presence,
 # and auto-starts the chain when needed for the save path.
 auto_snapshot_pre() {
-    if [ "$AUTO_SNAPSHOT" != "true" ]; then
-        return 0
-    fi
     if [ "$SAVE_SETUP" = "true" ]; then
         # An explicit --save-setup runs against a chain the caller started, so
         # the auto-start path (which extends the season) never ran. Setup alone
         # takes a non-season suite past block 1001: without the extension the
         # snapshot is saved after the rollover has reset every member's
         # reputation. Idempotent, a no-op for the season suite, never fails.
-        if "$BINARY" status &> /dev/null; then
-            ensure_season_horizon "$_AUTO_MODULE"
-        fi
+        ensure_season_horizon "$_AUTO_MODULE"
+        return 0
+    fi
+    if [ "$AUTO_SNAPSHOT" != "true" ]; then
         return 0
     fi
     if [ "$RESTORE_SETUP" = "true" ]; then

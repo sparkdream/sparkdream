@@ -206,7 +206,6 @@ genesis:
       # awarder); first_spark has exactly one holder per chain.
       - address: sprkdrm1jct5shlz26j2qgdeyzj2nwe5e79djprhcgpwrc  # alice
         display_name: "Alice"
-        username: "alice"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -222,7 +221,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm1ctk6qnsg5rf7ddupvkxth8q6h7d49h80vcjgg0  # bob
         display_name: "Bob"
-        username: "bob"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -237,7 +235,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm17tce9p442054fkwl9zrntt7k7h3fs92fcwjxke  # carol
         display_name: "Carol"
-        username: "carol"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -252,7 +249,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm1m6xjdt97j9a67smsy6n6h4vqgdkjy7jm8hvq8x  # dave
         display_name: "Dave"
-        username: "dave"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -267,7 +263,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm1jzxgmcv3xgqlagkfrppaf8jvpvf3lyqpkhljn9  # erin
         display_name: "Erin"
-        username: "erin"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -282,7 +277,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm1tfl0ys2wws5shrfre259drs5llh4ug83ne7q9e  # felix
         display_name: "Felix"
-        username: "felix"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0
@@ -297,7 +291,6 @@ genesis:
         forum_helpful_count: 0
       - address: sprkdrm1kllgzkzvjyq09r8unw4l69wl993u0tex5gd3v0  # gwen
         display_name: "Gwen"
-        username: "gwen"
         display_title: ""
         season_xp: 0
         lifetime_xp: 0

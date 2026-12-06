@@ -26,8 +26,10 @@ service Msg {
   // SetDisplayName defines the SetDisplayName RPC.
   rpc SetDisplayName(MsgSetDisplayName) returns (MsgSetDisplayNameResponse);
 
-  // SetUsername defines the SetUsername RPC.
-  rpc SetUsername(MsgSetUsername) returns (MsgSetUsernameResponse);
+  // SetProfile sets the member's profile pointers: the blog post shown as
+  // their bio, the collection shown as their links and the artifact token
+  // shown as their avatar. The message replaces all three.
+  rpc SetProfile(MsgSetProfile) returns (MsgSetProfileResponse);
 
   // SetDisplayTitle defines the SetDisplayTitle RPC.
   rpc SetDisplayTitle(MsgSetDisplayTitle) returns (MsgSetDisplayTitleResponse);
@@ -191,16 +193,34 @@ message MsgSetDisplayName {
 // MsgSetDisplayNameResponse defines the MsgSetDisplayNameResponse message.
 message MsgSetDisplayNameResponse {}
 
-// MsgSetUsername defines the MsgSetUsername message.
-message MsgSetUsername {
+// MsgSetProfile sets the signer's profile pointers. It replaces all three:
+// a pointer the message leaves unset is cleared. Each pointer must name
+// live content of the signer's own (docs/x-season-spec.md "Profile
+// pointers").
+message MsgSetProfile {
   option (cosmos.msg.v1.signer) = "creator";
-  option (amino.name) = "sparkdream/x/season/MsgSetUsername";
+  option (amino.name) = "sparkdream/x/season/MsgSetProfile";
   string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
-  string username = 2;
+
+  // x/blog post shown as the bio; 0 = none.
+  uint64 bio_post_id = 2;
+
+  // links says whether links_collection_id is set (collection ids start
+  // at 0, so 0 cannot mean "none").
+  bool links = 3;
+
+  // x/collect collection shown as the links: public, owned by the signer,
+  // without collaborators.
+  uint64 links_collection_id = 4;
+
+  // x/artifact token shown as the avatar: a token of a single-token class
+  // the signer owns; class 0 = none.
+  uint64 avatar_class_id = 5;
+  uint64 avatar_token_id = 6;
 }
 
-// MsgSetUsernameResponse defines the MsgSetUsernameResponse message.
-message MsgSetUsernameResponse {}
+// MsgSetProfileResponse defines the MsgSetProfileResponse message.
+message MsgSetProfileResponse {}
 
 // MsgSetDisplayTitle defines the MsgSetDisplayTitle message.
 message MsgSetDisplayTitle {

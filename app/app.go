@@ -320,8 +320,8 @@ func New(
 	// Wire GovKeeper into Commons via adapter (concrete keeper → interface adapter).
 	app.CommonsKeeper.SetGovKeeper(NewGovKeeperAdapter(app.GovKeeper))
 
-	// Wire NameKeeper into Commons so genesis bootstrap can seed
-	// OwnerInfo.display_name for founding members. Late-wired because
+	// Wire NameKeeper into Commons so genesis bootstrap can claim the
+	// founding members' handles. Late-wired because
 	// x/name already depends on x/commons (would cycle otherwise).
 	app.CommonsKeeper.SetNameKeeper(app.NameKeeper)
 
@@ -366,6 +366,10 @@ func New(
 	app.RepKeeper.SetForumKeeper(app.ForumKeeper)
 	app.RepKeeper.SetIdentityKeeper(app.IdentityKeeper)
 	app.ForumKeeper.SetIdentityKeeper(app.IdentityKeeper)
+	// Discussion subjects: the forum asks each content module, through
+	// adapters in discussion_subjects.go, whether a subject is shown and who
+	// manages it.
+	app.wireDiscussionSubjects()
 	app.CommonsKeeper.SetIdentityKeeper(app.IdentityKeeper)
 
 	// Treasury staking: commons reads delegations and validators from

@@ -2,9 +2,9 @@ package keeper
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
+	commontypes "sparkdream/x/common/types"
 	reptypes "sparkdream/x/rep/types"
 	"sparkdream/x/season/types"
 )
@@ -20,13 +20,10 @@ func (k Keeper) ValidateContentRef(ctx context.Context, contentRef string) error
 // parseCanonicalID parses a decimal id and rejects any spelling other than
 // the canonical one (leading zeros, signs), so one piece of content has
 // exactly one ref and the per-season duplicate check cannot be dodged with
-// `blog/post/01` vs `blog/post/1` (SEA-08).
+// `blog/post/01` vs `blog/post/1` (SEA-08). The rule is shared with every
+// other content reference on the chain (commontypes.ParseContentRef).
 func parseCanonicalID(s string) (uint64, bool) {
-	id, err := strconv.ParseUint(s, 10, 64)
-	if err != nil || strconv.FormatUint(id, 10) != s {
-		return 0, false
-	}
-	return id, true
+	return commontypes.ParseCanonicalID(s)
 }
 
 // resolveContentRef validates a content ref and returns the content's author

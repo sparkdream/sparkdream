@@ -279,6 +279,13 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				},
 
 				{
+					RpcMethod:      "Profile",
+					Use:            "profile [address]",
+					Short:          "Show a member's profile: stored record, primary name, trust level and the profile pointers that hold now",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "address"}},
+				},
+
+				{
 					RpcMethod:      "MemberByDisplayName",
 					Use:            "member-by-display-name [display-name]",
 					Short:          "Query member-by-display-name",
@@ -463,10 +470,10 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "name"}},
 				},
 				{
-					RpcMethod:      "SetUsername",
-					Use:            "set-username [username]",
-					Short:          "Send a set-username tx",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "username"}},
+					RpcMethod: "SetProfile",
+					Use:       "set-profile",
+					Short:     "Set your profile pointers: bio (blog post), links (collection) and avatar (artifact token)",
+					Long:      "Replaces all three profile pointers; one left out is cleared. --bio-post-id names a live blog post of yours (0 = none). --links with --links-collection-id names a public collection you own without collaborators (collection ids start at 0, hence the separate --links flag). --avatar-class-id and --avatar-token-id name a token you own in a single-token class (class 0 = none).",
 				},
 				{
 					RpcMethod:      "SetDisplayTitle",

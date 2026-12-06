@@ -64,8 +64,11 @@ message Post {
   uint32 media_flags = 23;                              // OR of common.v1.MediaFlag bits; chain-computed (see Media labels)
   uint32 media_rules_version = 24;                      // Labelling rules version that produced media_flags
   bytes body_hash = 25;                                 // sha256 of body as stored (nil when body is empty)
+  bool profile_bio = 26;                                // True while the creator's x/season profile names this post as their bio (see Profile bios)
 }
 ```
+
+**Profile bios.** A member's x/season profile can name one of their blog posts as their bio (`MsgSetProfile`, [x-season-spec.md](x-season-spec.md) "Profile pointers"). The post stays an ordinary post: edited with `MsgUpdatePost`, moderated, backed, replied to and deleted like any other, and x/blog has no message of its own for it. x/season tells x/blog which post is named (`SetPostProfileBio`, the only writer of `profile_bio`), so that a client can keep bios out of post feeds: every list response carries the flag, and `ListPost`, `ListPostsByCreator` and `ListPostsByTag` take `exclude_profile_bios`. The flag follows the profile's stored pointer and no other state of the post: hiding or deleting the post does not clear it. x/season clears the pointer and the flag when x/rep zeroes the member. The filter is applied after a page is cut, like the skip of hidden posts, so a page can come back shorter than its limit, or empty, while more posts follow: clients page on `pagination.next_key`, never on the page length.
 
 The `initiative_id` field links a blog post to an x/rep initiative for conviction propagation. It is set once at creation via `MsgCreatePost` and cannot be changed. When a post is hidden, the initiative link is removed; when unhidden, it is re-registered. When a post is deleted, the link is permanently removed.
 
@@ -927,14 +930,14 @@ Mirror of `MsgUnpinPost` for replies. Emits `blog.reply.unpinned`.
 |-------|----------|-------|--------|
 | `Params` | `/sparkdream/blog/v1/params` | - | Current Params |
 | `ShowPost` | `/sparkdream/blog/v1/show_post/{id}` | id (uint64) | Post |
-| `ListPost` | `/sparkdream/blog/v1/list_post` | pagination | []Post |
+| `ListPost` | `/sparkdream/blog/v1/list_post` | pagination, exclude_profile_bios | []Post |
 | `ShowReply` | `/sparkdream/blog/v1/show_reply/{id}` | id (uint64) | Reply |
 | `ListReplies` | `/sparkdream/blog/v1/list_replies/{post_id}` | post_id, filters, include_hidden, pagination | []Reply |
 | `ReactionCounts` | `/sparkdream/blog/v1/reaction_counts/{post_id}` | post_id, reply_id | ReactionCounts |
 | `UserReaction` | `/sparkdream/blog/v1/user_reaction/{creator}/{post_id}` | creator, post_id, reply_id | Reaction |
 | `ListReactions` | `/sparkdream/blog/v1/list_reactions/{post_id}` | post_id, reply_id, pagination | []Reaction |
 | `ListReactionsByCreator` | `/sparkdream/blog/v1/list_reactions_by_creator/{creator}` | creator, pagination | []Reaction |
-| `ListPostsByCreator` | `/sparkdream/blog/v1/list_posts_by_creator/{creator}` | creator, include_hidden, pagination | []Post |
+| `ListPostsByCreator` | `/sparkdream/blog/v1/list_posts_by_creator/{creator}` | creator, include_hidden, exclude_profile_bios, pagination | []Post |
 | `ListExpiringContent` | `/sparkdream/blog/v1/list_expiring_content` | expires_before, content_type, pagination | []Post + []Reply |
 | `PostBody` | `/sparkdream/blog/v1/post_body/{id}` | id (uint64) | body, content_type, media_flags, body_hash |
 | `ReplyBody` | `/sparkdream/blog/v1/reply_body/{id}` | id (uint64) | body, content_type, media_flags, body_hash |

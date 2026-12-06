@@ -248,8 +248,10 @@ type stubBlog struct {
 	created map[uint64]int64
 }
 
-func (s stubBlog) HasPost(_ context.Context, id uint64) bool { _, ok := s.authors[id]; return ok }
-func (s stubBlog) HasReply(_ context.Context, _ uint64) bool { return false }
+func (s stubBlog) HasPost(_ context.Context, id uint64) bool             { _, ok := s.authors[id]; return ok }
+func (s stubBlog) HasReply(_ context.Context, _ uint64) bool             { return false }
+func (s stubBlog) SetPostProfileBio(context.Context, uint64, bool) error { return nil }
+
 func (s stubBlog) LivePost(_ context.Context, id uint64) (string, int64, bool) {
 	a, ok := s.authors[id]
 	if !ok || s.hidden[id] {

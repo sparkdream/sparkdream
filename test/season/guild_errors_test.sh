@@ -582,6 +582,43 @@ if [ -n "$ERR_GUILD_ID" ]; then
         wait_for_tx "$TXHASH" > /dev/null 2>&1
     fi
 
+    # A profile needs an active member: alice invites the fresh account and
+    # it accepts, as setup_test_accounts.sh does for the fixture accounts.
+    ALICE_INVITER=$($BINARY keys show alice -a --keyring-backend test 2>/dev/null)
+    REQUIRED_STAKE=$($BINARY query rep required-invitation-stake "$ALICE_INVITER" --output json 2>/dev/null \
+        | jq -r '.required_stake // "100000000"')
+    TX_RES=$($BINARY tx rep invite-member --gas 400000 "$FRESH_ADDR" "$REQUIRED_STAKE" \
+        --from alice --chain-id $CHAIN_ID --keyring-backend test \
+        --fees 5000${BOND_DENOM} -y --output json 2>&1)
+    TXHASH=$(echo "$TX_RES" | jq -r '.txhash')
+    FRESH_INVITATION_ID=""
+    if [ -n "$TXHASH" ] && [ "$TXHASH" != "null" ]; then
+        sleep 6
+        TX_RESULT=$(wait_for_tx "$TXHASH")
+        if check_tx_success "$TX_RESULT"; then
+            FRESH_INVITATION_ID=$(extract_event_value "$TX_RESULT" "create_invitation" "invitation_id")
+        else
+            echo "  invite-member failed: $(echo "$TX_RESULT" | jq -r '.raw_log // "unknown"')"
+        fi
+    fi
+    if [ -n "$FRESH_INVITATION_ID" ]; then
+        TX_RES=$($BINARY tx rep accept-invitation --gas 400000 "$FRESH_INVITATION_ID" CC0-1.0 \
+            --from "$FRESH_KEY" --chain-id $CHAIN_ID --keyring-backend test \
+            --fees 5000${BOND_DENOM} -y --output json 2>&1)
+        TXHASH=$(echo "$TX_RES" | jq -r '.txhash')
+        if [ -n "$TXHASH" ] && [ "$TXHASH" != "null" ]; then
+            sleep 6
+            TX_RESULT=$(wait_for_tx "$TXHASH")
+            if check_tx_success "$TX_RESULT"; then
+                echo "  $FRESH_KEY is now a member"
+            else
+                echo "  accept-invitation failed: $(echo "$TX_RESULT" | jq -r '.raw_log // "unknown"')"
+            fi
+        fi
+    else
+        echo "  Could not invite $FRESH_KEY: the join below will fail on the missing profile"
+    fi
+
     # Create member profile for fresh account
     ensure_member_profile "$FRESH_KEY"
 

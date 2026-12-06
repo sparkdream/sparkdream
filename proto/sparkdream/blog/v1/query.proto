@@ -119,6 +119,12 @@ message QueryShowPostResponse {
 // QueryListPostRequest defines the QueryListPostRequest message.
 message QueryListPostRequest {
   cosmos.base.query.v1beta1.PageRequest pagination = 1;
+  // exclude_profile_bios leaves out posts that are a member's profile bio
+  // (Post.profile_bio).
+  // The filter is applied after the page is cut, like the skip of hidden
+  // posts: a page can come back shorter than its limit, or empty, while more
+  // posts follow. Page on pagination.next_key, never on the page length.
+  bool exclude_profile_bios = 2;
 }
 
 // QueryListPostResponse defines the QueryListPostResponse message.
@@ -157,6 +163,11 @@ message QueryListPostsByCreatorRequest {
   string creator = 1;
   cosmos.base.query.v1beta1.PageRequest pagination = 2;
   bool include_hidden = 3;
+  // exclude_profile_bios leaves out the creator's profile bio post.
+  // The filter is applied after the page is cut, like the skip of hidden
+  // posts: a page can come back shorter than its limit, or empty, while more
+  // posts follow. Page on pagination.next_key, never on the page length.
+  bool exclude_profile_bios = 4;
 }
 
 // QueryListPostsByCreatorResponse defines the QueryListPostsByCreatorResponse message.
@@ -231,6 +242,11 @@ message QueryListExpiringContentResponse {
 message QueryListPostsByTagRequest {
   string tag = 1;
   cosmos.base.query.v1beta1.PageRequest pagination = 2;
+  // exclude_profile_bios leaves out posts that are a member's profile bio.
+  // The filter is applied after the page is cut, like the skip of hidden
+  // posts: a page can come back shorter than its limit, or empty, while more
+  // posts follow. Page on pagination.next_key, never on the page length.
+  bool exclude_profile_bios = 3;
 }
 
 // QueryListPostsByTagResponse defines the QueryListPostsByTagResponse message.
