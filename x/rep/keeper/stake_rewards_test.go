@@ -131,7 +131,7 @@ func TestGetPendingStakingRewards_Project(t *testing.T) {
 		"Rewards Project",
 		"Description",
 		[]string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		types.ProjectCategoryInfrastructure,
 		"technical",
 		math.NewInt(1000),
 		math.NewInt(100),
@@ -191,7 +191,7 @@ func TestClaimStakingRewards_Success(t *testing.T) {
 		"Claim Project",
 		"Description",
 		[]string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		types.ProjectCategoryInfrastructure,
 		"technical",
 		math.NewInt(1000),
 		math.NewInt(100),
@@ -251,7 +251,7 @@ func TestClaimStakingRewards_NotStakeOwner(t *testing.T) {
 	projectID, err := k.CreateProject(
 		f.ctx, sdk.AccAddress([]byte("proj_notowner_creat_")),
 		"Project", "Desc", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(1000), math.NewInt(100),
 		false,
 	)
@@ -300,7 +300,7 @@ func TestClaimStakingRewards_ZeroRewards(t *testing.T) {
 	projectID, err := k.CreateProject(
 		f.ctx, sdk.AccAddress([]byte("proj_zero_creator___")),
 		"Project", "Desc", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(1000), math.NewInt(100),
 		false,
 	)
@@ -362,7 +362,7 @@ func TestCompoundStakingRewards_SeasonalPoolTypesRejected(t *testing.T) {
 	projectID, err := k.CreateProject(
 		f.ctx, sdk.AccAddress([]byte("proj_cmp_reject_crt_")),
 		"Project", "Desc", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(1000), math.NewInt(100),
 		false,
 	)
@@ -475,7 +475,7 @@ func TestCompoundStakingRewards_NotStakeOwner(t *testing.T) {
 	projectID, err := k.CreateProject(
 		f.ctx, sdk.AccAddress([]byte("proj_cmpnotowncrt___")),
 		"Project", "Desc", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(1000), math.NewInt(100),
 		false,
 	)
@@ -514,7 +514,7 @@ func TestCompoundStakingRewards_ZeroRewards(t *testing.T) {
 	projectID, err := k.CreateProject(
 		f.ctx, sdk.AccAddress([]byte("proj_cmpzero_creat__")),
 		"Project", "Desc", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(1000), math.NewInt(100),
 		false,
 	)

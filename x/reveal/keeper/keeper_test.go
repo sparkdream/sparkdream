@@ -99,7 +99,7 @@ type mockRepKeeper struct {
 	burnLockedDREAMFn  func(ctx context.Context, addr sdk.AccAddress, amount math.Int) error
 	addReputationFn    func(ctx context.Context, memberAddr sdk.AccAddress, tag string, amount math.LegacyDec) error
 	deductReputationFn func(ctx context.Context, memberAddr sdk.AccAddress, tag string, amount math.LegacyDec) error
-	createProjectFn    func(ctx context.Context, creator sdk.AccAddress, name, description string, tags []string, category reptypes.ProjectCategory, council string, requestedBudget, requestedSpark math.Int) (uint64, error)
+	createProjectFn    func(ctx context.Context, creator sdk.AccAddress, name, description string, tags []string, category string, council string, requestedBudget, requestedSpark math.Int) (uint64, error)
 }
 
 // Alias contract defaults: no migrations in unit tests.
@@ -198,7 +198,7 @@ func (m *mockRepKeeper) DeductReputation(ctx context.Context, memberAddr sdk.Acc
 	return nil
 }
 
-func (m *mockRepKeeper) CreateProject(ctx context.Context, creator sdk.AccAddress, name, description string, tags []string, category reptypes.ProjectCategory, council string, requestedBudget, requestedSpark math.Int, permissionless bool) (uint64, error) {
+func (m *mockRepKeeper) CreateProject(ctx context.Context, creator sdk.AccAddress, name, description string, tags []string, category string, council string, requestedBudget, requestedSpark math.Int, permissionless bool) (uint64, error) {
 	if m.createProjectFn != nil {
 		return m.createProjectFn(ctx, creator, name, description, tags, category, council, requestedBudget, requestedSpark)
 	}

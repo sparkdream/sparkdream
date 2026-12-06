@@ -244,6 +244,13 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			// its Operations Committee; with approved_spark the SPARK is
 			// escrowed from this treasury, inside MaxSpendPerEpoch.
 			"/sparkdream.rep.v1.MsgApproveProjectBudget",
+			// The rest of project management, as its Operations Committee
+			// holds it (ProjectManagementMsgs): cancel and complete a
+			// project of this council, and name admins for one whose
+			// creator is no longer an active member.
+			"/sparkdream.rep.v1.MsgCancelProject",
+			"/sparkdream.rep.v1.MsgCompleteProject",
+			"/sparkdream.rep.v1.MsgSetProjectAdmins",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
 			"/sparkdream.commons.v1.MsgUpdateGroupConfig",
@@ -363,6 +370,13 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			// its Operations Committee; with approved_spark the SPARK is
 			// escrowed from this treasury, inside MaxSpendPerEpoch.
 			"/sparkdream.rep.v1.MsgApproveProjectBudget",
+			// The rest of project management, as its Operations Committee
+			// holds it (ProjectManagementMsgs): cancel and complete a
+			// project of this council, and name admins for one whose
+			// creator is no longer an active member.
+			"/sparkdream.rep.v1.MsgCancelProject",
+			"/sparkdream.rep.v1.MsgCompleteProject",
+			"/sparkdream.rep.v1.MsgSetProjectAdmins",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
 			"/sparkdream.commons.v1.MsgUpdateGroupConfig",
@@ -424,11 +438,13 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.rep.v1.MsgReclaimSponsorship",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
-			"/sparkdream.commons.v1.MsgVoteProposal",
 			"/sparkdream.commons.v1.MsgUpdateGroupMembers",
 			"/sparkdream.rep.v1.MsgApproveProjectBudget",
 			"/sparkdream.rep.v1.MsgCancelProject",
 			"/sparkdream.rep.v1.MsgCompleteProject",
+			// Naming admins for a project whose creator is no longer an
+			// active member (ProjectRecoveryMsg).
+			"/sparkdream.rep.v1.MsgSetProjectAdmins",
 			// Controller of x/service operators (for the Technical
 			// committee, the chain archivers: deploy/docs/archival-strategy.md).
 			// A controller answers a report with MsgResolveReport (dismiss,
@@ -525,6 +541,13 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			// its Operations Committee; with approved_spark the SPARK is
 			// escrowed from this treasury, inside MaxSpendPerEpoch.
 			"/sparkdream.rep.v1.MsgApproveProjectBudget",
+			// The rest of project management, as its Operations Committee
+			// holds it (ProjectManagementMsgs): cancel and complete a
+			// project of this council, and name admins for one whose
+			// creator is no longer an active member.
+			"/sparkdream.rep.v1.MsgCancelProject",
+			"/sparkdream.rep.v1.MsgCompleteProject",
+			"/sparkdream.rep.v1.MsgSetProjectAdmins",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
 			"/sparkdream.commons.v1.MsgUpdateGroupConfig",
@@ -583,11 +606,13 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.rep.v1.MsgReclaimSponsorship",
 			"/sparkdream.commons.v1.MsgScheduleRecurringSpend",
 			"/sparkdream.commons.v1.MsgCancelRecurringSpend",
-			"/sparkdream.commons.v1.MsgUpdateGroupConfig",
 			"/sparkdream.commons.v1.MsgUpdateGroupMembers",
 			"/sparkdream.rep.v1.MsgApproveProjectBudget",
 			"/sparkdream.rep.v1.MsgCancelProject",
 			"/sparkdream.rep.v1.MsgCompleteProject",
+			// Naming admins for a project whose creator is no longer an
+			// active member (ProjectRecoveryMsg).
+			"/sparkdream.rep.v1.MsgSetProjectAdmins",
 			// Controller of x/service operators of the Ecosystem pillar (none
 			// is registered under it yet): the two messages a controller
 			// needs, as on the Technical Operations Committee above.
@@ -718,6 +743,9 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.rep.v1.MsgApproveProjectBudget",
 			"/sparkdream.rep.v1.MsgCancelProject",
 			"/sparkdream.rep.v1.MsgCompleteProject",
+			// Naming admins for a project whose creator is no longer an
+			// active member (ProjectRecoveryMsg).
+			"/sparkdream.rep.v1.MsgSetProjectAdmins",
 			"/sparkdream.forum.v1.MsgUpdateOperationalParams",
 			"/sparkdream.futarchy.v1.MsgUpdateOperationalParams",
 			"/sparkdream.name.v1.MsgUpdateOperationalParams",

@@ -179,8 +179,8 @@ func (k Keeper) projectReviewPayees(ctx context.Context, project types.Project, 
 	payees := make([]sdk.AccAddress, 0, len(interim.Assignees))
 	for _, addr := range k.payableInterimAssignees(ctx, interim) {
 		assignee := addr.String()
-		if k.SameMember(ctx, assignee, project.Creator) {
-			skip(assignee, "proposed the project")
+		if k.isProjectInsider(ctx, project, assignee) {
+			skip(assignee, "proposed or administers the project")
 			continue
 		}
 		voted := false

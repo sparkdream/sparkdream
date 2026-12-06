@@ -214,7 +214,7 @@ func TestConvictionQueue_PerBlockBudgetRollsOver(t *testing.T) {
 
 	projectID, err := k.CreateProject(
 		f.ctx, creator, "BudgetProj", "Desc", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100_000_000), math.NewInt(1_000_000), false,
 	)
 	require.NoError(t, err)

@@ -1,6 +1,7 @@
 package keeper_test
 
 import (
+	"slices"
 	"testing"
 
 	"cosmossdk.io/collections"
@@ -160,6 +161,101 @@ func TestMigrateV4ToV5GrantsControllerMessages(t *testing.T) {
 			perms, err := f.keeper.PolicyPermissions.Get(f.ctx, policy(name))
 			require.NoError(t, err)
 			require.Equal(t, msgs, perms.AllowedMessages, name)
+		}
+	}
+}
+
+// The v6 migration gives the councils and their Operations Committees the
+// project management messages, adding only what a body does not hold.
+func TestMigrateV5ToV6GrantsProjectManagement(t *testing.T) {
+	f := initFixture(t)
+	const held = "/sparkdream.commons.v1.MsgSpendFromCommons"
+	const cancel, complete = "/sparkdream.rep.v1.MsgCancelProject", "/sparkdream.rep.v1.MsgCompleteProject"
+	require.Equal(t, []string{cancel, complete, keeper.ProjectRecoveryMsg}, keeper.ProjectManagementMsgs)
+	require.NoError(t, f.keeper.MigrateV5ToV6(f.ctx)) // none of the bodies yet
+
+	policy := func(name string) string { return "policy of " + name }
+	set := func(name string, msgs ...string) {
+		require.NoError(t, f.keeper.Groups.Set(f.ctx, name, types.Group{PolicyAddress: policy(name)}))
+		require.NoError(t, f.keeper.PolicyPermissions.Set(f.ctx, policy(name),
+			types.PolicyPermissions{PolicyAddress: policy(name), AllowedMessages: msgs}))
+	}
+	// A committee as a running network holds it, one that was granted the
+	// new message by proposal already, and a council with none of them.
+	set("Commons Operations Committee", held, cancel, complete)
+	set("Technical Operations Committee", keeper.ProjectRecoveryMsg, held, cancel, complete)
+	set("Technical Council", held)
+	set("Technical Governance Committee", held)
+
+	want := map[string][]string{
+		"Commons Operations Committee":   {held, cancel, complete, keeper.ProjectRecoveryMsg},
+		"Technical Operations Committee": {keeper.ProjectRecoveryMsg, held, cancel, complete},
+		"Technical Council":              {held, cancel, complete, keeper.ProjectRecoveryMsg},
+		"Technical Governance Committee": {held},
+	}
+	for round := 0; round < 2; round++ { // running it again changes nothing
+		require.NoError(t, f.keeper.MigrateV5ToV6(f.ctx))
+		for name, msgs := range want {
+			perms, err := f.keeper.PolicyPermissions.Get(f.ctx, policy(name))
+			require.NoError(t, err)
+			require.Equal(t, msgs, perms.AllowedMessages, name)
+		}
+	}
+}
+
+// The v6 migration takes away the two entries their holders cannot use, and
+// the bootstrap no longer seeds them. The same message on another body stays.
+func TestMigrateV5ToV6RevokesUnusableGrants(t *testing.T) {
+	f := initFixture(t)
+	const held = "/sparkdream.commons.v1.MsgSpendFromCommons"
+	const vote, config = "/sparkdream.commons.v1.MsgVoteProposal", "/sparkdream.commons.v1.MsgUpdateGroupConfig"
+	require.Equal(t, []keeper.UnusableGrant{
+		{Group: "Technical Operations Committee", Msg: vote},
+		{Group: "Ecosystem Operations Committee", Msg: config},
+	}, keeper.UnusableGrants)
+	for _, grant := range keeper.UnusableGrants {
+		require.NotContains(t, bootstrapMsgs(t, grant.Group), grant.Msg, grant.Group)
+	}
+	// The councils keep both: a council is the parent of its committees and
+	// votes its Supervisory Board seat.
+	require.Contains(t, bootstrapMsgs(t, "Technical Council"), vote)
+	require.Contains(t, bootstrapMsgs(t, "Technical Council"), config)
+
+	policy := func(name string) string { return "policy of " + name }
+	set := func(name string, msgs ...string) {
+		require.NoError(t, f.keeper.Groups.Set(f.ctx, name, types.Group{PolicyAddress: policy(name)}))
+		require.NoError(t, f.keeper.PolicyPermissions.Set(f.ctx, policy(name),
+			types.PolicyPermissions{PolicyAddress: policy(name), AllowedMessages: msgs}))
+	}
+	set("Technical Operations Committee", vote, held, config)
+	set("Ecosystem Operations Committee", vote, held, config)
+	set("Technical Governance Committee", vote, config)
+
+	for round := 0; round < 2; round++ {
+		require.NoError(t, f.keeper.MigrateV5ToV6(f.ctx))
+		for name, kept := range map[string][]string{
+			"Technical Operations Committee": {held, config},
+			"Ecosystem Operations Committee": {vote, held},
+			"Technical Governance Committee": {vote, config},
+		} {
+			perms, err := f.keeper.PolicyPermissions.Get(f.ctx, policy(name))
+			require.NoError(t, err)
+			got := slices.DeleteFunc(slices.Clone(perms.AllowedMessages), func(m string) bool {
+				return slices.Contains(keeper.ProjectManagementMsgs, m)
+			})
+			require.Equal(t, kept, got, name)
+		}
+	}
+}
+
+// Every project management body holds the whole set in the genesis
+// bootstrap, so a new chain and an upgraded one agree.
+func TestProjectManagementBodiesHoldTheirMessages(t *testing.T) {
+	for _, name := range keeper.ProjectManagementBodies {
+		msgs := bootstrapMsgs(t, name)
+		require.Contains(t, msgs, keeper.ProjectApprovalMsg, name)
+		for _, m := range keeper.ProjectManagementMsgs {
+			require.Contains(t, msgs, m, name)
 		}
 	}
 }

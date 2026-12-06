@@ -29,7 +29,7 @@ func createNInitiative(keeper keeper.Keeper, ctx context.Context, n int) []types
 		amount := math.NewInt(int64(i))
 		items[i].Budget = &amount
 		items[i].Assignee = strconv.Itoa(i)
-		items[i].Apprentice = strconv.Itoa(i)
+		items[i].OfferedTo = strconv.Itoa(i)
 		items[i].AssignedAt = int64(i)
 		items[i].DeliverableUri = strconv.Itoa(i)
 		items[i].SubmittedAt = int64(i)

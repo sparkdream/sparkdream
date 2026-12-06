@@ -49,10 +49,10 @@ func (k msgServer) ReserveInitiativeSpark(ctx context.Context, msg *types.MsgRes
 	if err != nil {
 		return nil, errorsmod.Wrap(err, "failed to get parent project")
 	}
-	if !k.Keeper.CanActAs(ctx, msg.Creator, project.Creator) &&
-		!k.Keeper.opsStanding(ctx, sdk.AccAddress(creatorAddr)) {
+	if !k.Keeper.canManageProject(ctx, msg.Creator, project) &&
+		!k.Keeper.projectOpsStanding(ctx, sdk.AccAddress(creatorAddr), project) {
 		return nil, errorsmod.Wrapf(types.ErrUnauthorized,
-			"only the creator of project %d or the operations committee may reserve project SPARK",
+			"only the creator or an admin of project %d, or its council's operations committee, may reserve project SPARK",
 			initiative.ProjectId)
 	}
 

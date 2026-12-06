@@ -106,6 +106,16 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		}); err != nil {
 			return err
 		}
+		// v5 -> v6: the three councils get the x/rep project management
+		// messages their Operations Committees hold, and all six bodies
+		// may name admins for a project whose creator is no longer an
+		// active member. It also takes away two entries their holders
+		// cannot use (keeper.UnusableGrants).
+		if err := cfg.RegisterMigration(types.ModuleName, 5, func(ctx sdk.Context) error {
+			return am.keeper.MigrateV5ToV6(ctx)
+		}); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -160,7 +170,7 @@ func (am AppModule) RegisterInvariants(ir sdk.InvariantRegistry) {
 }
 
 // ConsensusVersion is a sequence number for state-breaking change of the module.
-func (AppModule) ConsensusVersion() uint64 { return 5 }
+func (AppModule) ConsensusVersion() uint64 { return 6 }
 
 // BeginBlock contains the logic that is automatically triggered at the beginning of each block.
 func (am AppModule) BeginBlock(_ context.Context) error {

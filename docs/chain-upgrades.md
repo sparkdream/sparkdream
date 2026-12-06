@@ -79,6 +79,43 @@ against the params. The same release stops several rep paths from reading
 the params twice and reads a member's earlier addresses' epoch only for a
 member who migrated keys, all without stored state.
 
+x/rep v3 also changes projects ([x-rep-spec.md](x-rep-spec.md), "Project
+Messages"):
+
+- **Categories are names.** The migration sets the new governance-only param
+  `project_categories` to the default list, gives every stored project its
+  `category_name` from the enum value it was written with, and rewrites
+  stored council names to the short form (`commons`, `technical`,
+  `ecosystem`). A stored council that names no council is left as written.
+  Clients send and read `category_name` in place of `category`.
+- **Admins, offers and project updates** need no migration: the new fields
+  start empty on stored records. `MsgAssignInitiative` for another member is
+  now an offer (`offered = true`) the member takes up themself, so a client
+  or script that assigned work to someone else must have that member send
+  the message too. `Initiative.apprentice`, which no message ever set, is
+  reserved. `VerificationPolicy.requires_creator_approval`, which no review
+  could meet, is no longer read and is refused on a new policy.
+
+**x/commons v6** puts project management on the three councils as well as
+their Operations Committees. A council gets `MsgCancelProject` and
+`MsgCompleteProject`, which its committee already held, and all six bodies
+get `MsgSetProjectAdmins`. x/rep accepts that last one from a body's policy
+only for an `ACTIVE` project whose creator is no longer an active member. A
+body that does not exist on the network is skipped, and an entry a body was
+already granted by proposal is not added twice.
+
+The same migration removes two permission entries that date from the first
+bootstrap and that their holders cannot use: `MsgVoteProposal` from the
+Technical Operations Committee (its policy is a member of no group) and
+`MsgUpdateGroupConfig` from the Ecosystem Operations Committee (it is the
+parent of no group). Nothing a committee can do today changes. If a network
+has since given one of these committees a seat in a group or a child group,
+governance has to grant the entry again after the upgrade.
+
+**x/forum v3** also removes deleted thread roots that a reversed move had
+put back in the pinned index (`PruneStalePinnedRoots`); the fix that stops
+new ones ships with it.
+
 The second, `forum-category-index`, shipped with v1.1.2 and was applied by
 the testnet at block 313,760. It carries x/forum
 v2: a reversed thread move no longer puts a root that was deleted while the

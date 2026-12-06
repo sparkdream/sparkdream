@@ -39,7 +39,7 @@ func TestSessionDreamBudgetCountsFeeBountyAndBond(t *testing.T) {
 		e.params, err = e.k.Params.Get(e.ctx)
 		require.NoError(t, err)
 		e.project, err = e.k.CreateProject(e.ctx, e.granter, "Open", "Desc", []string{"tag"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.ZeroInt(), math.ZeroInt(), true)
 		require.NoError(t, err)
 		return e

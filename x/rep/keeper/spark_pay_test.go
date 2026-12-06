@@ -165,7 +165,7 @@ func (sf *sparkFixture) project(t *testing.T, budget, spark int64) uint64 {
 	t.Helper()
 	k, ctx := sf.f.keeper, sf.f.ctx
 	id, err := k.CreateProject(ctx, sf.creator, "Proj", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(budget), math.NewInt(spark), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, id, sf.treasury, math.NewInt(budget), math.NewInt(spark)))
@@ -252,7 +252,7 @@ func TestApproveProjectEscrowsSparkFromTheTreasury(t *testing.T) {
 
 	// An approval without SPARK touches no treasury and names no funder.
 	plain, err := k.CreateProject(ctx, sf.creator, "Plain", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(1000*dreamUnit), math.ZeroInt(), false)
+		types.ProjectCategoryInfrastructure, "technical", math.NewInt(1000*dreamUnit), math.ZeroInt(), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, plain, sf.treasury, math.NewInt(1000*dreamUnit), math.ZeroInt()))
 	require.Equal(t, math.NewInt(200*sparkUnit), sf.bal(sf.treasury))
@@ -314,7 +314,7 @@ func TestApproveProjectWithSparkRefusals(t *testing.T) {
 			}
 			before := sf.bal(sf.treasury)
 			id, err := k.CreateProject(ctx, sf.creator, "Proj", "Desc", []string{"tag"},
-				types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+				types.ProjectCategoryInfrastructure, "technical",
 				math.NewInt(1000*dreamUnit), math.NewInt(300*sparkUnit), false)
 			require.NoError(t, err)
 
@@ -339,7 +339,7 @@ func TestApproveProjectWithSparkRefusals(t *testing.T) {
 			sf := newSparkFixture(t)
 			k, ctx := sf.f.keeper, sf.f.ctx
 			id, err := k.CreateProject(ctx, sf.creator, "Proj", "Desc", []string{"tag"},
-				types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+				types.ProjectCategoryInfrastructure, "technical",
 				math.NewInt(1000*dreamUnit), math.NewInt(300*sparkUnit), false)
 			require.NoError(t, err)
 			require.NoError(t, k.ApproveProject(ctx, id, approver, math.NewInt(1000*dreamUnit), math.ZeroInt()))
@@ -397,7 +397,7 @@ func TestReserveInitiativeSparkBounds(t *testing.T) {
 
 	// A permissionless project holds no SPARK at all.
 	open, err := k.CreateProject(ctx, sf.creator, "Open", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.ZeroInt(), math.ZeroInt(), true)
+		types.ProjectCategoryInfrastructure, "technical", math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 	perm, err := k.CreateInitiative(ctx, sf.creator, open, "T", "D", []string{"tag"},
 		types.InitiativeTier_INITIATIVE_TIER_APPRENTICE, types.InitiativeCategory_INITIATIVE_CATEGORY_FEATURE, math.NewInt(10*dreamUnit))
@@ -591,7 +591,7 @@ func (sf *sparkFixture) sponsorable(t *testing.T) uint64 {
 	t.Helper()
 	k, ctx := sf.f.keeper, sf.f.ctx
 	projectID, err := k.CreateProject(ctx, sf.creator, "Open", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.ZeroInt(), math.ZeroInt(), true)
+		types.ProjectCategoryInfrastructure, "technical", math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 	id, err := k.CreateInitiative(ctx, sf.creator, projectID, "T", "D", []string{"tag"},
 		types.InitiativeTier_INITIATIVE_TIER_APPRENTICE, types.InitiativeCategory_INITIATIVE_CATEGORY_FEATURE, math.NewInt(50*dreamUnit))
@@ -807,7 +807,7 @@ func TestGroupSponsorshipRefusesOwnMembersProject(t *testing.T) {
 			// The project and the initiative have different creators, so
 			// each case tests one of the two checks.
 			projectID, err := k.CreateProject(ctx, sf.creator, "Open", "D", []string{"tag"},
-				types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.ZeroInt(), math.ZeroInt(), true)
+				types.ProjectCategoryInfrastructure, "technical", math.ZeroInt(), math.ZeroInt(), true)
 			require.NoError(t, err)
 			initID, err := k.CreateInitiative(ctx, sf.phoenix, projectID, "T", "D", []string{"tag"},
 				types.InitiativeTier_INITIATIVE_TIER_APPRENTICE, types.InitiativeCategory_INITIATIVE_CATEGORY_FEATURE, math.NewInt(50*dreamUnit))
@@ -1013,7 +1013,7 @@ func TestProposeProjectRefusesSparkWithoutDream(t *testing.T) {
 	ms := keeper.NewMsgServerImpl(sf.f.keeper)
 	_, err := ms.ProposeProject(sf.f.ctx, &types.MsgProposeProject{
 		Creator: sf.creator.String(), Name: "SPARK only", Description: "D", Tags: []string{"tag"},
-		Category: types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, Council: "technical",
+		CategoryName: types.ProjectCategoryInfrastructure, Council: "technical",
 		RequestedBudget: PtrInt(math.ZeroInt()), RequestedSpark: PtrInt(math.NewInt(sparkUnit)),
 	})
 	require.ErrorIs(t, err, types.ErrSparkNeedsTreasury)
@@ -1116,7 +1116,7 @@ func TestMigrateSparkPay(t *testing.T) {
 
 	creator := sdk.AccAddress([]byte("mig-creator------"))
 	recorded, err := k.CreateProject(ctx, creator, "Old", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(1000), math.NewInt(700), false)
+		types.ProjectCategoryInfrastructure, "technical", math.NewInt(1000), math.NewInt(700), false)
 	require.NoError(t, err)
 	p, err := k.GetProject(ctx, recorded)
 	require.NoError(t, err)
@@ -1125,7 +1125,7 @@ func TestMigrateSparkPay(t *testing.T) {
 	p.ApprovedSpark = PtrInt(math.NewInt(700))
 	require.NoError(t, k.Project.Set(ctx, recorded, p))
 	plain, err := k.CreateProject(ctx, creator, "Plain", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(1000), math.ZeroInt(), false)
+		types.ProjectCategoryInfrastructure, "technical", math.NewInt(1000), math.ZeroInt(), false)
 	require.NoError(t, err)
 
 	for round := 0; round < 2; round++ { // running it again changes nothing
@@ -1251,7 +1251,7 @@ func TestAnAddressCommonsDoesNotKnowIsNoTreasury(t *testing.T) {
 	sf.fund(sf.treasury, 500*sparkUnit)
 	kk, ctx := sf.f.keeper, sf.f.ctx
 	id, err := kk.CreateProject(ctx, sf.creator, "Proj", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(1000*dreamUnit), math.NewInt(300*sparkUnit), false)
 	require.NoError(t, err)
 	err = kk.ApproveProject(ctx, id, sf.treasury, math.NewInt(1000*dreamUnit), math.NewInt(300*sparkUnit))

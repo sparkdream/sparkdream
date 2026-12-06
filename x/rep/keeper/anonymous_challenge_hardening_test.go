@@ -56,7 +56,7 @@ func newChallengeCase(t *testing.T, jurors int) *challengeCase {
 	creator := sdk.AccAddress([]byte("ach-proj-creator"))
 	mkMember(creator, map[string]string{"coding": "10.0"})
 	projectID, err := k.CreateProject(ctx, creator, "AchProj", "Desc", []string{"coding"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(50000), math.NewInt(5000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("ach-approver-addr")),

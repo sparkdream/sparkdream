@@ -108,6 +108,13 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 			if err := am.keeper.MigratePostConvictionStakes(ctx); err != nil {
 				return err
 			}
+			// Also v2 -> v3: drop deleted roots that a reversed move left
+			// in the pinned index.
+			removed, err := am.keeper.PruneStalePinnedRoots(ctx)
+			if err != nil {
+				return err
+			}
+			ctx.Logger().Info("forum v3: pruned stale pinned index entries", "removed", removed)
 			return am.keeper.MigratePollMinTrustLevel(ctx)
 		}); err != nil {
 			return err

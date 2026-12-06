@@ -198,6 +198,13 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				},
 
 				{
+					RpcMethod:      "ProjectsByStatus",
+					Use:            "projects-by-status [status]",
+					Short:          "List the projects in one status (proposed, active, completed, cancelled or expired)",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "status"}},
+				},
+
+				{
 					RpcMethod:      "AvailableInitiatives",
 					Use:            "available-initiatives ",
 					Short:          "Query available-initiatives",
@@ -566,6 +573,54 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Short:          "Show the reputation the conviction stakes on a content item earned its author this season",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "target_type"}, {ProtoField: "target_id"}},
 				},
+				{
+					RpcMethod:      "InitiativesByStatus",
+					Use:            "initiatives-by-status [status]",
+					Short:          "List the initiatives in one status (open, assigned, submitted, in-review, challenged, completed, rejected or closed)",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "status"}},
+				},
+				{
+					RpcMethod:      "InitiativesByTag",
+					Use:            "initiatives-by-tag [tag]",
+					Short:          "List the initiatives that carry a tag",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "tag"}},
+				},
+				{
+					RpcMethod:      "ProjectsByTag",
+					Use:            "projects-by-tag [tag]",
+					Short:          "List the projects that carry a tag",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "tag"}},
+				},
+				{
+					RpcMethod:      "InitiativeBountiesByFunder",
+					Use:            "initiative-bounties-by-funder [funder]",
+					Short:          "List the initiative bounties a member has funded and when each can be reclaimed",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "funder"}},
+				},
+				{
+					RpcMethod:      "InitiativeSponsorshipsBySponsor",
+					Use:            "initiative-sponsorships-by-sponsor [sponsor]",
+					Short:          "List the initiatives a member or group sponsors with SPARK and when each can be reclaimed",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "sponsor"}},
+				},
+				{
+					RpcMethod:      "ReviewBountiesByFunder",
+					Use:            "review-bounties-by-funder [funder]",
+					Short:          "List the review bounties a member has funded and when each can be reclaimed",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "funder"}},
+				},
+				{
+					RpcMethod:      "ProjectsByAdmin",
+					Use:            "projects-by-admin [admin]",
+					Short:          "List the projects a member administers (--invited: is invited to administer)",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "admin"}},
+				},
+				{
+					RpcMethod:      "InitiativesOfferedTo",
+					Use:            "initiatives-offered-to [member]",
+					Short:          "List the open initiatives offered to a member and waiting for them to accept",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "member"}},
+				},
 			},
 		},
 		Tx: &autocliv1.ServiceCommandDescriptor{
@@ -612,7 +667,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					RpcMethod:      "ProposeProject",
 					Use:            "propose-project [name] [description] [category] [council] [requested-budget] [requested-spark]",
 					Short:          "Send a propose-project tx",
-					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "name"}, {ProtoField: "description"}, {ProtoField: "category"}, {ProtoField: "council"}, {ProtoField: "requested_budget"}, {ProtoField: "requested_spark"}},
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "name"}, {ProtoField: "description"}, {ProtoField: "category_name"}, {ProtoField: "council"}, {ProtoField: "requested_budget"}, {ProtoField: "requested_spark"}},
 					FlagOptions: map[string]*autocliv1.FlagOptions{
 						"tags":         {Name: "tags"},
 						"deliverables": {Name: "deliverables"},
@@ -637,7 +692,8 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Short:          "Send a create-initiative tx",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "project_id"}, {ProtoField: "title"}, {ProtoField: "description"}, {ProtoField: "tier"}, {ProtoField: "category"}, {ProtoField: "budget"}},
 					FlagOptions: map[string]*autocliv1.FlagOptions{
-						"tags": {Name: "tags"},
+						"tags":     {Name: "tags"},
+						"offer_to": {Name: "offer-to", Usage: "reserve the initiative for this member, who accepts with assign-initiative"},
 						// The definition of done, declared here or never:
 						// acceptance_criteria is immutable after creation.
 						"acceptance_criteria": {Name: "acceptance-criteria"},
@@ -646,7 +702,8 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{
 					RpcMethod:      "AssignInitiative",
 					Use:            "assign-initiative [initiative-id] [assignee]",
-					Short:          "Send a assign-initiative tx",
+					Short:          "Take an open initiative (your own address), or offer it to a member (someone else's)",
+					Long:           "With your own address as assignee you take the initiative now. With another member's address (project creator, project admin or the project council's Operations Committee only) the initiative is offered: it stays OPEN and reserved for them for 7 days, and they accept by running this command with their own address.",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "initiative_id"}, {ProtoField: "assignee"}},
 				},
 				{
@@ -1045,6 +1102,47 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Use:            "reserve-initiative-spark [initiative-id] [amount]",
 					Short:          "Send a reserve-initiative-spark tx",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "initiative_id"}, {ProtoField: "amount"}},
+				},
+				{
+					RpcMethod:      "AmendProject",
+					Use:            "amend-project [project-id]",
+					Short:          "Re-point your PROPOSED project at another council, change its category, or both",
+					Long:           "Corrects a PROPOSED project without paying the creation fee again. --council takes commons, technical or ecosystem; --category takes a name from params.project_categories. A flag left out keeps the stored value.",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "project_id"}},
+					FlagOptions: map[string]*autocliv1.FlagOptions{
+						"council":       {Name: "council", Usage: "council to review the project: commons, technical or ecosystem"},
+						"category_name": {Name: "category", Usage: "project category, one of params.project_categories"},
+					},
+				},
+				{
+					RpcMethod:      "SetProjectAdmins",
+					Use:            "set-project-admins [project-id] [admins]...",
+					Short:          "Set the whole list of members who help run your project (none clears it); new names are invited",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "project_id"}, {ProtoField: "admins", Varargs: true}},
+				},
+				{
+					RpcMethod:      "AcceptProjectAdmin",
+					Use:            "accept-project-admin [project-id]",
+					Short:          "Accept an invitation to administer a project",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "project_id"}},
+				},
+				{
+					RpcMethod:      "ResignProjectAdmin",
+					Use:            "resign-project-admin [project-id]",
+					Short:          "Step down as a project admin, or decline an invitation",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "project_id"}},
+				},
+				{
+					RpcMethod:      "UpdateProject",
+					Use:            "update-project [project-id] [name] [description]",
+					Short:          "Replace a project's name, description, tags, deliverables and milestones (creator or admin)",
+					Long:           "Every field is written as given: a flag left out clears that list, so pass the current values of what you want to keep.",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "project_id"}, {ProtoField: "name"}, {ProtoField: "description"}},
+					FlagOptions: map[string]*autocliv1.FlagOptions{
+						"tags":         {Name: "tags"},
+						"deliverables": {Name: "deliverables"},
+						"milestones":   {Name: "milestones"},
+					},
 				},
 			},
 		},

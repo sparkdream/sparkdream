@@ -130,7 +130,7 @@ func TestWeightedOperations(t *testing.T) {
 		TxConfig:  encCfg.TxConfig,
 	}
 	ops := am.WeightedOperations(simState)
-	require.Len(t, ops, 59) // +MsgRevokeInvitation, +9 member key migration ops (ForceMigration is authority-only and not simulated), +MsgClearZkPublicKey, +MsgCompleteProject (NoOp: policy-signed), +MsgInviteExpertWitness, +MsgEndorseExpertWitness, +MsgSponsorInitiative, +MsgReclaimSponsorship, +MsgReserveInitiativeSpark
+	require.Len(t, ops, 64) // +MsgRevokeInvitation, +9 member key migration ops (ForceMigration is authority-only and not simulated), +MsgClearZkPublicKey, +MsgCompleteProject (NoOp: policy-signed), +MsgInviteExpertWitness, +MsgEndorseExpertWitness, +MsgSponsorInitiative, +MsgReclaimSponsorship, +MsgReserveInitiativeSpark, +MsgAmendProject, +4 project admin and update ops
 }
 
 func TestProposalMsgs(t *testing.T) {

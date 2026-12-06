@@ -53,7 +53,7 @@ func SimulateMsgApproveInitiative(ak types.AuthKeeper, bk types.BankKeeper, k ke
 				approve(acc, true)
 			}
 		}
-		for _, acc := range e.liveSeats(commonsOpsCommittee) {
+		for _, acc := range e.projectOpsSeats(in.ProjectId) {
 			approve(acc, e.r.Intn(8) != 0)
 		}
 		return e.firstValid(label, cands, 6, "no staker or ops seat may approve the initiative")

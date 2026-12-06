@@ -4,10 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	commontypes "sparkdream/x/common/types"
 	"sparkdream/x/rep/types"
 
-	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -105,19 +103,7 @@ func (q queryServer) ReviewBounty(ctx context.Context, req *types.QueryReviewBou
 
 	statuses := make([]types.ReviewBountyReclaimStatus, 0, len(bounty.Contributions))
 	for _, c := range bounty.Contributions {
-		matureAt := c.FundedAt + commontypes.Saturate[int64](params.ReviewBountyReclaimDelay)
-		amount := c.Amount
-		if amount.IsNil() {
-			amount = math.ZeroInt()
-		}
-		statuses = append(statuses, types.ReviewBountyReclaimStatus{
-			Funder:              c.Funder,
-			Amount:              amount,
-			ReclaimableAtHeight: matureAt,
-			// Committed wins over the clock: once a verdict is filed the escrow
-			// belongs to paying for it, however long it has sat.
-			Reclaimable: !bounty.Committed && height >= matureAt,
-		})
+		statuses = append(statuses, reviewBountyReclaimStatus(c, params.ReviewBountyReclaimDelay, bounty.Committed, height))
 	}
 
 	return &types.QueryReviewBountyResponse{Bounty: bounty, ReclaimStatus: statuses}, nil

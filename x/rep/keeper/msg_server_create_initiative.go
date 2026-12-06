@@ -26,8 +26,9 @@ func (k msgServer) CreateInitiative(ctx context.Context, msg *types.MsgCreateIni
 	}
 
 	// Commissioning work against a budget-backed project is restricted to the
-	// project's own creator, or the Operations Committee as an administrative
-	// escape hatch (the same standing that lets it assign and cancel).
+	// people who run it (its creator and its admins), or the Operations
+	// Committee of the council it answers to as an administrative escape
+	// hatch (the same standing that lets it assign and cancel).
 	//
 	// Nothing used to check this. A project's approved_budget is a ceiling a
 	// council voted for, and CreateInitiative draws against it via
@@ -42,11 +43,17 @@ func (k msgServer) CreateInitiative(ctx context.Context, msg *types.MsgCreateIni
 	if err != nil {
 		return nil, errorsmod.Wrap(err, "failed to get parent project")
 	}
-	if !project.Permissionless && !k.Keeper.CanActAs(ctx, msg.Creator, project.Creator) &&
-		!k.Keeper.opsStanding(ctx, sdk.AccAddress(creatorAddr)) {
+	if !project.Permissionless && !k.Keeper.canManageProject(ctx, msg.Creator, project) &&
+		!k.Keeper.projectOpsStanding(ctx, sdk.AccAddress(creatorAddr), project) {
 		return nil, errorsmod.Wrapf(types.ErrUnauthorized,
-			"only the creator of project %d or the operations committee may create initiatives under it",
+			"only the creator or an admin of project %d, or its council's operations committee, may create initiatives under it",
 			msg.ProjectId)
+	}
+	var offerTo sdk.AccAddress
+	if msg.OfferTo != "" {
+		if offerTo, err = k.addressCodec.StringToBytes(msg.OfferTo); err != nil {
+			return nil, errorsmod.Wrap(err, "invalid offer_to address")
+		}
 	}
 
 	budget, err := requireAmount(msg.Budget, "budget")
@@ -97,6 +104,15 @@ func (k msgServer) CreateInitiative(ctx context.Context, msg *types.MsgCreateIni
 		}
 		if err := k.Keeper.ReserveInitiativeSpark(ctx, initiativeID, *msg.SparkReward); err != nil {
 			return nil, err
+		}
+	}
+
+	// Reserved for one member from birth, so nobody else can take it between
+	// this transaction and theirs. An offer that cannot stand (the member is
+	// not assignable) fails the whole message: nothing is created.
+	if offerTo != nil {
+		if err := k.Keeper.OfferInitiative(ctx, initiativeID, offerTo); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to offer initiative")
 		}
 	}
 

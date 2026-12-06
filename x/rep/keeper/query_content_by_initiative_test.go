@@ -32,7 +32,7 @@ func setupInitiativeForContentLink(t *testing.T, f *fixture) uint64 {
 		"Test Project",
 		"Description",
 		[]string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		types.ProjectCategoryInfrastructure,
 		"technical",
 		math.NewInt(1000),
 		math.NewInt(100),

@@ -183,6 +183,31 @@ const ProjectApprovalMsg = "/sparkdream.rep.v1.MsgApproveProjectBudget"
 // ProjectApprovalCouncils are the three top-level councils.
 var ProjectApprovalCouncils = []string{"Commons Council", "Technical Council", "Ecosystem Council"}
 
+// ProjectRecoveryMsg names the admins of an x/rep project. From a body's
+// policy x/rep accepts it only for an ACTIVE project whose creator is no
+// longer an active member (docs/x-rep-spec.md, "Project Admins"), so a
+// funded project does not stay without anyone to run it.
+const ProjectRecoveryMsg = "/sparkdream.rep.v1.MsgSetProjectAdmins"
+
+// ProjectManagementMsgs are, with ProjectApprovalMsg, what a body needs to
+// manage the x/rep projects of its council: cancel one, record one as
+// complete, and name admins for an abandoned one. x/rep takes each from the
+// policy of the project's council or of that council's Operations Committee.
+var ProjectManagementMsgs = []string{
+	"/sparkdream.rep.v1.MsgCancelProject",
+	"/sparkdream.rep.v1.MsgCompleteProject",
+	ProjectRecoveryMsg,
+}
+
+// ProjectManagementBodies hold ProjectApprovalMsg and ProjectManagementMsgs:
+// the three councils and their Operations Committees. The genesis bootstrap
+// seeds them on a new chain; on a running one the committees have always
+// held the first two management messages and MigrateV5ToV6 adds the rest.
+var ProjectManagementBodies = []string{
+	"Commons Council", "Technical Council", "Ecosystem Council",
+	"Commons Operations Committee", "Technical Operations Committee", "Ecosystem Operations Committee",
+}
+
 // storagePriceFormerHolder held StoragePriceMsg until x/storage took the
 // price from the storage operators' controller instead.
 const storagePriceFormerHolder = "Commons Operations Committee"
@@ -271,6 +296,59 @@ func (k Keeper) MigrateV4ToV5(ctx context.Context) error {
 		}
 	}
 	return k.backfillMarketTargetPolicies(ctx)
+}
+
+// UnusableGrant is an entry a body holds and cannot use.
+type UnusableGrant struct {
+	Group string
+	Msg   string
+}
+
+// UnusableGrants are two entries from the first version of the bootstrap,
+// which MigrateV5ToV6 takes away and the bootstrap no longer seeds:
+//
+//   - the Technical Operations Committee's MsgVoteProposal: a policy votes
+//     only in a group it is a member of, and the committee's policy is a
+//     member of none;
+//   - the Ecosystem Operations Committee's MsgUpdateGroupConfig: only a
+//     group's parent may change its config, and the committee is the parent
+//     of no group.
+//
+// Neither sibling committee held the other's entry. Governance can grant
+// either again if a committee ever gets a seat in a group or a child.
+var UnusableGrants = []UnusableGrant{
+	{Group: "Technical Operations Committee", Msg: "/sparkdream.commons.v1.MsgVoteProposal"},
+	{Group: "Ecosystem Operations Committee", Msg: "/sparkdream.commons.v1.MsgUpdateGroupConfig"},
+}
+
+// MigrateV5ToV6 gives every body in ProjectManagementBodies
+// ProjectManagementMsgs: the three councils get all of them, their
+// Operations Committees the one they did not hold. A body that does not
+// exist is skipped; an entry already there is kept and not added twice.
+//
+// It also takes away UnusableGrants.
+func (k Keeper) MigrateV5ToV6(ctx context.Context) error {
+	for _, grant := range UnusableGrants {
+		if err := k.revokeMessage(ctx, grant.Group, grant.Msg); err != nil {
+			return err
+		}
+	}
+	for _, name := range ProjectManagementBodies {
+		group, err := k.Groups.Get(ctx, name)
+		if err != nil {
+			if errors.Is(err, collections.ErrNotFound) {
+				continue
+			}
+			return err
+		}
+		if group.PolicyAddress == "" {
+			continue
+		}
+		if err := k.grantMessages(ctx, group.PolicyAddress, ProjectManagementMsgs); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // backfillMarketTargetPolicies tags every Confidence Vote market still open

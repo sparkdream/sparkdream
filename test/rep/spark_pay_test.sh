@@ -199,8 +199,11 @@ if [ "$(code_of "$R")" == "0" ]; then
     TOTAL=$(event_attr "$R" initiative_sponsored total)
     ESCROWED=$(sponsored "$INIT_ID")
     PAID=$((BEFORE - AFTER))
-    echo "   sponsor paid $PAID (amount $AMOUNT + fee $FEE), event total=$TOTAL, query amount=$ESCROWED"
-    if [ "$PAID" == "$((AMOUNT + FEE))" ] && [ "$TOTAL" == "$AMOUNT" ] && [ "$ESCROWED" == "$AMOUNT" ]; then
+    # The sponsor's own list must show the same contribution.
+    BY_SPONSOR=$($BINARY query rep initiative-sponsorships-by-sponsor "$SPONSOR_ADDR" --output json 2>/dev/null \
+        | jq -r --arg id "$INIT_ID" '[(.sponsorships // [])[] | select((.initiative_id // "0") == $id) | .contribution.amount] | first // "0"')
+    echo "   sponsor paid $PAID (amount $AMOUNT + fee $FEE), event total=$TOTAL, query amount=$ESCROWED, by-sponsor amount=$BY_SPONSOR"
+    if [ "$PAID" == "$((AMOUNT + FEE))" ] && [ "$TOTAL" == "$AMOUNT" ] && [ "$ESCROWED" == "$AMOUNT" ] && [ "$BY_SPONSOR" == "$AMOUNT" ]; then
         echo "[ OK ] the sponsorship left the sponsor's balance and is escrowed"
         TEST_4_RESULT="PASS"
     else

@@ -46,7 +46,7 @@ func setupBountyOn(t *testing.T, f *fixture) *bountyFixture {
 
 	budget := math.NewInt(200_000_000) // 200 DREAM
 	projectID, err := k.CreateProject(ctx, creator, "BP", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(1_000_000_000), math.ZeroInt(), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, creator, math.NewInt(1_000_000_000), math.ZeroInt()))

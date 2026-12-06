@@ -131,7 +131,7 @@ func TestExternalConvictionExcludesTheAssigneesInvitee(t *testing.T) {
 	mkInvitedMember(t, k, ctx, outsider, "")
 
 	projectID, err := k.CreateProject(ctx, assignee, "Perm", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
@@ -189,7 +189,7 @@ func TestCompletionBonusWithholdsFromAuthorAndProjectOwner(t *testing.T) {
 	mkInvitedMember(t, k, ctx, outsider, "")
 
 	projectID, err := k.CreateProject(ctx, owner, "Proj", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(1_000_000), math.NewInt(100_000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, owner,

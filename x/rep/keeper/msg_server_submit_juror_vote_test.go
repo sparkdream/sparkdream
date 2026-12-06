@@ -102,7 +102,7 @@ func TestMsgServerSubmitJurorVote(t *testing.T) {
 			LifetimeBurned:   keeper.PtrInt(math.ZeroInt()),
 			ReputationScores: map[string]string{"tag": "100.0"},
 		}))
-		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 		require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(10000), math.NewInt(1000)))
 		// The juror below answers criterion "quality", so the initiative has to
 		// declare it — an id that resolves to nothing is now rejected rather

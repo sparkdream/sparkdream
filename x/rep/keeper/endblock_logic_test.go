@@ -85,7 +85,7 @@ func TestUpdateInitiativeConviction(t *testing.T) {
 
 	// Create project
 	projectID, _ := k.CreateProject(ctx, member, "Test Project", "Description", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.ZeroInt(), false)
+		types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.ZeroInt(), false)
 
 	// Approve project first
 	project, _ := k.GetProject(ctx, projectID)
@@ -128,7 +128,7 @@ func TestTransitionToChallengePeriod(t *testing.T) {
 
 	// Create project
 	projectID, _ := k.CreateProject(ctx, member, "Test Project", "Description", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.ZeroInt(), false)
+		types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.ZeroInt(), false)
 
 	// Approve project first
 	project, _ := k.GetProject(ctx, projectID)
@@ -433,7 +433,7 @@ func TestTransitionToChallengePeriod_PeriodCalculation(t *testing.T) {
 
 	// Create project
 	projectID, _ := k.CreateProject(ctx, member, "Test", "Test", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.ZeroInt(), false)
+		types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.ZeroInt(), false)
 
 	// Approve project
 	project, _ := k.GetProject(ctx, projectID)
@@ -498,7 +498,7 @@ func TestTransitionToChallengePeriod_SelfAssignedExtendedWindow(t *testing.T) {
 
 	// Create and approve project owned by the same member
 	projectID, _ := k.CreateProject(ctx, member, "Test", "Test", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.ZeroInt(), false)
+		types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.ZeroInt(), false)
 	project, _ := k.GetProject(ctx, projectID)
 	project.Status = types.ProjectStatus_PROJECT_STATUS_ACTIVE
 	project.ApprovedBudget = PtrInt(math.NewInt(10000))

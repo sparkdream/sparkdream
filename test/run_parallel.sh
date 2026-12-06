@@ -1296,6 +1296,15 @@ restore_from_snapshot_into_home() {
 EOF
     fi
 
+    # Put back the .test_env saved with the snapshot (snapshot_datadir.sh):
+    # its addresses belong to the keyring just restored, while the one on
+    # disk may come from a later setup run against another keyring.
+    if [ -f "$snap/test_env" ]; then
+        cp "$snap/test_env" "$TEST_DIR/$module/.test_env" || return 1
+    elif [ -f "$TEST_DIR/$module/.test_env" ]; then
+        echo "    [WARN] $module snapshot has no saved .test_env; using the one on disk, which may not match its keyring" >&2
+    fi
+
     # Marker so run_suite skips setup_test_accounts.sh.
     : > "$home/.from_snapshot"
     return 0
@@ -1710,10 +1719,9 @@ run_suite() {
             echo "[$module] (legacy pseudo-module — skipping setup_test_accounts.sh)"
         elif [ -f "$home/.from_snapshot" ]; then
             echo "[$module] (chain restored from snapshot — skipping setup_test_accounts.sh)"
-            # If the snapshot saved a .test_env in the module dir alongside
-            # setup_test_accounts.sh, it's already on disk and the test
-            # scripts will source it directly (they always read it relative
-            # to their own SCRIPT_DIR). Nothing to do here.
+            # restore_from_snapshot_into_home put the snapshot's own .test_env
+            # back in the module dir, where the test scripts source it
+            # (relative to their own SCRIPT_DIR). Nothing to do here.
         elif [ -f "$module_dir/setup_test_accounts.sh" ]; then
             echo "[$module] --- setup_test_accounts.sh ---"
             if (cd "$module_dir" && bash ./setup_test_accounts.sh); then

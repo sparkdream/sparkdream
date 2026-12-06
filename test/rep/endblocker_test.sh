@@ -7,6 +7,7 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative_offer.sh"
 
 # Hard-assertion counter. Most of this script is descriptive and reports with
 # [WARN], but checks that pin a specific contract (an exact rejection code, say)
@@ -259,6 +260,7 @@ fi
 # Assign and submit work
 # Usage: assign-initiative [initiative-id] [assignee]
 $BINARY tx rep assign-initiative $INIT1_ID $WORKER1_ADDR --from alice --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
+accept_initiative_offer $INIT1_ID $WORKER1_ADDR
 sleep 1
 # Note: worker1 = assignee key from test setup
 $BINARY tx rep submit-initiative-work $INIT1_ID "ipfs://QmTestWork1" "Work completed for conviction test" --from assignee --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
@@ -415,6 +417,7 @@ if [ "$SKIP_INIT3_TEST" != "true" ]; then
     # Usage: assign-initiative [initiative-id] [assignee]
     echo "Assigning to worker2..."
     ASSIGN_RES=$($BINARY tx rep assign-initiative $INIT3_ID $WORKER2_ADDR --from alice --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y --output json 2>&1)
+    accept_initiative_offer $INIT3_ID $WORKER2_ADDR
     sleep 6
     # Check if assign transaction failed
     ASSIGN_CODE=$(echo "$ASSIGN_RES" | jq -r '.code // 0' 2>/dev/null)
@@ -548,6 +551,7 @@ if [ "$SKIP_INIT4_TEST" != "true" ]; then
     # Assign and submit
     # Usage: assign-initiative [initiative-id] [assignee]
     $BINARY tx rep assign-initiative $INIT4_ID $WORKER1_ADDR --from alice --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
+    accept_initiative_offer $INIT4_ID $WORKER1_ADDR
     sleep 1
     # Note: worker1 = assignee key from test setup
     $BINARY tx rep submit-initiative-work $INIT4_ID "ipfs://QmTestWork4" "For jury testing" --from assignee --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y > /dev/null 2>&1

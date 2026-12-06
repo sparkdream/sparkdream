@@ -1049,12 +1049,12 @@ func TestDecayStakes_ExemptsProposedProjectStakes(t *testing.T) {
 	staker := newStakerMember(t, f, "decay_prop_staker___", math.NewInt(1_000_000_000))
 
 	proposed, err := k.CreateProject(f.ctx, creator, "Proposed", "D", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100000), math.NewInt(1000), false)
 	require.NoError(t, err)
 
 	active, err := k.CreateProject(f.ctx, creator, "Active", "D", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100000), math.NewInt(1000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(f.ctx, active, sdk.AccAddress([]byte("approver")),

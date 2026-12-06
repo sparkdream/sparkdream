@@ -19,7 +19,7 @@ func (k Keeper) CreateProject(
 	creator sdk.AccAddress,
 	name, description string,
 	tags []string,
-	category types.ProjectCategory,
+	categoryName string,
 	council string,
 	requestedBudget, requestedSpark math.Int,
 	permissionless bool,
@@ -57,7 +57,7 @@ func (k Keeper) CreateProject(
 		Description:       description,
 		Creator:           creator.String(),
 		Tags:              tags,
-		Category:          category,
+		CategoryName:      categoryName,
 		Council:           council,
 		ApprovedBudget:    PtrInt(math.ZeroInt()),
 		AllocatedBudget:   PtrInt(math.ZeroInt()),
@@ -209,9 +209,9 @@ func (k Keeper) ApproveProject(
 		// A single member's approval is a second pair of eyes on someone
 		// else's project; on their own it is self-dealing (REP-E-105). The
 		// creator goes through a committee proposal like a large budget.
-		if k.SameMember(ctx, approverStr, project.Creator) {
+		if k.isProjectInsider(ctx, project, approverStr) {
 			return errorsmod.Wrapf(types.ErrUnauthorized,
-				"%s created project %d and cannot approve it alone; submit via a council or Operations Committee proposal",
+				"%s created or administers project %d and cannot approve it alone; submit via a council or Operations Committee proposal",
 				approverStr, project.Id)
 		}
 	}

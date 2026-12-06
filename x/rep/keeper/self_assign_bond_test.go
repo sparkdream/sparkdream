@@ -47,7 +47,7 @@ func TestPermissionlessSelfAssignBondsTheMint(t *testing.T) {
 	mkFundedMember(t, k, ctx, creator, 10_000_000)
 
 	projectID, err := k.CreateProject(ctx, creator, "Perm", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
@@ -74,7 +74,7 @@ func TestSelfAssignBondAppliesToInitiativeAuthor(t *testing.T) {
 	owner := sdk.AccAddress([]byte("bb-owner-address-"))
 	mkFundedMember(t, k, ctx, owner, 10_000_000)
 	projectID, err := k.CreateProject(ctx, owner, "Proj", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(10000), math.NewInt(1000)))
@@ -104,7 +104,7 @@ func TestPermissionlessAuthorSelfAssignUnderForeignProject(t *testing.T) {
 	owner := sdk.AccAddress([]byte("fp-owner-address-"))
 	mkFundedMember(t, k, ctx, owner, 10_000_000)
 	projectID, err := k.CreateProject(ctx, owner, "Open", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
@@ -134,7 +134,7 @@ func TestSelfAssignBondStillSkippedForArmsLengthAssignee(t *testing.T) {
 	owner := sdk.AccAddress([]byte("al-owner-address-"))
 	mkFundedMember(t, k, ctx, owner, 10_000_000)
 	projectID, err := k.CreateProject(ctx, owner, "Open", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
@@ -169,7 +169,7 @@ func TestSelfAssignedChallengeWindowAppliesToAuthor(t *testing.T) {
 	owner := sdk.AccAddress([]byte("cw-owner-address-"))
 	mkFundedMember(t, k, ctx, owner, 10_000_000)
 	projectID, err := k.CreateProject(ctx, owner, "Open", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
@@ -202,7 +202,7 @@ func TestInitiativeAuthorDoesNotCountAsExternalConviction(t *testing.T) {
 	owner := sdk.AccAddress([]byte("ec-owner-address-"))
 	mkFundedMember(t, k, ctx, owner, 10_000_000)
 	projectID, err := k.CreateProject(ctx, owner, "Open", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
@@ -246,7 +246,7 @@ func TestPermissionlessSelfAssignBondIsReleasable(t *testing.T) {
 	mkFundedMember(t, k, ctx, creator, 10_000_000)
 
 	projectID, err := k.CreateProject(ctx, creator, "Perm", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 

@@ -15,6 +15,8 @@ BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
 REP_ENV="$SCRIPT_DIR/.test_env"
 source "$SCRIPT_DIR/../lib/jury.sh"
+# Step 7 zeroes a member through a Commons Operations Committee proposal.
+source "$SCRIPT_DIR/../lib/ops_committee.sh"
 if [ -f "$REP_ENV" ]; then
     source "$REP_ENV"
 else
@@ -153,6 +155,18 @@ run_tx "register zk public key (first registration is immediate)" ok rep registe
 ZK_NOW=$($BINARY query rep get-member "$A" --output json 2>/dev/null | jq -r '.member.zk_public_key // empty')
 [ -n "$ZK_NOW" ] && pass "zk key active on A" || fail "zk key missing on A"
 
+# A project admin seat for migrant_a. The seat is stored under A and read
+# through the alias contract after every migration below (step 2, step 7).
+SEAT_NAME="migration-admins-$RUN_TAG"
+run_tx "alice opens a permissionless project" ok rep propose-project --gas 400000 "$SEAT_NAME" "admin seat across migrations" infrastructure technical 0 0 --from alice
+SEAT_PID=$(echo "$LAST_TX" | jq -r '[.events[]?.attributes[]? | select(.key=="project_id") | .value] | last // empty' 2>/dev/null | tr -d '"')
+echo "  project id: $SEAT_PID"
+run_tx "alice invites A as project admin" ok rep set-project-admins --gas 400000 "$SEAT_PID" "$A" --from alice
+run_tx "A accepts the seat" ok rep accept-project-admin --gas 400000 "$SEAT_PID" --from $KA
+seat_admins() { $BINARY query rep get-project "$SEAT_PID" --output json 2>/dev/null | jq -r '.project.admins // [] | join(",")'; }
+seat_listed_for() { $BINARY query rep projects-by-admin "$1" --output json 2>/dev/null | jq -r --arg id "$SEAT_PID" '[.projects[]? | select(.id==$id)] | length'; }
+[ "$(seat_admins)" = "$A" ] && pass "A holds the admin seat" || fail "admins: $(seat_admins)"
+
 # --- 2. Key path ----------------------------------------------------------
 echo ""
 echo "Step 2: key path A -> B"
@@ -193,6 +207,14 @@ B_BAL_AFTER=$(spark_balance $B)
 if [ "$A_BAL_AFTER" = "0" ] && [ "$B_BAL_AFTER" -gt "$B_BAL_BEFORE" ]; then pass "A's SPARK swept to B ($A_BAL_BEFORE -> B)"; else fail "sweep: A=$A_BAL_AFTER B=$B_BAL_BEFORE->$B_BAL_AFTER"; fi
 ZK_B=$($BINARY query rep get-member "$B" --output json 2>/dev/null | jq -r '.member.zk_public_key // empty')
 [ -n "$ZK_B" ] && pass "key path keeps the zk key" || fail "zk key lost on key path"
+
+# The admin seat follows the member. The project still shows address A, so
+# the creator re-sending the list they read must not be refused, and the
+# seat stays stored as it was.
+run_tx "creator re-sends the stored admin list (migrated address A)" ok rep set-project-admins --gas 400000 "$SEAT_PID" "$A" --from alice
+[ "$(seat_admins)" = "$A" ] && pass "seat kept under the stored address" || fail "admins after re-send: $(seat_admins)"
+[ "$(seat_listed_for $B)" = "1" ] && pass "projects-by-admin(B) lists the seat" || fail "projects-by-admin(B) does not list the seat"
+run_tx "B edits the project as its admin" ok rep update-project --gas 400000 "$SEAT_PID" "$SEAT_NAME" "edited by B" --from $KB
 
 # Tombstone backstop: a KEY tombstone may still MsgSend, nothing else.
 $BINARY tx bank send "$ALICE_ADDR" "$A" "2000000${BOND_DENOM}" --from alice "${TXFLAGS[@]}" --fees "$DEFAULT_FEE" > /dev/null 2>&1; sleep 4
@@ -414,6 +436,34 @@ else
     [ "$REFORCE" != "0" ] && [ "$REFORCE" != "$BATCH1" ] && pass "a cancelled move can be forced again (migration $REFORCE)" || fail "re-force gave '$REFORCE'"
     # Left REQUESTED: nobody accepts and it expires with the accept window.
 fi
+
+# --- 7. A zeroed admin has no power ---------------------------------------
+# Runs last: it zeroes D for good. A creator or admin who is no longer an
+# active member keeps the name on the project and none of the power.
+echo ""
+echo "Step 7: the admin seat after three migrations, then zeroing"
+run_tx "D edits the project as its admin (seat stored under A)" ok rep update-project --gas 400000 "$SEAT_PID" "$SEAT_NAME" "edited by D" --from $KD
+# Reporting takes reputation tier 3 and 500 DREAM staked: the suite's bonded
+# sentinels have both (setup_test_accounts.sh), alice does not.
+REPORTED=0
+for cand in sentinel1 sentinel2 moderator; do
+    res=$($BINARY tx rep report-member --gas 400000 "$D" "e2e: zeroing a project admin" 3 --from "$cand" "${TXFLAGS[@]}" --fees "$DEFAULT_FEE" 2>&1)
+    hash=$(echo "$res" | jq -r '.txhash // empty' 2>/dev/null)
+    [ -z "$hash" ] && continue
+    if [ "$(wait_for_tx "$hash" | jq -r '.code')" = "0" ]; then REPORTED=1; echo "  reporter: $cand"; break; fi
+done
+[ "$REPORTED" = "1" ] && pass "a sentinel reports D (recommended action: zeroing)" || fail "no suite sentinel could report D"
+if ops_committee_exec "$(jq -nc --arg m "$D" '{"@type":"/sparkdream.rep.v1.MsgResolveMemberReport",member:$m,action:"3",reason:"e2e: zeroed"}')" creator; then
+    pass "Operations Committee resolves the report with ZEROING"
+else
+    fail "zeroing proposal: $OPS_COMMITTEE_ERROR"
+fi
+D_STATUS=$($BINARY query rep get-member "$D" --output json 2>/dev/null | jq -r '.member.status // "MEMBER_STATUS_ACTIVE"')
+[ "$D_STATUS" = "MEMBER_STATUS_ZEROED" ] && pass "D is ZEROED" || fail "D status $D_STATUS"
+[ "$(seat_admins)" = "$A" ] && pass "the seat stays on the record" || fail "admins after zeroing: $(seat_admins)"
+run_tx "zeroed D cannot edit the project" fail rep update-project --gas 400000 "$SEAT_PID" "$SEAT_NAME" "edited after zeroing" --from $KD
+echo "$LAST_TX" | jq -r '.raw_log // ""' 2>/dev/null | grep -qi "creator or one of its admins" \
+    && pass "refused for lack of standing" || fail "unexpected refusal: $(echo "$LAST_TX" | jq -r '.raw_log // .' 2>/dev/null | head -c 200)"
 
 for f in force batch_bad batch cancel reforce; do rm -f "$PROP_DIR/$f.json"; done
 rmdir "$PROP_DIR" 2>/dev/null

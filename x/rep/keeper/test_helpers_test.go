@@ -133,7 +133,7 @@ type ProjectSetupConfig struct {
 	Name          string
 	Description   string
 	Tags          []string
-	Category      types.ProjectCategory
+	Category      string
 	Council       string
 	Budget        int64
 	MaxPerInit    int64
@@ -148,7 +148,7 @@ func DefaultProjectConfig(creator sdk.AccAddress) ProjectSetupConfig {
 		Name:          TestProjectName,
 		Description:   TestProjectDesc,
 		Tags:          []string{TestTagBackend},
-		Category:      types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		Category:      types.ProjectCategoryInfrastructure,
 		Council:       TestCouncilTech,
 		Budget:        TestBudgetAmount,
 		MaxPerInit:    TestRewardAmount,

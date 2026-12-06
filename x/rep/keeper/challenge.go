@@ -308,7 +308,7 @@ func (k Keeper) UpholdConcededChallenge(ctx context.Context, challengeID uint64)
 // challengerReward is the DREAM minted to a winning challenger:
 // budget x challenger_reward_rate, then
 //   - nothing when the challenger is an insider of the work (assignee,
-//     apprentice, author, project creator) or invited, or was invited by, the
+//     author, project creator, project admins) or invited, or was invited by, the
 //     assignee: a challenge between related accounts earns no mint;
 //   - at most the forfeited self-assign bond when the challenge was conceded
 //     rather than decided;

@@ -41,7 +41,7 @@ func TestCreateChallengeRejectsSelfChallenge(t *testing.T) {
 	creatorMember.TrustLevel = types.TrustLevel_TRUST_LEVEL_ESTABLISHED
 	require.NoError(t, k.Member.Set(ctx, creator.String(), creatorMember))
 	projectID, err := k.CreateProject(ctx, creator, "ScProj", "D", []string{"coding"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "", math.ZeroInt(), math.ZeroInt(), true)
+		types.ProjectCategoryInfrastructure, "", math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
 	assignee := sdk.AccAddress([]byte("sc-assignee-aaaa"))
@@ -154,7 +154,7 @@ func TestShieldedChallengePathFailsClosed(t *testing.T) {
 	creatorMember.TrustLevel = types.TrustLevel_TRUST_LEVEL_ESTABLISHED
 	require.NoError(t, k.Member.Set(ctx, creator.String(), creatorMember))
 	projectID, err := k.CreateProject(ctx, creator, "ShProj", "D", []string{"coding"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "", math.ZeroInt(), math.ZeroInt(), true)
+		types.ProjectCategoryInfrastructure, "", math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
 	assignee := sdk.AccAddress([]byte("sh-assignee-aaaa"))

@@ -20,6 +20,7 @@ echo "--- TESTING: INITIATIVE REVIEW (BONDED REVIEWER ROLE) ---"
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative_offer.sh"
 source "$SCRIPT_DIR/../lib/denoms.sh"
 
 TEST_1_RESULT="FAIL"   # policy set and stored
@@ -105,6 +106,18 @@ echo "  Project: #$PROJECT_ID"
 # TEST 1: turn the reviewer gate on
 # ========================================================================
 echo "--- TEST 1: set-verification-policy ---"
+# requires_creator_approval is refused: the creator and the admins never
+# review the project's own work, so no review could ever meet it.
+R=$(send $BINARY tx rep set-verification-policy "$PROJECT_ID" \
+      '{"default_review":"REVIEW_PROCESS_PEER_REVIEW","min_verifier_count":1,"review_period_epochs":1,"challenge_period_epochs":1,"requires_creator_approval":true}' \
+      --from bob)
+FLAG_REFUSED=0
+if [ "$(code_of "$R")" != "0" ] && log_of "$R" | grep -qi "requires_creator_approval is not supported"; then
+    FLAG_REFUSED=1
+    echo "  requires_creator_approval refused"
+else
+    echo "  requires_creator_approval was not refused: code $(code_of "$R") $(log_of "$R")"
+fi
 # min_verifier_reputation is a nullable Dec: omit it rather than sending a
 # decimal string, which proto-JSON rejects for a customtype Int/Dec field.
 R=$(send $BINARY tx rep set-verification-policy "$PROJECT_ID" \
@@ -114,7 +127,7 @@ if [ "$(code_of "$R")" == "0" ]; then
     STORED=$($BINARY query rep get-project "$PROJECT_ID" --output json 2>&1 \
         | jq -r '.project.verification_policy.min_verifier_count // "0"')
     echo "  min_verifier_count stored: $STORED"
-    [ "$STORED" == "1" ] && TEST_1_RESULT="PASS" || echo "  expected 1"
+    [ "$STORED" == "1" ] && [ "$FLAG_REFUSED" == "1" ] && TEST_1_RESULT="PASS" || echo "  expected 1 and the flag refused"
 else
     echo "  failed: $(log_of "$R")"
 fi
@@ -129,7 +142,7 @@ echo "--- TEST 2: bond-role initiative-reviewer ---"
 MIN_BOND=$($BINARY query rep bonded-role-config initiative-reviewer --output json 2>&1 \
     | jq -r '(.config // .bonded_role_config).min_bond // "5000"')
 echo "  role min_bond: $MIN_BOND DREAM"
-ALREADY=$($BINARY query rep bonded-role initiative-reviewer "$SENTINEL1_ADDR" --output json 2>&1 \
+ALREADY=$($BINARY query rep bonded-role initiative-reviewer "$SENTINEL1_ADDR" --output json 2>/dev/null \
     | jq -r '.bonded_role.bond_status // ""')
 if [ "$ALREADY" == "BONDED_ROLE_STATUS_NORMAL" ]; then
     # Re-runs against a chain that already has the role bonded must not fail;
@@ -176,8 +189,9 @@ ASSIGNEE_KEY=""
 for CAND in poster2 bounty_creator expert assignee anonymous_challenger juror3; do
     CAND_ADDR=$($BINARY keys show "$CAND" -a --keyring-backend test 2>/dev/null) || continue
     [ -z "$CAND_ADDR" ] && continue
+    # bob's assignment is an offer; the candidate accepts it.
     R=$(send $BINARY tx rep assign-initiative "$INIT_ID" "$CAND_ADDR" --from bob)
-    if [ "$(code_of "$R")" == "0" ]; then
+    if [ "$(code_of "$R")" == "0" ] && accept_initiative_offer "$INIT_ID" "$CAND_ADDR" "$CAND"; then
         ASSIGNEE_KEY="$CAND"
         echo "  assigned to $CAND"
         break

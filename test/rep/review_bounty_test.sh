@@ -167,7 +167,14 @@ else
                 | jq -r '.bounty.amount // "0"')
             WANT=$((BASELINE + 1000))
             echo "   query rep review-bounty: amount=$ESCROWED (baseline $BASELINE + 1000)"
-            if [ "$TOTAL" == "$WANT" ] && [ "$AMOUNT" == "1000" ] && [ "$ESCROWED" == "$WANT" ]; then
+            # The funder's own list must carry this contribution. Each funding
+            # is its own contribution, so alice may hold several on one
+            # initiative: look for the 1000 just escrowed.
+            FUNDER_LIST_ADDR=$($BINARY keys show alice -a --keyring-backend test 2>/dev/null)
+            BY_FUNDER=$($BINARY query rep review-bounties-by-funder "$FUNDER_LIST_ADDR" --output json 2>/dev/null \
+                | jq -r --arg id "$INIT_ID" '[(.bounties // [])[] | select((.initiative_id // "0") == $id and .contribution.amount == "1000")] | length | if . > 0 then 1 else 0 end')
+            echo "   query rep review-bounties-by-funder: found=$BY_FUNDER for initiative $INIT_ID"
+            if [ "$TOTAL" == "$WANT" ] && [ "$AMOUNT" == "1000" ] && [ "$ESCROWED" == "$WANT" ] && [ "$BY_FUNDER" == "1" ]; then
                 echo "[ OK ] the bounty is escrowed at its full amount"
                 TEST_2_RESULT="PASS"
             else

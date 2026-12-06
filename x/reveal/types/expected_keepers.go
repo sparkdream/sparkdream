@@ -59,7 +59,7 @@ type RepKeeper interface {
 	DeductReputation(ctx context.Context, memberAddr sdk.AccAddress, tag string, amount math.LegacyDec) error
 
 	// Project creation for post-reveal transition
-	CreateProject(ctx context.Context, creator sdk.AccAddress, name, description string, tags []string, category reptypes.ProjectCategory, council string, requestedBudget, requestedSpark math.Int, permissionless bool) (uint64, error)
+	CreateProject(ctx context.Context, creator sdk.AccAddress, name, description string, tags []string, categoryName string, council string, requestedBudget, requestedSpark math.Int, permissionless bool) (uint64, error)
 }
 
 // CommonsKeeper defines the expected interface for the x/commons module.

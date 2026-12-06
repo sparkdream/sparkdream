@@ -21,6 +21,7 @@ echo "--- TESTING: ACCEPTANCE CRITERIA & JURY SEAT LIFECYCLE ---"
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative_offer.sh"
 source "$SCRIPT_DIR/../lib/denoms.sh"
 source "$SCRIPT_DIR/../lib/jury.sh"
 
@@ -118,8 +119,9 @@ assign_to_free_member() {
     for NAME in assignee poster2 bounty_creator expert anonymous_challenger juror3; do
         ADDR=$($BINARY keys show "$NAME" -a --keyring-backend test 2>/dev/null) || continue
         [ -z "$ADDR" ] && continue
+        # alice's assignment is an offer; the member accepts it.
         RES=$(send_tx $BINARY tx rep assign-initiative "$INIT" "$ADDR" --from alice)
-        if check_tx_success "$RES"; then
+        if check_tx_success "$RES" && accept_initiative_offer "$INIT" "$ADDR" "$NAME"; then
             ASSIGNEE_KEY="$NAME"; ASSIGNEE_ADDR="$ADDR"
             echo "  assigned to $NAME"
             return 0

@@ -638,16 +638,22 @@ The chain ships **ten** governance bodies (`Group` records) post-bootstrap:
    Council policies (absolute threshold 2); how they act is §6.2a.
 5. **Technical Operations Committee** (parent: Technical Council). Its bootstrap permissions include x/service's `MsgResolveReport` and `MsgResolveReportByJury`: it is the controller of the chain's own infrastructure operators (the chain archivers). A controller answers a report through a proposal carrying the first and decides a reduced slash or a dissolution after a jury's verdict through one carrying the second; x/service takes both from the operator's own controller. It is also the controller of the x/storage operators and holds the operator side of that module's council messages (`MsgApproveOperator`, `MsgRemoveOperator`, `MsgVoidCompletion`) and its price message (`MsgUpdateOperationalParams`), which the same migration takes off the Commons Operations Committee's list; the scanner side stays with the Commons bodies. The Ecosystem Operations Committee holds the two x/service messages, and the Technical and Ecosystem Councils the second, as a controller's parent. The v4 → v5 migration (part of upgrade `forum-category-index`) adds them on a chain that started without them.
 6. **Technical Governance Committee** (parent: Technical Council).
-7. **Ecosystem Operations Committee** (parent: Ecosystem Council).
+7. **Ecosystem Operations Committee** (parent: Ecosystem Council). Until x/commons v6 it held `MsgUpdateGroupConfig` and the Technical Operations Committee held `MsgVoteProposal`, two entries from the first bootstrap that neither could use: a committee's policy is a member of no group, so it has no vote to cast, and it is the parent of no group, so it has no config to change. The bootstrap no longer seeds them and the v6 migration takes them away (`UnusableGrants`). The two sibling committees now differ only in what they control: the Technical one holds the x/storage operator messages.
 8. **Ecosystem Governance Committee** (parent: Ecosystem Council).
 9. **Commons Operations Committee** (parent: Commons Council). It has no electoral delegation: the Commons Council elects it (`MsgUpdateGroupMembers` / `MsgRenewGroup` from the council policy), so a committee proposal can never add, remove or swap the committee's own members.
 10. **Commons Governance Committee** (parent: Commons Supervisory Board; it is the Commons Council's electoral delegate). Besides `MsgUpdateGroupMembers`, its bootstrap permissions include x/rep's `MsgForceMigration` and `MsgCancelMigration`: it is the HR authority of the member key migration (council path), see docs/x-rep-spec.md "Member key migration". A `MsgForceMigration` proposal needs the strict majority of a membership change (§6.3).
 
 Voting periods are not capped by x/rep's `zk_key_activation_delay`. An earlier cap refused a `voting_period` longer than the delay so a council window could not outlive the anonymous double-vote protection; it was removed (CMN-101) because secret ballots vote against a voter snapshot taken when the ballot opens (§11.2), so a key change during the window adds no voter, and the cap only refused the bootstrap's own windows on every network build (and blocked x/rep `MsgUpdateParams`).
 
-The three Operations Committees (Commons, Technical, Ecosystem) each carry
-x/rep's project lifecycle messages in their bootstrap permissions:
-`MsgApproveProjectBudget`, `MsgCancelProject` and `MsgCompleteProject`. x/rep
+The three councils (Commons, Technical, Ecosystem) and their Operations
+Committees each carry x/rep's project management messages in their bootstrap
+permissions: `MsgApproveProjectBudget`, `MsgCancelProject`,
+`MsgCompleteProject` and `MsgSetProjectAdmins` (accepted from a policy only
+for an ACTIVE project whose creator is no longer an active member;
+docs/x-rep-spec.md "Project Admins"). The committees have always held the
+first three; a council got the approval message with x/commons v5, and the
+v6 migration (`ProjectManagementMsgs`, `ProjectManagementBodies`) gives every
+one of the six bodies what it lacks. x/rep
 resolves authority against the project's `council`, accepting that council's
 or its Operations Committee's policy address (an executed proposal) or gov;
 a single committee member may only approve a budget up to
@@ -949,7 +955,7 @@ see `genesis_bootstrap.go`), but cannot replace their peer with a second key
 of their own, or pack a council the committee elects: that would capture the
 body (or the council above it) in one vote.
 
-**Project approvals: one per proposal, creator recused.** Two rules apply to
+**Project approvals: one per proposal, creator and admins recused.** Two rules apply to
 `/sparkdream.rep.v1.MsgApproveProjectBudget`.
 
 *At submission* (`MsgSubmitProposal` and `MsgSubmitAnonymousProposal`, the
@@ -966,12 +972,17 @@ only two paths that store a proposal; `checkProjectApprovalProposal`):
   read, the proposal is refused.
 
 *At the tally* (`checkThreshold`) and when a secret ballot opens
-(`startSecretBallot`): the project's creator is recused. Their vote is not
+(`startSecretBallot`): the project's creator and its accepted admins
+(`Project.admins`, the same insiders x/rep bars from judging the project's
+work) are recused. Their votes are not
 counted and they are left out of the body the threshold is measured against
 (`yesWeight` and `groupWeight`; for a secret ballot, the voter tree and
-`ballot_member_count`). The recused addresses are the creator recorded on the
-project and the address that member acts under today (x/rep `Canonical`);
-seats are re-keyed to that address when a member migrates.
+`ballot_member_count`). The recused addresses are those recorded on the
+project and the address each of those members acts under today (x/rep
+`Canonical`); seats are re-keyed to that address when a member migrates.
+An invited member who has not accepted is not recused. The admins are read
+at every tally, so a member who accepts a seat after voting has that vote
+dropped; a secret ballot fixes its voter tree when it opens.
 
 The only exemption is a body with one member or fewer, such as an unstarted
 genesis committee that seats its founder alone. Every body with two or more
@@ -982,12 +993,13 @@ EndBlocker rejects the proposal at its deadline.
 
 Neither rule is repeated at execution. Project ids are never reused and a
 project's creator never changes, so the creator read at submission is the one
-every later tally reads, and x/rep checks again that the project is
+every later tally reads (the admins are read as they stand), and x/rep checks again that the project is
 `PROPOSED` when the approval executes.
 
 Cost inside `MsgVoteProposal`: a proposal without an approval message does no
 recusal work (the check reads the message type URLs only). With one, the vote
-makes one project read and one tombstone read in x/rep, about 2,600 gas for a
+makes one project read and one tombstone read per insider (the creator and at
+most 5 admins) in x/rep, about 2,600 gas for a
 small project record plus 3 gas per further byte of it, whatever the size of
 the body (`TestVoteRecusalCost`).
 
@@ -2028,6 +2040,10 @@ E2E coverage lives in `test/commons/`:
   exercises the recipient-decline graceful-exit path.
 - `category_test.sh` — `MsgCreateCategory` permission matrix.
 - `fee_update_test.sh` — `MsgUpdateParams` round-trip.
+- `project_admin_recusal_test.sh`: a project admin seated on the Commons
+  Council votes yes on `MsgApproveProjectBudget` with one other member and
+  the proposal stays `SUBMITTED` (1 of 2 instead of 2 of 3); the last seat
+  passes it.
 
 The verifier `test/run_all_tests.sh::verify_test_params` reads the Commons
 Council's `min_execution_period` via `q commons get-decision-policy` to

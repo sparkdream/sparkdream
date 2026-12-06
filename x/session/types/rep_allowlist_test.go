@@ -40,7 +40,10 @@ func TestRepSessionAllowlist(t *testing.T) {
 		require.True(t, methods[url], "%s is not an x/rep message", url)
 	}
 	for _, url := range []string{
-		"/sparkdream.rep.v1.MsgProposeProject", "/sparkdream.rep.v1.MsgCancelProject",
+		"/sparkdream.rep.v1.MsgProposeProject", "/sparkdream.rep.v1.MsgCancelProject", "/sparkdream.rep.v1.MsgAmendProject",
+		// Who runs a project, and what it says, is decided by the wallet.
+		"/sparkdream.rep.v1.MsgSetProjectAdmins", "/sparkdream.rep.v1.MsgAcceptProjectAdmin",
+		"/sparkdream.rep.v1.MsgResignProjectAdmin", "/sparkdream.rep.v1.MsgUpdateProject",
 		"/sparkdream.rep.v1.MsgCompleteProject", "/sparkdream.rep.v1.MsgApproveProjectBudget",
 		"/sparkdream.rep.v1.MsgApproveInitiative", "/sparkdream.rep.v1.MsgFundInitiativeBounty",
 		"/sparkdream.rep.v1.MsgTransferDream", "/sparkdream.rep.v1.MsgBondRole",

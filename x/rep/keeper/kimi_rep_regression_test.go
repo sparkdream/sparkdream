@@ -165,7 +165,7 @@ func TestREPE21_CompleteProjectRefusals(t *testing.T) {
 		creator := newStakerMember(t, f, "cp_state_creator____", math.NewInt(5_000_000_000))
 
 		proposed, err := k.CreateProject(f.ctx, creator, "Prop", "D", []string{"tag"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(100000), math.ZeroInt(), false)
+			types.ProjectCategoryInfrastructure, "technical", math.NewInt(100000), math.ZeroInt(), false)
 		require.NoError(t, err)
 		_, err = ms.CompleteProject(f.ctx, &types.MsgCompleteProject{Creator: policy, ProjectId: proposed})
 		require.ErrorIs(t, err, types.ErrInvalidProjectStatus)

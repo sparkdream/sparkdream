@@ -29,7 +29,7 @@ const expertTestimonyReferenceType = "jury_review"
 // Eligibility is expertise without a stake in the outcome: an active
 // ESTABLISHED+ member with reputation in one of the initiative's tags, who is
 // neither the challenger, anyone affiliated with the initiative (assignee,
-// apprentice, creator, project creator), a juror on the review nor a juror
+// creator, project creator, project admins), a juror on the review nor a juror
 // who declined or was vacated from it (juryExclusions), nor an invitation
 // neighbour of any of them (excludedAsExpert).
 func (k Keeper) InviteExpertWitness(

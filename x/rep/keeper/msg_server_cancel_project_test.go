@@ -64,7 +64,7 @@ func TestMsgServerCancelProject(t *testing.T) {
 			ReputationScores: map[string]string{"tag": "100.0"},
 		}))
 
-		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 
 		creatorStr, err := f.addressCodec.BytesToString(creator)
 		require.NoError(t, err)
@@ -90,7 +90,7 @@ func TestMsgServerCancelProject(t *testing.T) {
 		ctx := f.ctx
 
 		creator := sdk.AccAddress([]byte("creator"))
-		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 
 		otherStr, err := f.addressCodec.BytesToString(sdk.AccAddress([]byte("other")))
 		require.NoError(t, err)
@@ -120,7 +120,7 @@ func TestMsgServerCancelProject(t *testing.T) {
 		ctx := f.ctx
 
 		creator := sdk.AccAddress([]byte("creator"))
-		projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 		require.NoError(t, err)
 
 		ok, err := f.commonsKeeper.IsCommitteeMember(ctx, sdk.AccAddress([]byte("ops-member")), "technical", "operations")
@@ -157,7 +157,7 @@ func TestMsgServerCancelProject(t *testing.T) {
 		k := f.keeper
 		ctx := f.ctx
 
-		projectID, err := k.CreateProject(ctx, sdk.AccAddress([]byte("creator")), "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "ecosystem", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, err := k.CreateProject(ctx, sdk.AccAddress([]byte("creator")), "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "ecosystem", math.NewInt(10000), math.NewInt(1000), false)
 		require.NoError(t, err)
 
 		_, err = ms.CancelProject(ctx, &types.MsgCancelProject{Creator: policy, ProjectId: projectID, Reason: "x"})
@@ -207,7 +207,7 @@ func TestMsgServerCancelProject(t *testing.T) {
 		ctx := f.ctx
 
 		creator := sdk.AccAddress([]byte("creator"))
-		projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.ZeroInt(), math.ZeroInt(), true)
+		projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.ZeroInt(), math.ZeroInt(), true)
 		require.NoError(t, err)
 		creatorStr, err := f.addressCodec.BytesToString(creator)
 		require.NoError(t, err)

@@ -90,6 +90,20 @@ else
     exit 1
 fi
 
+# Save the module's .test_env with the data. setup_test_accounts.sh writes it
+# beside itself (test/<module>/.test_env) with the addresses of the keys it
+# just created, and the keys live in the copied keyring: the two only match
+# for this one setup run. Left outside the snapshot, a later setup run on
+# another chain home (a parallel suite whose snapshot was stale, for one)
+# overwrites it, and the next restore pairs this keyring with those addresses.
+MODULE_DIR_FOR_ENV="$(dirname "$SNAPSHOT_DIR")"
+if [ -f "$MODULE_DIR_FOR_ENV/.test_env" ]; then
+    cp "$MODULE_DIR_FOR_ENV/.test_env" "$SNAPSHOT_PATH/test_env"
+    echo "  [ OK ] Test environment saved (.test_env)"
+else
+    rm -f "$SNAPSHOT_PATH/test_env"
+fi
+
 # Save metadata
 cat > "$SNAPSHOT_PATH/metadata.json" <<EOF
 {
@@ -175,6 +189,19 @@ if [ -f "$PVS_FILE" ]; then
 }
 PVSTATE
     echo "  [ OK ] Validator state reset"
+fi
+
+# Put back the .test_env saved with this snapshot (see snapshot_datadir.sh):
+# its addresses belong to the keyring just restored. The snapshot sits at
+# test/<module>/snapshots/<name>/, so the module dir is two levels up.
+MODULE_ENV="$SCRIPT_DIR/../../.test_env"
+if [ -f "$SCRIPT_DIR/test_env" ]; then
+    cp "$SCRIPT_DIR/test_env" "$MODULE_ENV"
+    echo "  [ OK ] Test environment restored (.test_env)"
+elif [ -f "$MODULE_ENV" ]; then
+    echo "  [WARN] This snapshot was saved without its .test_env; the one on disk"
+    echo "         may hold addresses from a later setup run. Re-save the snapshot"
+    echo "         (--save-setup) if tests fail on unknown accounts."
 fi
 
 echo ""

@@ -25,7 +25,7 @@ func TestJuryWorkflow(t *testing.T) {
 		"Proj",
 		"Desc",
 		[]string{"coding"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		types.ProjectCategoryInfrastructure,
 		"technical",
 		math.NewInt(10000),
 		math.NewInt(1000),
@@ -358,20 +358,20 @@ func TestSelectJury(t *testing.T) {
 		}
 
 		initiative := types.Initiative{
-			Id:         1,
-			Tags:       []string{"coding"},
-			Assignee:   assignee.String(),
-			Apprentice: apprentice.String(),
+			Id:       1,
+			Tags:     []string{"coding"},
+			Assignee: assignee.String(),
+			Creator:  apprentice.String(),
 		}
 
 		jurors, err := k.SelectJury(ctx, initiativeReview(t, k, ctx, initiative, ""), params.JurySize)
 		require.NoError(t, err)
 		require.Len(t, jurors, 3)
 
-		// Neither assignee nor apprentice should be in the jury
+		// Neither the assignee nor the author should be in the jury
 		for _, j := range jurors {
 			require.NotEqual(t, assignee.String(), j, "assignee should be excluded from jury")
-			require.NotEqual(t, apprentice.String(), j, "apprentice should be excluded from jury")
+			require.NotEqual(t, apprentice.String(), j, "author should be excluded from jury")
 		}
 	})
 
@@ -511,7 +511,7 @@ func TestTallyJuryVotes(t *testing.T) {
 			"TallyProj",
 			"Desc",
 			[]string{"coding"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+			types.ProjectCategoryInfrastructure,
 			"technical",
 			math.NewInt(50000),
 			math.NewInt(5000),
@@ -755,7 +755,7 @@ func TestRewardJurors(t *testing.T) {
 		creator := sdk.AccAddress([]byte("jrw-creator-addr-"))
 		mkFundedMember(t, k, ctx, creator, 10_000_000)
 		projectID, err := k.CreateProject(ctx, creator, "Proj", "D", []string{"tag"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(1_000_000_000), math.NewInt(1000), false)
 		require.NoError(t, err)
 		require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")),

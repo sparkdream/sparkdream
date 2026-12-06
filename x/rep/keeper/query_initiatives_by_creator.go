@@ -18,8 +18,12 @@ func (q queryServer) InitiativesByCreator(ctx context.Context, req *types.QueryI
 	}
 
 	creatorAddrs := q.k.AllAddressesOf(ctx, req.Creator)
+	keep, err := initiativeFilter(req.Statuses, req.Tiers, req.Categories)
+	if err != nil {
+		return nil, err
+	}
 	initiatives, err := q.collectInitiatives(ctx, func(ini types.Initiative) bool {
-		return AddressesMatch(creatorAddrs, ini.Creator)
+		return AddressesMatch(creatorAddrs, ini.Creator) && keep(ini)
 	})
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

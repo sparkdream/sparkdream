@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"testing"
 
+	"cosmossdk.io/collections"
 	"cosmossdk.io/math"
 	"github.com/cosmos/cosmos-sdk/types/query"
 	"github.com/stretchr/testify/require"
@@ -33,6 +34,11 @@ func createInitiativeWithStatus(k keeper.Keeper, ctx context.Context, id uint64,
 		panic(err)
 	}
 	if err := k.InitiativeSeq.Set(ctx, id); err != nil {
+		panic(err)
+	}
+	// The query reads OPEN initiatives through the status index, as creation
+	// and genesis import write it.
+	if err := k.InitiativesByStatus.Set(ctx, collections.Join(int32(status), id)); err != nil {
 		panic(err)
 	}
 	return initiative

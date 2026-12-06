@@ -496,7 +496,9 @@ message Project {
   string description = 3;
   string creator = 4;
   repeated string tags = 5;
-  ProjectCategory category = 6;
+  reserved 6;            // the retired ProjectCategory enum
+  reserved "category";
+  // Short council name: commons, technical or ecosystem.
   string council = 7;
 
   string approved_budget = 8 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
@@ -541,15 +543,39 @@ message Project {
   // back to it when the project is completed or cancelled. Empty when no
   // SPARK was approved.
   string spark_funder = 24;
-}
 
-enum ProjectCategory {
-  PROJECT_CATEGORY_INFRASTRUCTURE = 0;
-  PROJECT_CATEGORY_ECOSYSTEM = 1;
-  PROJECT_CATEGORY_CREATIVE = 2;
-  PROJECT_CATEGORY_RESEARCH = 3;
-  PROJECT_CATEGORY_OPERATIONS = 4;
+  // Category, a name from params.project_categories when it was written.
+  string category_name = 25;
+
+  // What the creator committed to deliver, as sent with the proposal.
+  repeated string deliverables = 26;
+  repeated string milestones = 27;
+
+  // How many times the creator re-pointed the proposal at another council
+  // (MsgAmendProject), at most MaxProjectCouncilChanges (3).
+  uint32 council_changes = 28;
+
+  // Members who run the project beside its creator (at most 5). An address
+  // sits in invited_admins until its member accepts (MsgAcceptProjectAdmin).
+  repeated string admins = 29;
+  repeated string invited_admins = 30;
+
+  // Block height of the last MsgUpdateProject; zero while the text is as
+  // proposed.
+  int64 text_updated_at = 31;
 }
+```
+
+**Categories are names governance controls.** `params.project_categories`
+lists the categories a proposal may carry (default `infrastructure`,
+`ecosystem`, `creative`, `research`, `operations`). It is a governance-only
+param: 1 to 32 names, each 1 to 32 characters of `a-z`, `0-9` and `-`
+starting with a letter, no duplicates. A category removed from the list stays
+on the projects that carry it; it only stops being accepted on new proposals
+and amendments. A category does not restrict which council a project may be
+sent to.
+
+```protobuf
 
 enum ProjectStatus {
   PROJECT_STATUS_PROPOSED = 0;
@@ -617,7 +643,7 @@ An initiative counts as **self-assigned** when the assignee authored the initiat
 
 > Permissionless self-assignment used to be **exempt** from the bond, on the reasoning that no treasury budget was at stake. That reads the exposure backwards. A budget-backed initiative *moves* DREAM a council already approved; a permissionless one *mints* DREAM nobody approved, and the dilution lands on every holder. The exemption disabled the main economic deterrent precisely where no counterparty exists. Because `completer_share + treasury_share` is validated to equal 1, the initiative budget already **is** the amount minted — so the minting case needs a heavier rate, not a different base.
 
-**Insider exclusion.** `InitiativeAffiliates` is the canonical set of addresses with an insider stake in an initiative's outcome: the assignee, the apprentice, the **author**, and the parent project's creator. Stakes from these addresses build total conviction but never count toward the external floor.
+**Insider exclusion.** `InitiativeAffiliates` is the canonical set of addresses with an insider stake in an initiative's outcome: the assignee, the **author**, and the parent project's creator and admins. Stakes from these addresses build total conviction but never count toward the external floor.
 
 **Why these safeguards cluster here.** A payout has four independent brakes on
 it, and they are unevenly distributed. Budget-backed work that somebody else
@@ -682,7 +708,8 @@ message Initiative {
   string budget = 9 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
 
   string assignee = 10;
-  string apprentice = 11;
+  reserved 11;           // the retired apprentice seat, which no message ever set
+  reserved "apprentice";
   int64 assigned_at = 12;
 
   string deliverable_uri = 13;
@@ -719,6 +746,11 @@ message Initiative {
   // at creation. Paid on completion; released back to the project when the
   // initiative is closed or rejected. Zero on permissionless projects.
   string spark_reward = 32 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+
+  // The member an OPEN initiative is reserved for, and the unix time the
+  // reservation lapses. Both are cleared when the initiative is assigned.
+  string offered_to = 33;
+  int64 offer_expires_at = 34;
 }
 
 enum InitiativeTier {
@@ -1257,7 +1289,7 @@ emission counter past its cap were all undetectable on-chain:
 
 `MaxConvictionStakeUpdatesPerBlock` and `ConvictionStableRefreshSeconds` are compile-time constants rather than governance params — they bound unmetered EndBlocker work, so a value set too high is itself a liveness risk, and changing one belongs with a change to the sweep's cost model in a chain upgrade. This matches the local convention (`maxTagExpirations` in the same module) rather than the param-driven batching used by x/collect and x/federation.
 
-**Completion bonus is for external stakers only.** The bonus rewards independent vouching, so it is paid only to stakers who pass the same test the external-conviction floor uses — `InitiativeAffiliates` plus the one invitation hop. It previously excluded the assignee and apprentice alone, which made it the third and last place in the module defining affiliation differently from the other two: the initiative's own author and the parent project's creator were paid as though they were arm's-length backers, on top of the completer share the assignee already receives. Insiders staking on their own commission are not vouching for it. Their principal is untouched — stakes are settled and returned regardless — and the withheld share is simply never minted rather than redistributed, so excluding insiders reduces emission instead of concentrating it.
+**Completion bonus is for external stakers only.** The bonus rewards independent vouching, so it is paid only to stakers who pass the same test the external-conviction floor uses — `InitiativeAffiliates` plus the one invitation hop. It previously excluded the assignee alone, which made it the third and last place in the module defining affiliation differently from the other two: the initiative's own author and the parent project's creator (and now its admins) were paid as though they were arm's-length backers, on top of the completer share the assignee already receives. Insiders staking on their own commission are not vouching for it. Their principal is untouched — stakes are settled and returned regardless — and the withheld share is simply never minted rather than redistributed, so excluding insiders reduces emission instead of concentrating it.
 
 The pool is `initiative_completion_bonus_rate` (default 0.1) of the budget, **capped
 at `max_completion_bonus_stake_multiple` (default 3.0) times the external DREAM
@@ -1439,8 +1471,8 @@ auto-upheld and 20% of a self-declared budget is minted. The reward is now:
   response by the deadline (`UpholdConcededChallenge`). An externally assigned
   initiative has no bond, so a conceded challenge returns the stake and mints
   nothing;
-- zero when the challenger is an insider of the work (assignee, apprentice,
-  author or project creator, compared canonically) or one of the challenger
+- zero when the challenger is an insider of the work (assignee, author,
+  project creator or project admin, compared canonically) or one of the challenger
   and the assignee invited the other;
 - booked against `max_initiative_rewards_per_season` and clamped to what is
   left of it.
@@ -2446,12 +2478,23 @@ message MsgProposeProject {
   string name = 2;
   string description = 3;
   repeated string tags = 4;
-  ProjectCategory category = 5;
-  string council = 6;
+  reserved 5;            // the retired ProjectCategory enum
+  reserved "category";
+  string council = 6;    // commons, technical or ecosystem
   string requested_budget = 7 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
   string requested_spark = 8 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
   repeated string deliverables = 9;
   repeated string milestones = 10;
+  string category_name = 11; // one of params.project_categories
+}
+
+message MsgAmendProject {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgAmendProject";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 project_id = 2;
+  string council = 3;        // empty keeps the stored council
+  string category_name = 4;  // empty keeps the stored category
 }
 
 message MsgApproveProjectBudget {
@@ -2476,6 +2519,226 @@ message MsgCompleteProject {
   uint64 project_id = 2;
 }
 ```
+
+#### Proposal Input Checks
+
+`MsgProposeProject` checks what the member wrote before it burns the creation
+fee, on both paths:
+
+| Field | Rule | Error |
+|---|---|---|
+| `council` | Names a council: `commons`, `technical` or `ecosystem`, or the full group name (`Technical Council`), in any case. Stored in the short form | `ErrUnknownCouncil` (2440) |
+| `category_name` | One of `params.project_categories`; lower-cased before the check | `ErrUnknownProjectCategory` (2441) |
+| `name` | Not blank, at most 128 bytes | `ErrInvalidProjectField` (2442) |
+| `description` | At most 4,000 bytes | `ErrInvalidProjectField` |
+| `tags` | At most 10, no duplicates, each in the tag registry (as for initiatives) | `ErrTooManyTags`, `ErrInvalidProjectField`, `ErrTagNotRegistered` |
+| `deliverables`, `milestones` | At most 20 entries each, none blank, each at most 280 bytes. Stored on the project | `ErrInvalidProjectField` |
+
+The council check matters most: `MsgApproveProjectBudget` resolves its
+authority against `project.council`, so a proposal pointed at a name that is
+no council could be approved by nobody but governance and would sit in
+PROPOSED until it expired, with its fee burned. The limits are compiled
+(`x/rep/types/project_fields.go`); only the category list is a param.
+
+The checks are the handler's. `CreateProject`, which x/reveal also calls to
+turn a revealed contribution into a project, takes its arguments as given.
+
+#### Amending a Proposed Project
+
+`MsgAmendProject` lets the creator of a `PROPOSED` project correct its
+council, its category or both without withdrawing it and paying the fee
+again. An empty field keeps the stored value; an amendment that changes
+nothing is refused (`ErrNothingToAmend`, 2443).
+
+- **Signer**: the project's creator (through the alias contract, `CanActAs`).
+  Wallet-signed only: not session-delegable, not shield-compatible.
+- **Status**: `PROPOSED` only (`ErrInvalidProjectStatus`). Once approved, the
+  approving council holds the project's budget and SPARK escrow.
+- **Council change**: the old council's review interim is closed unpaid (its
+  committee decided nothing), the new council's Operations Committee gets a
+  fresh one, and `council_changes` goes up by one. A project may be re-pointed
+  at most 3 times (`ErrProjectCouncilChangeLimit`, 2444), so one fee cannot
+  walk a proposal around the committees without end.
+- **Category change**: the new name must be in `params.project_categories`.
+- The proposal keeps its `expiry_block_height`: amending never extends it.
+- Emits `project_amended` (`project_id`, `creator`, `council`,
+  `previous_council`, `category`, `previous_category`).
+
+**Upgrade.** The x/rep v3 migration sets `project_categories` to the default
+list, gives every stored project its `category_name` from the enum value it
+was written with (read from the stored bytes, as the generated type no longer
+has the field) and rewrites stored council names to the short form. A stored
+council that names no council is left as it is: the creator of a `PROPOSED`
+one can re-point it with `MsgAmendProject`, and `ProjectsByCouncil` still
+finds it under the name as written. Clients must send `category_name` in
+place of `category` and read `category_name` from a project.
+
+The same release adds project admins, initiative offers and
+`MsgUpdateProject` (below) and retires the initiative's `apprentice`
+field. None needs a migration: the new
+fields start empty on stored records and no message ever wrote the
+apprentice field. A client that sent `MsgAssignInitiative` for another
+member must expect an offer (`offered = true`) and have that member take
+the work.
+
+#### Project Admins
+
+A project's creator may share the running of it with up to 5 admins
+(`MaxProjectAdmins`).
+
+```protobuf
+message MsgSetProjectAdmins {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgSetProjectAdmins";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 project_id = 2;
+  // The whole wanted list. An address already an admin stays one, a new
+  // address is invited, an address left out is removed.
+  repeated string admins = 3;
+}
+
+message MsgAcceptProjectAdmin {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgAcceptProjectAdmin";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 project_id = 2;
+}
+
+message MsgResignProjectAdmin {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgResignProjectAdmin";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 project_id = 2;
+}
+```
+
+**What an admin may do.** On the project's initiatives an admin has the
+creator's powers: create one (under a budget-backed project), offer it to a
+member, close it and reserve the project's SPARK for it. An admin may also
+edit the project's text (`MsgUpdateProject`).
+
+**What stays with the creator.** Naming and removing admins, amending the
+council or category of a proposal (`MsgAmendProject`), setting the
+verification policy and receiving the project-creator share of rewards.
+Cancelling and completing a project stay with the council, as before.
+
+**Only an active member runs a project.** The creator's and an admin's
+powers (`canManageProject`, `MsgSetProjectAdmins`, `MsgAmendProject`, the
+creator's `MsgSetVerificationPolicy`) need the signer to be an ACTIVE
+member (`ErrUnauthorized`, or `ErrMemberNotActive` 1802 on
+`MsgSetProjectAdmins` and `MsgAmendProject`). A creator or
+admin who was zeroed or went inactive stays on the record with no power,
+so they cannot commission work against the approved budget or drop the
+admins a council named in their absence. The Operations Committee paths of
+the initiative handlers are unaffected.
+
+**An admin is an insider.** Every rule that keeps the creator away from the
+project's own work applies to each admin in the same way
+(`isProjectInsider`):
+
+| Rule | Effect on an admin |
+|---|---|
+| Review and approval of the project's initiatives | Refused (`ErrConflictOfInterest`) |
+| Project approval as a single committee member | Refused, and no review-interim pay |
+| Self-assignment | Posts the self-assign bond, as the creator does |
+| Bounties and member sponsorship on the project's initiatives | Refused as affiliated |
+| Group sponsorship | A group may not sponsor work when an admin is one of its members |
+| External conviction | An admin's stake never counts as external |
+| Jury on a challenge against the project's initiatives | Excluded from the draw |
+
+**Consent.** Because the role carries these limits, nobody is made an admin
+without agreeing. `MsgSetProjectAdmins` puts a new address in
+`invited_admins`, where it has no power and no limit applies to it. The
+member becomes an admin with `MsgAcceptProjectAdmin`. A member who is the
+assignee of one of the project's open initiatives cannot accept
+(`ErrAdminHoldsProjectWork`, 2448): they would be reviewing the terms of
+their own work. `MsgResignProjectAdmin` removes the signer from either
+list, in any project status.
+
+The same error keeps an admin in the seat while they are the assignee of
+one of the project's open initiatives: they cannot resign, and
+`MsgSetProjectAdmins` cannot leave them out, until that work is finished or
+released. Whether work is self-assigned is read from the admin list at
+assignment (the bond), at submission (the challenge window) and at
+completion (the external conviction ratio, the verified-work count), so an
+admin who left in between would be judged as an outsider on work they took
+as an insider. An invitation can always be declined or withdrawn.
+
+Rules for `MsgSetProjectAdmins`:
+
+- **Signer**: the project's creator (`CanActAs`). Wallet-signed only.
+- **Status**: `PROPOSED` or `ACTIVE` (`ErrInvalidProjectStatus`).
+- **Recovery signer**: see "An abandoned project" below.
+- **Signer status**: the creator is an ACTIVE member
+  (`ErrMemberNotActive`, 1802).
+- **The list**: at most 5 addresses, each an ACTIVE member that has not been
+  migrated away from, none the creator, no member listed twice under two of
+  their addresses (`ErrInvalidProjectAdmins`, 2446). A member already on
+  either list may be named by the address the list stores even after
+  migrating away from it, and keeps the entry as stored. A seated admin
+  may be kept whatever their member status (the seat gives a non-active
+  member no power), so an admin zeroed while holding open work, who
+  cannot be left out, never locks the list. An empty list removes every
+  admin and every invitation.
+- **Removal**: an admin who is the assignee of an open initiative of the
+  project cannot be left out (`ErrAdminHoldsProjectWork`, 2448).
+- `MsgAcceptProjectAdmin` and `MsgResignProjectAdmin` from a member who is
+  on neither list fail with `ErrNotProjectAdmin` (2447).
+- Events: `project_admins_set`, `project_admin_accepted`,
+  `project_admin_resigned`.
+
+**An abandoned project.** Only the creator names admins, so a funded
+project whose creator has left would have nobody to run it. For that one
+case a council body may send `MsgSetProjectAdmins`:
+
+- **Signer**: the policy address of the project's council or of that
+  council's Operations Committee (an executed proposal, never one member),
+  or x/gov. The three councils and their Operations Committees hold the
+  message in their x/commons permissions (genesis bootstrap and the
+  x/commons v6 migration).
+- **Condition**: the project is `ACTIVE` (`ErrInvalidProjectStatus`
+  otherwise: an abandoned proposal simply expires) and its creator, under
+  the address they use now, is not an ACTIVE member
+  (`ErrProjectCreatorActive`, 2449, otherwise).
+- The members named are invited and accept as usual, and the list rules
+  are the same.
+- The body gets nothing else: it cannot edit the project's text, council or
+  category. A creator who becomes active again names the admins again, and
+  the body's path is closed.
+
+A member key migration does not re-key the lists. They are read through the
+alias contract, so the migrated member keeps the seat.
+
+#### Updating a Project
+
+```protobuf
+message MsgUpdateProject {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgUpdateProject";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 project_id = 2;
+  string name = 3;
+  string description = 4;
+  repeated string tags = 5;
+  repeated string deliverables = 6;
+  repeated string milestones = 7;
+}
+```
+
+`MsgUpdateProject` replaces the project's text. The message carries the
+whole new text: a field left empty is stored empty, except that the name
+must not be blank.
+
+- **Signer**: the creator or an admin. Wallet-signed only.
+- **Status**: `PROPOSED` or `ACTIVE`.
+- **Checks**: the same as at proposal time (see Proposal Input Checks):
+  lengths, list sizes, registered and distinct tags.
+- It cannot change the council, the category, the budget or the requested
+  amounts.
+- It stamps `text_updated_at` with the block height and emits
+  `project_updated`. A council that reviews a proposal, or a staker who
+  reads an approved project, can see from that field that the text is not
+  the one first proposed; the earlier text is in the chain's history.
 
 #### Permissionless Project Creation Flow
 
@@ -2530,8 +2793,8 @@ refused):
 - **Any budget**: the gov authority, or the policy address of the project's
   council or of that council's Operations Committee
   (`IsCouncilOrCommitteePolicy(project.council, "operations")`, an executed
-  proposal). The message is on the `AllowedMessages` of the Commons, Technical
-  and Ecosystem Operations Committees.
+  proposal). The message is on the `AllowedMessages` of the three councils
+  and of their Operations Committees.
 - **Budget ≤ `large_project_budget_threshold`**: a single member of the
   project council's Operations Committee may also approve directly, unless
   they created the project (`SameMember`, so a migrated creator too): a
@@ -2556,8 +2819,8 @@ accepts:
   of that council's Operations Committee**
   (`IsCouncilOrCommitteePolicy(project.council, "operations")`, an executed
   proposal) — for any live project. A single committee member is refused.
-  `MsgCancelProject` is on the `AllowedMessages` of the Commons, Technical and
-  Ecosystem Operations Committees.
+  `MsgCancelProject` is on the `AllowedMessages` of the three councils and of
+  their Operations Committees (the councils from the x/commons v6 migration).
 - the **project creator** (matched through the alias contract, `CanActAs`, so
   it survives a key migration), with a narrower right of withdrawal:
   - a `PROPOSED` project: nothing has been approved or funded and no
@@ -2647,10 +2910,10 @@ EndBlocker completes projects automatically.
   (`IsCouncilOrCommitteePolicy(project.council, "operations")`) — an executed
   proposal, never an individual committee member, because completion mints the
   staker completion bonus and settles every project stake. Otherwise
-  `ErrUnauthorized`. The message is on the `AllowedMessages` of the Commons,
-  Technical and Ecosystem Operations Committees, so each can execute it for
-  projects under its council; a council executes it through its own policy only
-  if its permissions list it, and gov always can. A project whose `council`
+  `ErrUnauthorized`. The message is on the `AllowedMessages` of the three
+  councils and of their Operations Committees (the councils from the
+  x/commons v6 migration), so each can execute it for projects under its
+  council, and gov always can. A project whose `council`
   names no known council can be completed only by gov.
 - **Preconditions.** The project must be `ACTIVE` (`ErrInvalidProjectStatus`).
   Every initiative of the project must be terminal (`COMPLETED`, `REJECTED` or
@@ -2730,13 +2993,25 @@ message MsgCreateInitiative {
   // Optional SPARK reserved for the assignee from the project's escrowed
   // SPARK (budget-backed projects only); see "SPARK Pay".
   string spark_reward = 10 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+
+  // Optional member to offer the new initiative to; see "Assigning and
+  // Offering an Initiative".
+  string offer_to = 11 [(cosmos_proto.scalar) = "cosmos.AddressString"];
 }
 
+// With assignee == creator the signer takes the work. With another
+// assignee the signer offers it; the assignee takes it by sending this
+// message themself.
 message MsgAssignInitiative {
   option (cosmos.msg.v1.signer) = "creator";
   string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
   uint64 initiative_id = 2;
   string assignee = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+}
+
+message MsgAssignInitiativeResponse {
+  // True when the message made an offer and assigned nothing.
+  bool offered = 1;
 }
 
 message MsgSubmitInitiativeWork {
@@ -2777,6 +3052,56 @@ message MsgCloseInitiative {
 }
 ```
 
+#### Assigning and Offering an Initiative
+
+An initiative has one assignee. Work for several people is several
+initiatives, each with its own budget, review and reputation grant.
+
+**Taking work.** A member takes an `OPEN` initiative by sending
+`MsgAssignInitiative` with themself as `assignee`. The checks are:
+
+- the member is ACTIVE (`ErrMemberNotActive`) and their address has not been
+  migrated away from;
+- their reputation in the initiative's tags meets the tier's
+  `min_reputation` (0 for the APPRENTICE tier, which is the route for new
+  members);
+- they do not fund the initiative's bounty or sponsor it, and belong to no
+  group that sponsors it;
+- a self-assigned member (the initiative's creator, the project's creator
+  or one of its admins) posts the self-assign bond.
+
+**Offering work.** Nobody can put another member's name on an initiative.
+When the signer names someone else, the initiative stays `OPEN` and records
+an offer: `offered_to` and `offer_expires_at` (block time plus 7 days,
+`InitiativeOfferTTL`). The response has `offered = true` and the chain emits
+`initiative_offered`. The offered member is checked with the rules above at
+offer time and again when they take the work.
+
+- **Who may offer**: the project's creator, one of its admins, or a member
+  of the project council's Operations Committee
+  (`ErrUnauthorized` otherwise).
+- **While the offer is live** only the offered member can take the
+  initiative; anyone else gets `ErrInitiativeReserved` (2445), and
+  `AvailableInitiatives` leaves the initiative out. `InitiativesOfferedTo`
+  lists a member's live offers.
+- **A new offer replaces the old one.** An offer that lapses needs no
+  cleanup: the initiative is open to everyone again from that second.
+- **Declining** needs no message: the member lets the offer lapse, or the
+  project side offers the work to someone else.
+- `MsgCreateInitiative.offer_to` makes the offer in the same transaction as
+  the initiative, so a task created for one person is never open to others
+  in between.
+
+**The committee is the project's own.** Wherever an initiative handler
+accepts the Operations Committee (create under a budget-backed project,
+offer, unassign, close, reserve SPARK, set the verification policy, complete
+for the assignee, disapprove submitted work, resolve a review escalation), it
+is the Operations Committee of the project's
+council (`projectOpsStanding`), not of any council. A stored council that
+names none of the three (possible only on a project older than the v3
+migration) falls back to any council's committee. The path is refused under
+a session key, as before.
+
 #### Submitting Work
 
 `MsgSubmitInitiativeWork` moves an `ASSIGNED` initiative to `SUBMITTED` and
@@ -2807,9 +3132,9 @@ the review period, and excluding it left well-backed work reviewable for as
 little as one block, since the EndBlocker transitions an initiative out of
 `SUBMITTED` as soon as its conviction gates are met.
 
-- **Standing**: an active stake on the initiative, or a seat on the Commons
-  Operations Committee. The assignee and the parent project's creator are
-  excluded outright (`ErrConflictOfInterest`, code 1404).
+- **Standing**: an active stake on the initiative, or a seat on the
+  Operations Committee of the project's council. The assignee and the parent project's creator and admins
+  are excluded outright (`ErrConflictOfInterest`, code 1404).
 - **Approval is advisory.** The approver is appended to `initiative.approvals`
   so the endorsement is visible, but no completion logic consults the list —
   conviction remains the only gate on payout. Re-signing is idempotent.
@@ -3190,8 +3515,8 @@ REP-E-102):
   from such an epoch may wait longer or fall back.
 - **The case decides who is excluded, never the caller.** `SelectJury` derives
   the exclusions from the review: everyone seated, the expert witnesses, the
-  initiative challenger and every initiative affiliate (assignee, apprentice,
-  creator, project creator), a content challenge's challenger and author, and
+  initiative challenger and every initiative affiliate (assignee, creator,
+  project creator, project admins), a content challenge's challenger and author, and
   `excluded_jurors`, which holds the parties recorded when an appeal-style
   case opened (appellant, action target, hiding sentinel; migration from/to;
   an external case's parties) plus every juror who declined or was vacated for
@@ -3461,8 +3786,8 @@ supplies it, and the jurors still decide.
   with speculative calls either way.
 - **Who can testify**: an active `ESTABLISHED`+ member with positive reputation
   in at least one of the initiative's tags, who is not the challenger, anyone
-  affiliated with the initiative (assignee, apprentice, creator, project
-  creator), a juror on the review or a juror who declined or was vacated
+  affiliated with the initiative (assignee, creator, project creator,
+  project admins), a juror on the review or a juror who declined or was vacated
   (`juryExclusions`, the list jury draws use), nor an **invitation neighbour**
   (inviter or invitee) of anyone on that list, the inviting juror included
   (`excludedAsExpert`), and is not already listed (`ErrExpertIneligible`). The
@@ -3629,7 +3954,7 @@ fields are for:
 | `min_verifier_count` | approvals required before completion; **0 = conviction-only** |
 | `min_verifier_reputation` | the bar to review here; defaults to the initiative tier's own `min_reputation` |
 | `requires_domain_rep` | that reputation must be in the initiative's tags |
-| `requires_creator_approval` | the project creator must sign off as well |
+| `requires_creator_approval` | not supported: refused when a policy is set and never read. The creator and the admins are insiders and never review the project's work |
 | `review_period_epochs` / `challenge_period_epochs` | per-project windows |
 
 A reviewer qualifies for a given initiative when they pass the shared
@@ -3690,7 +4015,7 @@ override needs no approval.
 ##### Configuring it
 
 `MsgSetVerificationPolicy(creator, project_id, policy)` — project creator or
-Operations Committee, while the project is `ACTIVE`. Settable rather than fixed
+the project council's Operations Committee (not an admin), while the project is `ACTIVE`. Settable rather than fixed
 at creation because the reviewer roster grows over time: a project has to be
 able to turn review on once reviewers exist, and creation-time-only would strand
 every project made before then on conviction-only permanently. The policy's
@@ -3701,8 +4026,7 @@ the roster can supply stalls every initiative under it.
 ##### The completion gate
 
 `CanCompleteInitiative` gains one condition when `min_verifier_count > 0`:
-approvals from qualified reviewers must reach `min_verifier_count`, plus the
-creator's approval when `requires_creator_approval`. Conviction gates, the
+approvals from qualified reviewers must reach `min_verifier_count`. Conviction gates, the
 challenge window and the no-active-challenges rule all still apply — review is
 an **additional** brake, never a substitute for one.
 
@@ -3785,7 +4109,7 @@ liveness.
 
 1. Review runs until `review_deadline` = submission + `review_period_epochs`.
 2. If approvals are still short of `min_verifier_count`, the initiative
-   escalates to the Operations Committee, which has three options:
+   escalates to the Operations Committee of the project's council, which has three options:
    - **approve** — satisfies the reviewer gate,
    - **reject** — rejects the round; the assignee may appeal as above,
    - **let the challenge period run** — decline to substitute judgement; the
@@ -4368,8 +4692,8 @@ contribution's reclaim state.
 1. **The initiative is `OPEN` or `ASSIGNED`.** Funding after work is submitted
    is paying for a known deliverable to a known person — a directed transfer,
    not a bid for work.
-2. **The funder is not affiliated.** Not the assignee, apprentice, initiative
-   creator or project creator (`InitiativeAffiliates`). The converse is
+2. **The funder is not affiliated.** Not the assignee, initiative creator,
+   project creator or a project admin (`InitiativeAffiliates`). The converse is
    enforced too: `MsgAssignInitiative` refuses an assignee who holds a live
    contribution to that initiative's bounty, so a funder cannot fund and then
    take the work.
@@ -4480,7 +4804,7 @@ Inflation is untouched.
 SPARK is paid only on `COMPLETED`, at the point the DREAM reward and the
 initiative bounty are paid, so it passes the same conviction, review and
 challenge-period conditions. It is paid to the assignee in full and liquid: no
-tax, no recipient limit, no share for the treasury or the apprentice. Those
+tax, no recipient limit, no share for the treasury. Those
 rules throttle DREAM, which must not become a currency. SPARK already is one.
 
 ##### Project SPARK
@@ -4547,8 +4871,8 @@ assigns the work to themself still posts the DREAM self-assign bond.
 
 **Adding SPARK later.** `MsgReserveInitiativeSpark(creator, initiative_id,
 amount)` reserves `amount` more of the project's SPARK for an initiative that
-is `OPEN` or `ASSIGNED`. The signer is the project's creator or a member with
-Operations Committee standing. The same three bounds apply to the new total
+is `OPEN` or `ASSIGNED`. The signer is the project's creator, one of its admins or a member of the
+project council's Operations Committee. The same three bounds apply to the new total
 (`spark_reward + amount`), and the response carries that total. The message
 is never session-delegable and is refused under `MsgExecSession`: a session
 key creates initiatives with little or no SPARK (bounded by
@@ -4690,14 +5014,14 @@ The SPARK sits in `SponsorshipEscrowAddress()`. Query: `initiative-sponsorship
    work. Paying for work already delivered needs no escrow: SPARK can simply
    be sent.
 3. **A member sponsor is not affiliated** with the initiative: not the
-   assignee, apprentice, initiative creator or project creator
+   assignee, initiative creator, project creator or a project admin
    (`ErrUnauthorized`).
-4. **A group sponsor does not pay its own members**: the assignee and the
-   apprentice may not be members of the sponsoring group. `MsgAssignInitiative`
+4. **A group sponsor does not pay its own members**: the assignee may not
+   be a member of the sponsoring group. `MsgAssignInitiative`
    enforces the converse and refuses an assignee who sponsors the initiative
    or belongs to a group that does.
    **Nor does it fund work its own members commissioned**: the initiative
-   creator and the project creator may not be members of the sponsoring group
+   creator, the project creator and the project's admins may not be members of the sponsoring group
    (`ErrUnauthorized`). Membership is read as for the assignee: the group
    itself, its parent body and its direct child bodies, with migrated
    addresses resolved. The rule is a refusal in x/rep, not a vote recusal in
@@ -4833,7 +5157,8 @@ completer and the treasury, settles every staker, and deletes the stake records.
 `MsgCompleteInitiative` is therefore gated on the contest window having actually
 elapsed, not merely on the conviction thresholds being met:
 
-- **Authority**: the initiative's assignee, or the Operations Committee.
+- **Authority**: the initiative's assignee, or the Operations Committee of
+  the project's council.
 - **Preconditions**: status is `IN_REVIEW`, the challenge window has actually
   been opened (`challenge_period_end > 0`) and the current block height is at
   or past it, the parent project is not `CANCELLED`, and
@@ -4864,8 +5189,9 @@ status. The demand the community staked on the work is a property of the work,
 not of whoever happened to be holding it, and destroying it on a change of hands
 would make stakers pay for someone else stepping down.
 
-- **Authority**: the assignee stepping down, or the Operations Committee freeing
-  work that has stalled. Deliberately **not** the project creator, unlike
+- **Authority**: the assignee stepping down, or the project council's
+  Operations Committee freeing work that has stalled. Deliberately **not**
+  the project creator or an admin, unlike
   `MsgAssignInitiative` — the creator is an interested party and pulling an
   assignment back would be a rug-pull on work in flight. Their lever is
   `MsgCloseInitiative`.
@@ -4886,7 +5212,7 @@ would make stakers pay for someone else stepping down.
   returns `ErrInvalidInitiativeStatus` (1402) — no signer can do it, so the
   caller is being told to wait. Releasing an initiative that has no assignee is
   also 1402.
-- **Effects**: clears everything tied to the holder (`assignee`, `apprentice`,
+- **Effects**: clears everything tied to the holder (`assignee`,
   `assigned_at`, `deliverable_uri`, `submitted_at`, `approvals`,
   `required_verifiers`, the review and challenge deadlines) and releases the
   self-assign bond and every review bond still committed against a verdict. The
@@ -4910,7 +5236,8 @@ would make stakers pay for someone else stepping down.
 project. This is the project side deciding the work is not going to happen, and
 it is terminal.
 
-- **Authority**: the parent project's creator, or the Operations Committee.
+- **Authority**: the parent project's creator, one of its admins, or the
+  project council's Operations Committee.
   Never the assignee — their exit is `MsgUnassignInitiative`.
 - **Precondition**: any live status, assigned or not. A project must be able to
   stop funding work whose assignee has gone silent, without needing that
@@ -4956,8 +5283,9 @@ it is terminal.
 7. Conviction threshold, challenge period, and completion flow are identical to budget-backed initiatives
 
 **Budget-backed path**:
-1. Validate the caller is the parent project's **creator** or on the Operations
-   Committee (`ErrUnauthorized`)
+1. Validate the caller is the parent project's **creator**, one of its
+   **admins**, or on the project council's Operations Committee
+   (`ErrUnauthorized`)
 2. Validate parent project is ACTIVE
 3. Validate tier budget limits
 4. Allocate budget from project's approved budget
@@ -5046,7 +5374,7 @@ missing — together they composed into an unbounded DREAM self-mint:
 | Message | Gate | What it was before |
 |---|---|---|
 | `MsgCreateInterim` | ACTIVE member; not ADJUDICATION or JURY_DUTY; deadline after the current height | none at all — any address could commission a complexity-derived budget for itself, since `CreateInterimWork` makes the creator the sole assignee |
-| `MsgAssignInterim` | Operations Committee | none at all — anyone could add themselves to anyone's PENDING interim and collect on completion |
+| `MsgAssignInterim` | A seat on any council's Operations Committee (an interim records no council) | none at all — anyone could add themselves to anyone's PENDING interim and collect on completion |
 | `MsgCompleteInterim` | ADJUDICATION only (Commons Operations Committee policy, explicit decision); interim must not be finalized | none — `CompleteInterimDirectly` paid on *every* call, so re-sending the same message minted the budget again indefinitely; and until the 2026-10 fix pass any assignee could complete (and be paid for) its own interim |
 | `MsgApproveInterim` | Commons Operations Committee policy (or council / gov); interim must not be an `ADJUDICATION` | none — a bool cannot carry a verdict, so approving or rejecting an adjudication finalized it undecided and stranded the challenge it was raised to settle |
 
@@ -5739,8 +6067,9 @@ All seven live on `Params` and `RepOperationalParams` (council-tunable via `MsgU
 ### Sorted List Pagination
 
 The project/initiative list queries (`ListProject`, `ListInitiative`,
-`ProjectsByCouncil`, `ProjectsByCreator`, `InitiativesByProject`,
-`InitiativesByAssignee`, `InitiativesByCreator`,
+`ProjectsByCouncil`, `ProjectsByCreator`, `ProjectsByTag`,
+`InitiativesByProject`, `InitiativesByAssignee`, `InitiativesByCreator`,
+`InitiativesByTag`, `ProjectsByAdmin`, `InitiativesOfferedTo`,
 `AvailableInitiatives`) accept an optional `sort_by` request field that
 orders the full (filtered) set before pagination is applied:
 
@@ -5761,13 +6090,95 @@ order), so when `sort_by` is set — and always, for the filtered queries —
 pagination is offset-based: `next_key` carries the next offset as a decimal
 string, and clients either echo it back via `pagination.key` or set
 `pagination.offset` directly. `ListProject`/`ListInitiative` keep the
-efficient key-paginated store walk when `sort_by` is empty.
+efficient key-paginated store walk when `sort_by` is empty and no filter is
+set.
 
 The `ProjectsByCouncil`, `InitiativesByAssignee`, and
 `AvailableInitiatives` responses return `repeated` full objects plus a
 `PageResponse`. Prior revisions declared singular id/title/status fields
 that could never carry more than one match; the fields were replaced (not
 extended) because no client could have used them meaningfully.
+
+### Lists by status
+
+`ProjectsByStatus` and `InitiativesByStatus` list the projects or
+initiatives in one status (`/sparkdream/rep/v1/projects_by_status/{status}`,
+`/sparkdream/rep/v1/initiatives_by_status/{status}`; CLI
+`projects-by-status [status]`, `initiatives-by-status [status]`). The CLI
+takes the short lowercase name: `proposed`, `active`, `completed`,
+`cancelled`, `expired` for projects; `open`, `assigned`, `submitted`,
+`in-review`, `challenged`, `completed`, `rejected`, `closed` for
+initiatives. Each pages over its `(status, id)` index, so it costs one page
+however many records exist, and results come in id order
+(`pagination.reverse` flips it). They take no `sort_by`, and pagination is
+by store key like the unsorted `ListProject`. The status is required: the
+enums' zero values are `PROJECT_STATUS_PROPOSED` and
+`INITIATIVE_STATUS_OPEN`, so an unset status lists those and there is no
+"any status" form (use `ListProject` / `ListInitiative`). An unknown status
+value is rejected with `InvalidArgument`.
+
+### Filters on the list queries
+
+The list queries take optional filters, all applied before sorting and
+pagination:
+
+| Filter | Field (CLI flag) | Queries |
+|---|---|---|
+| Project status | `statuses` (`--statuses`) | `ListProject`, `ProjectsByCouncil`, `ProjectsByCreator`, `ProjectsByTag` |
+| Project category | `categories` (`--categories`): category names, matched in any case; a name outside `params.project_categories` is still a valid filter | same |
+| Project origin | `origin` (`--origin`): `PROJECT_ORIGIN_FILTER_PERMISSIONLESS` or `PROJECT_ORIGIN_FILTER_BUDGETED` | same |
+| Initiative status | `statuses` | `ListInitiative`, `InitiativesByProject`, `InitiativesByAssignee`, `InitiativesByCreator`, `InitiativesByTag` |
+| Initiative tier | `tiers` (`--tiers`) | same, plus `AvailableInitiatives` |
+| Initiative category | `categories` | same, plus `AvailableInitiatives` |
+
+`statuses`, `categories` and `tiers` are repeated: a record is kept when it
+matches one of the listed values, and an empty list keeps everything. They
+are lists, not single values, because the zero value of each enum is a real
+member (`PROPOSED`, `OPEN`, `APPRENTICE`, `FEATURE`). `ProjectsByCouncil`
+takes the short or the full council name.
+`origin` defaults to `PROJECT_ORIGIN_FILTER_ANY`. Different filters combine
+with AND, for example a council's ACTIVE research projects or a project's
+OPEN expert-tier initiatives. An unknown value is rejected with
+`InvalidArgument`.
+
+On `ListProject` and `ListInitiative`, setting any filter switches to
+offset-based pagination exactly as `sort_by` does; with neither they keep
+the key-paginated store walk.
+
+`AvailableInitiatives` reads the OPEN entries of the `InitiativesByStatus`
+index instead of walking every initiative, so its cost follows the number
+of open initiatives.
+
+### Lists by tag, by admin and by offer
+
+`ProjectsByTag` and `InitiativesByTag` list the records that carry a tag,
+matched exactly against the record's own `tags` (an initiative is not
+matched through its project's tags). Both take `sort_by` and the filters
+above and page by offset like the other filtered lists.
+
+`ProjectsByAdmin(admin)` lists the projects a member is an admin of, under
+every address the member has used. With `invited = true` it lists the
+projects the member is invited to instead. It takes `sort_by` and
+`statuses`.
+
+`InitiativesOfferedTo(member)` lists the OPEN initiatives with a live offer
+to the member, under every address the member has used. A lapsed offer is
+not listed. It takes `sort_by` and reads only the OPEN entries of the
+status index.
+
+No tag or admin index is kept: those lists read every record and filter.
+
+### Escrows by funder
+
+`InitiativeBountiesByFunder`, `InitiativeSponsorshipsBySponsor` and
+`ReviewBountiesByFunder` list a funder's live contributions across
+initiatives, one entry per contribution (`initiative_id` plus the same
+reclaim status the per-initiative `InitiativeBounty`,
+`InitiativeSponsorship` and `ReviewBounty` queries report), in initiative
+id order with offset pagination. A member is matched under every address
+they have used; a group policy address works as a sponsor. A contribution
+that has been paid out or reclaimed is no longer in state and is not
+listed.
 
 ### Authorship
 
@@ -5801,6 +6212,9 @@ service Query {
   rpc ListProject(QueryAllProjectRequest) returns (QueryAllProjectResponse);
   rpc ProjectsByCouncil(QueryProjectsByCouncilRequest) returns (QueryProjectsByCouncilResponse);
   rpc ProjectsByCreator(QueryProjectsByCreatorRequest) returns (QueryProjectsByCreatorResponse);
+  rpc ProjectsByStatus(QueryProjectsByStatusRequest) returns (QueryProjectsByStatusResponse);
+  rpc ProjectsByTag(QueryProjectsByTagRequest) returns (QueryProjectsByTagResponse);
+  rpc ProjectsByAdmin(QueryProjectsByAdminRequest) returns (QueryProjectsByAdminResponse);
 
   // Initiatives
   rpc GetInitiative(QueryGetInitiativeRequest) returns (QueryGetInitiativeResponse);
@@ -5808,6 +6222,12 @@ service Query {
   rpc InitiativesByProject(QueryInitiativesByProjectRequest) returns (QueryInitiativesByProjectResponse);
   rpc InitiativesByAssignee(QueryInitiativesByAssigneeRequest) returns (QueryInitiativesByAssigneeResponse);
   rpc InitiativesByCreator(QueryInitiativesByCreatorRequest) returns (QueryInitiativesByCreatorResponse);
+  rpc InitiativesByStatus(QueryInitiativesByStatusRequest) returns (QueryInitiativesByStatusResponse);
+  rpc InitiativesByTag(QueryInitiativesByTagRequest) returns (QueryInitiativesByTagResponse);
+  rpc InitiativesOfferedTo(QueryInitiativesOfferedToRequest) returns (QueryInitiativesOfferedToResponse);
+  rpc InitiativeBountiesByFunder(QueryInitiativeBountiesByFunderRequest) returns (QueryInitiativeBountiesByFunderResponse);
+  rpc InitiativeSponsorshipsBySponsor(QueryInitiativeSponsorshipsBySponsorRequest) returns (QueryInitiativeSponsorshipsBySponsorResponse);
+  rpc ReviewBountiesByFunder(QueryReviewBountiesByFunderRequest) returns (QueryReviewBountiesByFunderResponse);
   rpc AvailableInitiatives(QueryAvailableInitiativesRequest) returns (QueryAvailableInitiativesResponse);
   rpc InitiativeConviction(QueryInitiativeConvictionRequest) returns (QueryInitiativeConvictionResponse);
 
@@ -6903,6 +7323,7 @@ var DefaultParams = Params{
     ContentRepPerDreamPerEpoch:     math.LegacyNewDecWithPrec(5, 2), // 0.05 reputation per staked DREAM per epoch
     MaxContentRepPerAuthorPerEpoch: math.LegacyNewDec(5),            // 5 reputation per author per epoch
     ContentRepMinAuthorBond:        math.NewInt(100_000_000),        // 100 DREAM bond for a dream or dream reply to earn
+    ProjectCategories:              []string{"infrastructure", "ecosystem", "creative", "research", "operations"}, // governance only
 
     // Permissionless creation fees (burned on creation — anti-spam + deflationary pressure)
     ProjectCreationFee:               math.NewInt(5_000_000),   // 5 DREAM — burned when creating a permissionless project
@@ -7552,3 +7973,13 @@ type ModuleInputs struct {
 | 2437 | `ErrStakeTargetTombstoned` | `MsgStake` on a member address its member has migrated away from; stake on the member's current address |
 | 2438 | `ErrSessionDreamBudgetExceeded` | A session-executed message would burn or lock more of the granter's DREAM than the session's `max_dream_per_exec` / `max_dream_total` budget allows: the permissionless initiative creation fee or minimum review bounty (`MsgCreateInitiative`), or the granter's self-assignment bond (`MsgAssignInitiative`) |
 | 2439 | `ErrStakeTargetNotMember` | `MsgStake` with a member target that has no active member record (not a member, inactive or zeroed) |
+| 2440 | `ErrUnknownCouncil` | `council` on `MsgProposeProject` or `MsgAmendProject` is not `commons`, `technical` or `ecosystem` (short or full name) |
+| 2441 | `ErrUnknownProjectCategory` | `category_name` on `MsgProposeProject` or `MsgAmendProject` is not in `params.project_categories` |
+| 2442 | `ErrInvalidProjectField` | Proposal name blank or too long, description too long, a duplicate tag, or deliverables / milestones outside their bounds |
+| 2443 | `ErrNothingToAmend` | `MsgAmendProject` names the council and category the project already has, or neither |
+| 2444 | `ErrProjectCouncilChangeLimit` | `MsgAmendProject` would re-point a project at another council a fourth time |
+| 2445 | `ErrInitiativeReserved` | `MsgAssignInitiative` from a member taking an initiative that is offered to someone else and whose offer has not lapsed |
+| 2446 | `ErrInvalidProjectAdmins` | `MsgSetProjectAdmins` with more than 5 addresses, an address that is not an ACTIVE member or was migrated away from, the creator, or one member twice |
+| 2447 | `ErrNotProjectAdmin` | `MsgAcceptProjectAdmin` or `MsgResignProjectAdmin` from a member who is neither an admin of the project nor invited |
+| 2448 | `ErrAdminHoldsProjectWork` | `MsgAcceptProjectAdmin` from the assignee of one of the project's open initiatives; `MsgResignProjectAdmin` by, or `MsgSetProjectAdmins` leaving out, an admin who is one |
+| 2449 | `ErrProjectCreatorActive` | `MsgSetProjectAdmins` from a council body's policy while the project's creator is an ACTIVE member |

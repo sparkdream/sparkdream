@@ -32,15 +32,19 @@ func randomTags(r *rand.Rand) []string {
 	return tags
 }
 
-// randomProjectCategory returns a random project category
-func randomProjectCategory(r *rand.Rand) types.ProjectCategory {
-	categories := []types.ProjectCategory{
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
-		types.ProjectCategory_PROJECT_CATEGORY_ECOSYSTEM,
-		types.ProjectCategory_PROJECT_CATEGORY_RESEARCH,
-		types.ProjectCategory_PROJECT_CATEGORY_CREATIVE,
+// otherThan returns a random entry of pool that is not current, or "" when
+// there is none.
+func otherThan(r *rand.Rand, pool []string, current string) string {
+	others := make([]string, 0, len(pool))
+	for _, v := range pool {
+		if v != current {
+			others = append(others, v)
+		}
 	}
-	return categories[r.Intn(len(categories))]
+	if len(others) == 0 {
+		return ""
+	}
+	return others[r.Intn(len(others))]
 }
 
 // randomInitiativeTier returns a random initiative tier

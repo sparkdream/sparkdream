@@ -85,7 +85,7 @@ func (k Keeper) EscrowInitiativeBounty(ctx context.Context, funder sdk.AccAddres
 	}
 	if k.IsAffiliatedWithProject(ctx, initiative, funder.String()) {
 		return math.ZeroInt(), errorsmod.Wrap(types.ErrUnauthorized,
-			"the assignee, apprentice, initiative creator and project creator cannot fund its bounty")
+			"the assignee, the initiative creator and the project's creator and admins cannot fund its bounty")
 	}
 
 	bounty := k.GetInitiativeBounty(ctx, initiativeID)

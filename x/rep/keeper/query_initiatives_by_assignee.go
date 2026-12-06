@@ -18,8 +18,12 @@ func (q queryServer) InitiativesByAssignee(ctx context.Context, req *types.Query
 	}
 
 	assigneeAddrs := q.k.AllAddressesOf(ctx, req.Assignee)
+	keep, err := initiativeFilter(req.Statuses, req.Tiers, req.Categories)
+	if err != nil {
+		return nil, err
+	}
 	initiatives, err := q.collectInitiatives(ctx, func(ini types.Initiative) bool {
-		return AddressesMatch(assigneeAddrs, ini.Assignee)
+		return AddressesMatch(assigneeAddrs, ini.Assignee) && keep(ini)
 	})
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

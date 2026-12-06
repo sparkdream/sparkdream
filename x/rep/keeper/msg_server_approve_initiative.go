@@ -55,12 +55,12 @@ func (k msgServer) ApproveInitiative(ctx context.Context, msg *types.MsgApproveI
 	if err != nil {
 		return nil, errorsmod.Wrap(err, "failed to get parent project")
 	}
-	if k.Keeper.SameMember(ctx, msg.Creator, initiative.Assignee) || k.Keeper.SameMember(ctx, msg.Creator, project.Creator) {
-		return nil, errorsmod.Wrap(types.ErrConflictOfInterest, "initiative assignee and project creator cannot approve their own initiative")
+	if k.Keeper.SameMember(ctx, msg.Creator, initiative.Assignee) || k.Keeper.isProjectInsider(ctx, project, msg.Creator) {
+		return nil, errorsmod.Wrap(types.ErrConflictOfInterest, "the initiative's assignee and the project's creator and admins cannot approve their own initiative")
 	}
 
-	// Standing: an active stake on this initiative, or a seat on the Commons
-	// Operations Committee. Both are resolved up front because disapproval
+	// Standing: an active stake on this initiative, or a seat on the
+	// Operations Committee of the project's own council. Both are resolved up front because disapproval
 	// branches on which one the caller holds.
 	stakes, err := k.Keeper.GetInitiativeStakes(ctx, msg.InitiativeId)
 	if err != nil {
@@ -68,12 +68,9 @@ func (k msgServer) ApproveInitiative(ctx context.Context, msg *types.MsgApproveI
 	}
 	isStaker := slices.ContainsFunc(stakes, func(s types.Stake) bool { return k.Keeper.CanActAs(ctx, msg.Creator, s.Staker) })
 
-	isOps, err := k.Keeper.commonsKeeper.IsCommitteeMember(ctx, sdk.AccAddress(creatorBytes), "commons", "operations")
-	if err != nil {
-		return nil, errorsmod.Wrap(err, "failed to check operations committee membership")
-	}
+	isOps := k.Keeper.projectOpsStanding(ctx, sdk.AccAddress(creatorBytes), project)
 	if !isStaker && !isOps {
-		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only active stakers or operations committee may approve/disapprove this initiative")
+		return nil, errorsmod.Wrap(types.ErrUnauthorized, "only active stakers or the project council's operations committee may approve/disapprove this initiative")
 	}
 
 	sdkCtx := sdk.UnwrapSDKContext(ctx)

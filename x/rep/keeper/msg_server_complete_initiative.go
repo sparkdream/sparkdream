@@ -25,10 +25,17 @@ func (k msgServer) CompleteInitiative(ctx context.Context, msg *types.MsgComplet
 		return nil, err
 	}
 
-	isAssignee := k.Keeper.CanActAs(ctx, msg.Creator, initiative.Assignee)
-	isOpsCommittee := k.Keeper.opsStanding(ctx, creatorAddr)
-	if !isAssignee && !isOpsCommittee {
-		return nil, errorsmod.Wrapf(types.ErrUnauthorized, "only the assignee or operations committee can complete an initiative")
+	if !k.Keeper.CanActAs(ctx, msg.Creator, initiative.Assignee) {
+		// The committee that may finish the work for an absent assignee is
+		// the one of the project's own council.
+		project, err := k.Keeper.GetProject(ctx, initiative.ProjectId)
+		if err != nil {
+			return nil, errorsmod.Wrap(err, "failed to get parent project")
+		}
+		if !k.Keeper.projectOpsStanding(ctx, creatorAddr, project) {
+			return nil, errorsmod.Wrapf(types.ErrUnauthorized,
+				"only the assignee or the project council's operations committee can complete an initiative")
+		}
 	}
 
 	// Complete the initiative (handles all rewards distribution)

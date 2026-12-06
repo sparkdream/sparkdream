@@ -18,11 +18,18 @@ func (q queryServer) ListInitiative(ctx context.Context, req *types.QueryAllInit
 		return nil, status.Error(codes.InvalidArgument, "invalid request")
 	}
 
-	// A sorted list can't page by store key (the sort order isn't the store
-	// order), so sort_by switches to collect-sort-offset pagination. The
-	// key-paginated path stays as-is for unsorted queries.
-	if req.SortBy != "" {
-		all, err := q.collectInitiatives(ctx, nil)
+	keep, err := initiativeFilter(req.Statuses, req.Tiers, req.Categories)
+	if err != nil {
+		return nil, err
+	}
+	filtered := len(req.Statuses) > 0 || len(req.Tiers) > 0 || len(req.Categories) > 0
+
+	// A sorted or filtered list can't page by store key (the sort order
+	// isn't the store order, and a filter would leave pages short), so
+	// sort_by or any filter switches to collect-sort-offset pagination. The
+	// key-paginated path stays as-is for plain queries.
+	if req.SortBy != "" || filtered {
+		all, err := q.collectInitiatives(ctx, keep)
 		if err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}

@@ -75,8 +75,8 @@ func (k Keeper) approvedProject(ctx context.Context, anyMsg *codectypes.Any) (pr
 //     yet would be tallied with nobody recused, and its proposer could
 //     create the project afterwards. Project ids are never reused and the
 //     creator never changes, so the creator read here is the one every later
-//     tally reads; x/rep re-checks the PROPOSED status when the approval
-//     executes.
+//     tally reads (the admins are read as they stand at each tally); x/rep
+//     re-checks the PROPOSED status when the approval executes.
 func (k Keeper) checkProjectApprovalProposal(ctx context.Context, msgs []*codectypes.Any) error {
 	if !hasProjectApproval(msgs) {
 		return nil
@@ -97,11 +97,14 @@ func (k Keeper) checkProjectApprovalProposal(ctx context.Context, msgs []*codect
 }
 
 // projectCreatorRecusals returns the addresses recused from proposal because
-// they created a project whose budget it approves (MsgApproveProjectBudget):
-// each creator as recorded on the project and the address that member acts
-// under today. A recused member is left out of the vote count and of the
-// body the threshold is measured against, so a committee or council member
-// cannot approve their own project's budget or SPARK.
+// they run a project whose budget it approves (MsgApproveProjectBudget): the
+// creator and every accepted admin, each as recorded on the project and
+// under the address that member acts under today. A recused member is left
+// out of the vote count and of the body the threshold is measured against,
+// so a committee or council member cannot approve the budget or SPARK of a
+// project they created or help run. The admins are read at each tally, so
+// a member who accepts a seat after voting has that vote dropped; a secret
+// ballot fixes its voter tree when it opens.
 //
 // members is the proposing body's current member list. A body of one member
 // or fewer is exempt: an unstarted genesis committee seats its founder alone
@@ -113,12 +116,13 @@ func (k Keeper) checkProjectApprovalProposal(ctx context.Context, msgs []*codect
 // Submission allows one approval per proposal and nothing beside it
 // (checkProjectApprovalProposal); the loop still covers every approval
 // message, so a proposal stored any other way (a genesis import) is tallied
-// with all of its creators recused rather than none. A project that cannot
+// with all of its insiders recused rather than none. A project that cannot
 // be read is an error: the proposal is not tallied without its recusal.
 //
 // Cost inside MsgVoteProposal: nothing without an approval message; with
-// one, a project read and a tombstone read. Seats are compared by equality
-// with the creator's recorded and canonical addresses rather than by
+// one, a project read and a tombstone read for the creator and for each
+// admin (at most 5). Seats are compared by equality
+// with the insider's recorded and canonical addresses rather than by
 // resolving every member: a migration re-keys the member's seats to the
 // canonical address (AfterMemberMigration), and a tombstoned address cannot
 // sign a vote.
@@ -138,9 +142,17 @@ func (k Keeper) projectCreatorRecusals(ctx context.Context, proposal types.Propo
 		if !ok || project.Creator == "" {
 			continue
 		}
-		recused = appendUnique(recused, project.Creator)
-		if canonical := k.late.repKeeper.Canonical(ctx, project.Creator); canonical != "" {
-			recused = appendUnique(recused, canonical)
+		// The creator and every accepted admin: x/rep treats both as
+		// insiders of the project (isProjectInsider). An invited member who
+		// has not accepted holds no seat and votes.
+		for _, insider := range append([]string{project.Creator}, project.Admins...) {
+			if insider == "" {
+				continue
+			}
+			recused = appendUnique(recused, insider)
+			if canonical := k.late.repKeeper.Canonical(ctx, insider); canonical != "" {
+				recused = appendUnique(recused, canonical)
+			}
 		}
 	}
 	return recused, nil

@@ -330,23 +330,17 @@ func (k Keeper) ReviewGateSatisfied(ctx context.Context, params types.Params, in
 		return false, err
 	}
 	approvals := uint32(0)
-	creatorApproved := false
 	for _, r := range reviews {
-		if !r.Approved {
-			continue
-		}
-		approvals++
-		if k.SameMember(ctx, r.Reviewer, project.Creator) {
-			creatorApproved = true
+		if r.Approved {
+			approvals++
 		}
 	}
-	if approvals < required {
-		return false, nil
-	}
-	if project.VerificationPolicy != nil && project.VerificationPolicy.RequiresCreatorApproval && !creatorApproved {
-		return false, nil
-	}
-	return true, nil
+	// VerificationPolicy.requires_creator_approval is not read: no review
+	// could ever meet it, because QualifiedReviewer refuses the creator and
+	// every admin as affiliated. A policy stored with the flag before
+	// ValidateVerificationPolicy refused it is judged on its approvals alone
+	// instead of stalling every round until the committee steps in.
+	return approvals >= required, nil
 }
 
 // SubmitInitiativeReview files one reviewer's verdict on the current round.
@@ -908,16 +902,6 @@ func ReviewerAddressesFor(reviews []types.InitiativeReview) string {
 	return strings.Join(addrs, ",")
 }
 
-// isOpsCommitteeAddr adapts the bech32 strings the review messages carry to the
-// AccAddress-typed committee check.
-func (k Keeper) isOpsCommitteeAddr(ctx context.Context, addr string) bool {
-	acc, err := sdk.AccAddressFromBech32(addr)
-	if err != nil {
-		return false
-	}
-	return k.IsOperationsCommittee(ctx, acc)
-}
-
 // ValidateVerificationPolicy bounds a policy before it is stored.
 //
 // The windows are clamped rather than rejected: a project may be more
@@ -933,6 +917,14 @@ func (k Keeper) ValidateVerificationPolicy(ctx context.Context, policy *types.Ve
 	if policy.MinVerifierCount > types.MaxVerifierCount {
 		return fmt.Errorf("%w: min_verifier_count %d exceeds the maximum %d",
 			types.ErrInvalidRequest, policy.MinVerifierCount, types.MaxVerifierCount)
+	}
+	if policy.RequiresCreatorApproval {
+		// The creator and the admins are insiders and never review the
+		// project's work (QualifiedReviewer), so the flag could only stall
+		// every initiative. Their say over the work is the power to close
+		// an initiative (MsgCloseInitiative).
+		return fmt.Errorf("%w: requires_creator_approval is not supported: a project's creator and admins never review its work",
+			types.ErrInvalidRequest)
 	}
 	if policy.MinVerifierReputation != nil && policy.MinVerifierReputation.IsNegative() {
 		return fmt.Errorf("%w: min_verifier_reputation must not be negative", types.ErrInvalidRequest)

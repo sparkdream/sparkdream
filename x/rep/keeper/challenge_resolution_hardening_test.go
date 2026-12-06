@@ -47,7 +47,7 @@ func juryDeadlineReview(t *testing.T, f *fixture, reviewDeadline int64) (jrID, c
 	projectCreator := sdk.AccAddress([]byte("rh-proj-creator--"))
 	mkMember(projectCreator.String(), map[string]string{"coding": "100.0"})
 	projectID, err := k.CreateProject(ctx, projectCreator, "RhProj", "Desc",
-		[]string{"coding"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		[]string{"coding"}, types.ProjectCategoryInfrastructure,
 		"technical", math.NewInt(50000), math.NewInt(5000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("rh-approver-addr")),

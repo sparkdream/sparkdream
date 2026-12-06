@@ -53,6 +53,42 @@ func (k Keeper) PruneStaleCategoryRoots(ctx context.Context) (int, error) {
 	return len(stale), nil
 }
 
+// PruneStalePinnedRoots is part of the v2 -> v3 migration. A deleted root
+// keeps its pinned flag, and before v3 a reversed thread move re-keyed the
+// pinned index for it, which put the deleted thread back in PostsByPinned.
+// It removes every entry that does not name a stored, pinned, non-deleted
+// root of that category (the rule InitGenesis indexes by) and returns how
+// many.
+func (k Keeper) PruneStalePinnedRoots(ctx context.Context) (int, error) {
+	var stale []collections.Pair[uint64, uint64]
+	err := k.PostsByPinned.Walk(ctx, nil, func(key collections.Pair[uint64, uint64]) (bool, error) {
+		bad, err := k.staleCategoryRoot(ctx, key.K1(), key.K2())
+		if err != nil {
+			return true, err
+		}
+		if !bad {
+			post, err := k.Post.Get(ctx, key.K2())
+			if err != nil {
+				return true, err
+			}
+			bad = !post.Pinned
+		}
+		if bad {
+			stale = append(stale, key)
+		}
+		return false, nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	for _, key := range stale {
+		if err := k.PostsByPinned.Remove(ctx, key); err != nil {
+			return 0, err
+		}
+	}
+	return len(stale), nil
+}
+
 // MigrateSentinelBondLimits is part of the v1 -> v2 migration.
 // max_sentinel_bond and sentinel_inactivity_unbond_epochs are new params,
 // which decode as unset on a running network; it sets them to this build's

@@ -14,7 +14,7 @@ import (
 func SimulateMsgAssignInterim(ak types.AuthKeeper, bk types.BankKeeper, k keeper.Keeper, txGen client.TxConfig) simtypes.Operation {
 	label := &types.MsgAssignInterim{}
 	return operation(ak, bk, k, txGen, label, func(e *simEnv) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
-		ops := append(e.liveSeats(commonsOpsCommittee), e.liveSeats(technicalOpsCommittee)...)
+		ops := e.anyOpsSeats()
 		if len(ops) == 0 {
 			return noOp(label, "no live Operations Committee seat")
 		}

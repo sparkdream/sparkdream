@@ -179,7 +179,7 @@ func TestExtendedStaking_ClaimRewards(t *testing.T) {
 	}))
 
 	// Create project and initiative for stake target
-	projectID, _ := k.CreateProject(ctx, staker, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+	projectID, _ := k.CreateProject(ctx, staker, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(10000), math.NewInt(1000)))
 	initID, _ := k.CreateInitiative(ctx, staker, projectID, "Task", "D", []string{"tag"}, types.InitiativeTier_INITIATIVE_TIER_STANDARD, types.InitiativeCategory_INITIATIVE_CATEGORY_FEATURE, math.NewInt(100))
 
@@ -232,7 +232,7 @@ func TestExtendedStaking_CompoundRewards(t *testing.T) {
 	}))
 
 	// Create project and initiative
-	projectID, _ := k.CreateProject(ctx, staker, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+	projectID, _ := k.CreateProject(ctx, staker, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(10000), math.NewInt(1000)))
 	initID, _ := k.CreateInitiative(ctx, staker, projectID, "Task", "D", []string{"tag"}, types.InitiativeTier_INITIATIVE_TIER_STANDARD, types.InitiativeCategory_INITIATIVE_CATEGORY_FEATURE, math.NewInt(100))
 
@@ -270,7 +270,7 @@ func TestExtendedStaking_PendingRewardsQuery(t *testing.T) {
 	}))
 
 	// Create project and initiative
-	projectID, _ := k.CreateProject(ctx, staker, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+	projectID, _ := k.CreateProject(ctx, staker, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(10000), math.NewInt(1000)))
 	initID, _ := k.CreateInitiative(ctx, staker, projectID, "Task", "D", []string{"tag"}, types.InitiativeTier_INITIATIVE_TIER_STANDARD, types.InitiativeCategory_INITIATIVE_CATEGORY_FEATURE, math.NewInt(100))
 
@@ -320,7 +320,7 @@ func TestExtendedStaking_ProjectStaking(t *testing.T) {
 	}))
 
 	// Create project
-	projectID, err := k.CreateProject(ctx, staker, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+	projectID, err := k.CreateProject(ctx, staker, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(10000), math.NewInt(1000)))
 
@@ -459,7 +459,7 @@ func TestDistributeInitiativeCompletionBonus(t *testing.T) {
 
 	// Create and approve project
 	projectID, err := k.CreateProject(ctx, creator, "TestProj", "Description",
-		[]string{"backend"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		[]string{"backend"}, types.ProjectCategoryInfrastructure,
 		"technical", math.NewInt(10000000), math.NewInt(10000), false)
 	require.NoError(t, err)
 
@@ -590,7 +590,7 @@ func TestDistributeProjectCompletionBonus(t *testing.T) {
 
 	// Create and approve project
 	projectID, err := k.CreateProject(ctx, creator, "BonusProj", "Testing bonus",
-		[]string{"infra"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		[]string{"infra"}, types.ProjectCategoryInfrastructure,
 		"technical", math.NewInt(100000), math.NewInt(5000), false)
 	require.NoError(t, err)
 
@@ -657,7 +657,7 @@ func TestDistributeProjectCompletionBonus(t *testing.T) {
 	// Test: No project stakes returns without error
 	// Create a new project with no stakes
 	projectID2, err := k.CreateProject(ctx, creator, "EmptyProj", "No stakes",
-		[]string{"infra"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		[]string{"infra"}, types.ProjectCategoryInfrastructure,
 		"technical", math.NewInt(50000), math.NewInt(2000), false)
 	require.NoError(t, err)
 	err = k.ApproveProject(ctx, projectID2, approver, math.NewInt(50000), math.NewInt(2000))
@@ -688,7 +688,7 @@ func bonusFixture(t *testing.T, k keeper.Keeper, ctx sdk.Context, creator sdk.Ac
 		ReputationScores: map[string]string{"backend": "100.0"},
 	}))
 	projectID, err := k.CreateProject(ctx, creator, "P", "D", []string{"backend"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100_000_000), math.NewInt(10000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver____________")),
@@ -880,7 +880,7 @@ func projectBonusFixture(t *testing.T, k keeper.Keeper, ctx context.Context, cre
 	}))
 
 	projectID, err := k.CreateProject(ctx, creator, "BonusCapProj", "Capped bonus",
-		[]string{"infra"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		[]string{"infra"}, types.ProjectCategoryInfrastructure,
 		"technical", math.NewInt(100000), math.NewInt(5000), false)
 	require.NoError(t, err)
 

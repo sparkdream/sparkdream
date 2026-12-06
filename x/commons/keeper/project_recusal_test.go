@@ -21,6 +21,7 @@ import (
 // says otherwise. calls, when set, counts the reads made through it.
 type mockProjectCreatorRep struct {
 	creators  map[uint64]string
+	admins    map[uint64][]string
 	status    map[uint64]reptypes.ProjectStatus
 	canonical map[string]string
 	zkKeys    map[string][]byte
@@ -50,7 +51,7 @@ func (m mockProjectCreatorRep) GetProject(_ context.Context, id uint64) (reptype
 	if !ok {
 		return reptypes.Project{}, collections.ErrNotFound
 	}
-	return reptypes.Project{Id: id, Creator: creator, Status: m.status[id]}, nil
+	return reptypes.Project{Id: id, Creator: creator, Admins: m.admins[id], Status: m.status[id]}, nil
 }
 
 // Item 4b & 4c: Project creator vote recusal on MsgApproveProjectBudget AND

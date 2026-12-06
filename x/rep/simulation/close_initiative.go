@@ -27,10 +27,9 @@ func SimulateMsgCloseInitiative(ak types.AuthKeeper, bk types.BankKeeper, k keep
 		if err != nil {
 			return noOpErr(label, err)
 		}
-		ops := e.liveSeats(commonsOpsCommittee)
 		var cands []candidate
 		for _, in := range ins {
-			signers := append([]simtypes.Account{}, ops...)
+			signers := append([]simtypes.Account{}, e.projectOpsSeats(in.ProjectId)...)
 			if p, ok := e.project(in.ProjectId); ok {
 				if acc, ok := e.account(p.Creator); ok {
 					signers = append(signers, acc, acc)

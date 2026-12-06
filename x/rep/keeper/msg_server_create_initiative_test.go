@@ -68,7 +68,7 @@ func TestMsgServerCreateInitiative(t *testing.T) {
 			ReputationScores: map[string]string{"tag": "100.0"},
 		}))
 
-		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 		require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(10000), math.NewInt(1000)))
 
 		creatorStr, err := f.addressCodec.BytesToString(creator)
@@ -120,7 +120,7 @@ func TestCreateInitiativeRequiresProjectStanding(t *testing.T) {
 		owner := sdk.AccAddress([]byte("f6-owner-address-"))
 		mkFundedMember(t, k, f.ctx, owner, 10_000_000)
 		projectID, err := k.CreateProject(f.ctx, owner, "Funded", "Desc", []string{"tag"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(10000), math.NewInt(1000), false)
 		require.NoError(t, err)
 		// Approve as opsMember: the narrow policy above rejects everyone else, and
@@ -191,7 +191,7 @@ func TestCreateInitiativeRequiresProjectStanding(t *testing.T) {
 		owner := sdk.AccAddress([]byte("f6-perm-owner-adr"))
 		mkFundedMember(t, k, f.ctx, owner, 10_000_000)
 		openID, err := k.CreateProject(f.ctx, owner, "Open", "Desc", []string{"tag"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.ZeroInt(), math.ZeroInt(), true)
 		require.NoError(t, err)
 

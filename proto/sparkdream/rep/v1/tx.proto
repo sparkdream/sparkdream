@@ -66,6 +66,25 @@ service Msg {
   // CancelProject defines the CancelProject RPC.
   rpc CancelProject(MsgCancelProject) returns (MsgCancelProjectResponse);
 
+  // AmendProject lets the creator of a PROPOSED project re-point it to
+  // another council or change its category.
+  rpc AmendProject(MsgAmendProject) returns (MsgAmendProjectResponse);
+
+  // SetProjectAdmins lets a project's creator name the members who help
+  // run it.
+  rpc SetProjectAdmins(MsgSetProjectAdmins) returns (MsgSetProjectAdminsResponse);
+
+  // AcceptProjectAdmin lets an invited member become a project admin.
+  rpc AcceptProjectAdmin(MsgAcceptProjectAdmin) returns (MsgAcceptProjectAdminResponse);
+
+  // ResignProjectAdmin lets a project admin step down, or an invited
+  // member decline.
+  rpc ResignProjectAdmin(MsgResignProjectAdmin) returns (MsgResignProjectAdminResponse);
+
+  // UpdateProject replaces a project's name, description, tags,
+  // deliverables and milestones.
+  rpc UpdateProject(MsgUpdateProject) returns (MsgUpdateProjectResponse);
+
   // CompleteProject defines the CompleteProject RPC.
   rpc CompleteProject(MsgCompleteProject) returns (MsgCompleteProjectResponse);
 
@@ -462,13 +481,27 @@ message MsgProposeProject {
   string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
   string name = 2;
   string description = 3;
+  // tags must be registered tags, without duplicates.
   repeated string tags = 4;
-  ProjectCategory category = 5;
+
+  // The category was a compiled enum; it is now category_name.
+  reserved 5;
+  reserved "category";
+
+  // council names the council whose Operations Committee reviews the
+  // project: "commons", "technical" or "ecosystem" (any letter case, or the
+  // full name such as "Technical Council"). Stored in the short form. Any
+  // other value is refused.
   string council = 6;
   string requested_budget = 7 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
   string requested_spark = 8 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+
+  // deliverables and milestones are stored on the project as written.
   repeated string deliverables = 9;
   repeated string milestones = 10;
+
+  // category_name must be one of params.project_categories.
+  string category_name = 11;
 }
 
 // MsgProposeProjectResponse defines the MsgProposeProjectResponse message.
@@ -486,6 +519,93 @@ message MsgApproveProjectBudget {
 
 // MsgApproveProjectBudgetResponse defines the MsgApproveProjectBudgetResponse message.
 message MsgApproveProjectBudgetResponse {}
+
+// MsgAmendProject changes the council or the category of a project that is
+// still PROPOSED. Only the project's creator may sign it.
+message MsgAmendProject {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgAmendProject";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 project_id = 2;
+
+  // council re-points the project: "commons", "technical" or "ecosystem".
+  // Empty keeps the current council. A change closes the review interim of
+  // the current council's Operations Committee unpaid and opens one for the
+  // new council's, and is allowed a limited number of times per project.
+  string council = 3;
+
+  // category_name replaces the project's category with another name from
+  // params.project_categories. Empty keeps the current category.
+  string category_name = 4;
+}
+
+// MsgAmendProjectResponse defines the MsgAmendProjectResponse message.
+message MsgAmendProjectResponse {}
+
+// MsgSetProjectAdmins sets who helps the creator run a project. An admin
+// may create, offer, close and fund the project's initiatives and edit its
+// text (MsgUpdateProject); only the creator names admins, amends the council
+// or category and withdraws the project.
+//
+// admins is the whole list the creator wants, at most 5 active members. A
+// member already an admin stays one; a new name is invited and becomes an
+// admin with MsgAcceptProjectAdmin; a name left out is removed. Consent is
+// required because an admin counts as an insider of the project: like the
+// creator they may not approve, review or judge its work.
+message MsgSetProjectAdmins {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgSetProjectAdmins";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 project_id = 2;
+  repeated string admins = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+}
+
+// MsgSetProjectAdminsResponse defines the MsgSetProjectAdminsResponse message.
+message MsgSetProjectAdminsResponse {}
+
+// MsgAcceptProjectAdmin is signed by a member the creator invited
+// (Project.invited_admins) and makes them an admin.
+message MsgAcceptProjectAdmin {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgAcceptProjectAdmin";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 project_id = 2;
+}
+
+// MsgAcceptProjectAdminResponse defines the MsgAcceptProjectAdminResponse message.
+message MsgAcceptProjectAdminResponse {}
+
+// MsgResignProjectAdmin is signed by an admin who steps down or by an
+// invited member who declines.
+message MsgResignProjectAdmin {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgResignProjectAdmin";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 project_id = 2;
+}
+
+// MsgResignProjectAdminResponse defines the MsgResignProjectAdminResponse message.
+message MsgResignProjectAdminResponse {}
+
+// MsgUpdateProject replaces the text of a PROPOSED or ACTIVE project. It is
+// signed by the project's creator or one of its admins. Every field is
+// written as sent (send the stored value to keep it), under the same checks
+// as MsgProposeProject. The council, the category and the amounts are not
+// part of it.
+message MsgUpdateProject {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/rep/MsgUpdateProject";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  uint64 project_id = 2;
+  string name = 3;
+  string description = 4;
+  repeated string tags = 5;
+  repeated string deliverables = 6;
+  repeated string milestones = 7;
+}
+
+// MsgUpdateProjectResponse defines the MsgUpdateProjectResponse message.
+message MsgUpdateProjectResponse {}
 
 // MsgCancelProject defines the MsgCancelProject message.
 message MsgCancelProject {
@@ -539,6 +659,11 @@ message MsgCreateInitiative {
   // <= budget / approved_budget) and by the tier's max_spark. Declared like
   // budget, so a client that leaves it out signs the same bytes as before.
   string spark_reward = 10 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+
+  // offer_to reserves the new initiative for one member: until the offer
+  // lapses only they can take it, with MsgAssignInitiative. Optional. The
+  // member must be active and qualified for the tier.
+  string offer_to = 11 [(cosmos_proto.scalar) = "cosmos.AddressString"];
 }
 
 // MsgCreateInitiativeResponse defines the MsgCreateInitiativeResponse message.
@@ -546,7 +671,14 @@ message MsgCreateInitiativeResponse {
   uint64 initiative_id = 1;
 }
 
-// MsgAssignInitiative defines the MsgAssignInitiative message.
+// MsgAssignInitiative gives an OPEN initiative to a member.
+//
+// Signed by the assignee it takes effect at once: the member takes the work.
+// Signed by anyone else who may assign (the project's creator, one of its
+// admins, a member of the project council's Operations Committee) it is an
+// offer: the initiative stays OPEN, reserved for the assignee, who accepts
+// by sending the same message themselves. Nobody is given work they did not
+// agree to. An offer lapses after a fixed time or when a new one replaces it.
 message MsgAssignInitiative {
   option (cosmos.msg.v1.signer) = "creator";
   option (amino.name) = "sparkdream/x/rep/MsgAssignInitiative";
@@ -556,7 +688,11 @@ message MsgAssignInitiative {
 }
 
 // MsgAssignInitiativeResponse defines the MsgAssignInitiativeResponse message.
-message MsgAssignInitiativeResponse {}
+message MsgAssignInitiativeResponse {
+  // offered is true when the message left the initiative OPEN and reserved
+  // it for the assignee, who has yet to accept.
+  bool offered = 1;
+}
 
 // MsgSubmitInitiativeWork defines the MsgSubmitInitiativeWork message.
 message MsgSubmitInitiativeWork {

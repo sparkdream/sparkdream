@@ -1275,6 +1275,13 @@ message Params {
     (gogoproto.customtype) = "cosmossdk.io/math.Int",
     (gogoproto.nullable) = false
   ];
+
+  // project_categories is the list of category names MsgProposeProject and
+  // MsgAmendProject accept (Project.category_name). Each name is 1 to 32
+  // characters of a-z, 0-9 and '-', starting with a letter; at least one and
+  // at most 32 names, no duplicates. Removing a name retires the category
+  // for new proposals only: projects that carry it keep it. Governance only.
+  repeated string project_categories = 179;
 }
 
 // RepOperationalParams defines the operational parameters that can be updated

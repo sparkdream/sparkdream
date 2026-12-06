@@ -128,8 +128,8 @@ type Keeper struct {
 	ChallengesByStatus collections.KeySet[collections.Pair[int32, uint64]]
 	// Key: (initiative_id, challenge_id) - O(k) lookup of challenges per initiative
 	ChallengesByInitiative collections.KeySet[collections.Pair[uint64, uint64]]
-	// Key: (status, id) - allows iteration of projects by status (currently
-	// drives the EndBlocker sweep that expires stale PROPOSED projects).
+	// Key: (status, id) - projects by status. Read by the ProjectsByStatus
+	// query and IterateProjectsByStatus.
 	ProjectsByStatus collections.KeySet[collections.Pair[int32, uint64]]
 	// Key: (staker as stored, stakeID) - one member's stake records.
 	StakesByStaker collections.KeySet[collections.Pair[string, uint64]]

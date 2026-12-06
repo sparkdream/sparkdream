@@ -80,3 +80,48 @@ func TestCategoryRootIndexInvariantMissingEntry(t *testing.T) {
 	require.True(t, broken)
 	require.Contains(t, msg, "is not indexed")
 }
+
+// The v2 -> v3 migration drops pinned-index entries a genesis import would
+// not rebuild: a deleted root a reversed move put back, an unpinned root, a
+// root listed under another category, a post that no longer exists.
+func TestPruneStalePinnedRoots(t *testing.T) {
+	f := initFixture(t)
+	const cat, other = uint64(1), uint64(2)
+	pin := func(categoryID, postID uint64) {
+		require.NoError(t, f.keeper.PostsByPinned.Set(f.ctx, collections.Join(categoryID, postID)))
+	}
+	pinned := func(categoryID, postID uint64) bool {
+		has, err := f.keeper.PostsByPinned.Has(f.ctx, collections.Join(categoryID, postID))
+		require.NoError(t, err)
+		return has
+	}
+	root := func(isPinned bool, status types.PostStatus) uint64 {
+		p := f.createTestPost(t, testCreator, 0, cat)
+		p.Pinned, p.Status = isPinned, status
+		require.NoError(t, f.keeper.Post.Set(f.ctx, p.PostId, p))
+		return p.PostId
+	}
+	live := root(true, types.PostStatus_POST_STATUS_ACTIVE)
+	deleted := root(true, types.PostStatus_POST_STATUS_DELETED)
+	unpinned := root(false, types.PostStatus_POST_STATUS_ACTIVE)
+	const missing = uint64(999)
+
+	pin(cat, live)
+	pin(cat, deleted)
+	pin(cat, unpinned)
+	pin(other, live)
+	pin(cat, missing)
+
+	removed, err := f.keeper.PruneStalePinnedRoots(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, 4, removed)
+	require.True(t, pinned(cat, live))
+	require.False(t, pinned(cat, deleted))
+	require.False(t, pinned(cat, unpinned))
+	require.False(t, pinned(other, live))
+	require.False(t, pinned(cat, missing))
+
+	removed, err = f.keeper.PruneStalePinnedRoots(f.ctx)
+	require.NoError(t, err)
+	require.Zero(t, removed)
+}

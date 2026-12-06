@@ -8,6 +8,7 @@ echo "--- TESTING: CHALLENGE & JURY RESOLUTION FLOW ---"
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative_offer.sh"
 
 # Counter for the script-level result. Each TEST_n_RESULT is set to PASS,
 # FAIL, or SKIP. The summary at the bottom exits non-zero on any FAIL so
@@ -123,6 +124,7 @@ make_submitted_initiative() {
     $BINARY tx rep assign-initiative $INIT_ID "$ASSIGNEE_ADDR" \
         --from alice --chain-id $CHAIN_ID --keyring-backend test \
         --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
+    accept_initiative_offer $INIT_ID "$ASSIGNEE_ADDR"
     sleep 6
     $BINARY tx rep submit-initiative-work $INIT_ID \
         "https://github.com/test/deliverable-$INIT_ID" \

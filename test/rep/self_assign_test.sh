@@ -15,6 +15,7 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative_offer.sh"
 
 FAIL_COUNT=0
 
@@ -380,6 +381,7 @@ echo "Initiative ID: $WORKER_INIT_ID"
 $BINARY tx rep assign-initiative $WORKER_INIT_ID $WORKER_ADDR \
   --from alice --chain-id $CHAIN_ID --keyring-backend test \
   --fees 5000${BOND_DENOM} -y -o json > /dev/null 2>&1
+accept_initiative_offer $WORKER_INIT_ID $WORKER_ADDR
 sleep 6
 
 WORKER_INIT=$($BINARY query rep get-initiative $WORKER_INIT_ID -o json)

@@ -31,6 +31,24 @@ func (k msgServer) ProposeProject(ctx context.Context, msg *types.MsgProposeProj
 		return nil, errorsmod.Wrap(err, "failed to get params")
 	}
 
+	// What the member wrote: a council that exists, stored under one name;
+	// a category governance accepts; bounded text; registered tags. Checked
+	// before the fee is burned.
+	council, err := canonicalProjectCouncil(msg.Council)
+	if err != nil {
+		return nil, err
+	}
+	category, err := acceptedProjectCategory(params, msg.CategoryName)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateProjectText(msg.Name, msg.Description, msg.Deliverables, msg.Milestones); err != nil {
+		return nil, err
+	}
+	if err := k.Keeper.validateProjectTags(ctx, msg.Tags); err != nil {
+		return nil, err
+	}
+
 	requestedBudget, err := requireAmount(msg.RequestedBudget, "requested_budget")
 	if err != nil {
 		return nil, err
@@ -109,14 +127,27 @@ func (k msgServer) ProposeProject(ctx context.Context, msg *types.MsgProposeProj
 		msg.Name,
 		msg.Description,
 		msg.Tags,
-		msg.Category,
-		msg.Council,
+		category,
+		council,
 		*msg.RequestedBudget,
 		*msg.RequestedSpark,
 		permissionless,
 	)
 	if err != nil {
 		return nil, errorsmod.Wrap(err, "failed to create project")
+	}
+
+	// What the creator commits to deliver is kept with the proposal, for the
+	// committee that reviews it.
+	if len(msg.Deliverables) > 0 || len(msg.Milestones) > 0 {
+		project, err := k.Keeper.GetProject(ctx, projectID)
+		if err != nil {
+			return nil, errorsmod.Wrap(err, "failed to load project")
+		}
+		project.Deliverables, project.Milestones = msg.Deliverables, msg.Milestones
+		if err := k.Keeper.UpdateProject(ctx, project); err != nil {
+			return nil, errorsmod.Wrap(err, "failed to store project")
+		}
 	}
 
 	// A budget-backed proposal is reviewed by the picked council's Operations

@@ -147,8 +147,11 @@ R=$(send $BINARY tx rep fund-initiative-bounty "$INIT_ID" "$FUND" --from "$FUNDE
 if [ "$(code_of "$R")" == "0" ]; then
     TOTAL=$(event_attr "$R" initiative_bounty_funded total)
     ESCROWED=$(bounty_amount "$INIT_ID")
-    echo "   initiative_bounty_funded total=$TOTAL, query amount=$ESCROWED"
-    if [ "$TOTAL" == "$FUND" ] && [ "$ESCROWED" == "$FUND" ]; then
+    # The funder's own list must show the same contribution.
+    BY_FUNDER=$($BINARY query rep initiative-bounties-by-funder "$FUNDER_ADDR" --output json 2>/dev/null \
+        | jq -r --arg id "$INIT_ID" '[(.bounties // [])[] | select((.initiative_id // "0") == $id) | .contribution.amount] | first // "0"')
+    echo "   initiative_bounty_funded total=$TOTAL, query amount=$ESCROWED, by-funder amount=$BY_FUNDER"
+    if [ "$TOTAL" == "$FUND" ] && [ "$ESCROWED" == "$FUND" ] && [ "$BY_FUNDER" == "$FUND" ]; then
         echo "[ OK ] the bounty is escrowed at its full amount"
         TEST_3_RESULT="PASS"
     else

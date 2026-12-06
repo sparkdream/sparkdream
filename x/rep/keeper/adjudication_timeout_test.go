@@ -27,7 +27,7 @@ func challengedInitiative(t *testing.T, k keeper.Keeper, ctx sdk.Context) (uint6
 	creator := sdk.AccAddress([]byte("adj-creator-addr-"))
 	mkFundedMember(t, k, ctx, creator, 10_000_000)
 	projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")),

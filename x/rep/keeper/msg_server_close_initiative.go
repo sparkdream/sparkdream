@@ -25,17 +25,14 @@ func (k msgServer) CloseInitiative(ctx context.Context, msg *types.MsgCloseIniti
 		return nil, errorsmod.Wrap(err, "failed to get parent project")
 	}
 
-	if !k.Keeper.CanActAs(ctx, msg.Creator, project.Creator) {
-		// The committee path is closed to session keys (see opsStanding).
+	if !k.Keeper.canManageProject(ctx, msg.Creator, project) {
+		// The committee path is closed to session keys (see projectOpsStanding).
 		if sessionDelegated(ctx) {
 			return nil, errorsmod.Wrap(types.ErrUnauthorized, "a session key cannot act with operations committee standing")
 		}
-		isOps, opsErr := k.Keeper.commonsKeeper.IsCommitteeMember(ctx, sdk.AccAddress(creatorBytes), "commons", "operations")
-		if opsErr != nil {
-			return nil, errorsmod.Wrap(opsErr, "failed to check operations committee membership")
-		}
-		if !isOps {
-			return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the project creator or operations committee may close an initiative")
+		if !k.Keeper.projectOpsStanding(ctx, sdk.AccAddress(creatorBytes), project) {
+			return nil, errorsmod.Wrap(types.ErrUnauthorized,
+				"only the project's creator or admins, or its council's operations committee, may close an initiative")
 		}
 	}
 

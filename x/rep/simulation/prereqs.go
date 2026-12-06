@@ -84,7 +84,7 @@ func (e *simEnv) projectMsg(ma memberAcc, permissionless bool) (*types.MsgPropos
 		Name:            randomName(e.r, "Project"),
 		Description:     "Simulation generated project",
 		Tags:            tags,
-		Category:        randomProjectCategory(e.r),
+		CategoryName:    e.params.ProjectCategories[e.r.Intn(len(e.params.ProjectCategories))],
 		Council:         randomCouncil(e.r),
 		RequestedBudget: PtrInt(budget),
 		RequestedSpark:  PtrInt(spark),
@@ -181,7 +181,7 @@ func (e *simEnv) activeProjects() ([]types.Project, error) {
 
 // initiativeSigners returns who may create an initiative under p: its
 // creator (when a live member) and, for a budget-backed project, the
-// members of the Operations Committees IsOperationsCommittee accepts.
+// members of its council's Operations Committee.
 func (e *simEnv) initiativeSigners(p types.Project) []memberAcc {
 	var out []memberAcc
 	if acc, ok := e.account(p.Creator); ok {
@@ -200,11 +200,9 @@ func (e *simEnv) initiativeSigners(p types.Project) []memberAcc {
 		}
 		return out
 	}
-	for _, c := range []string{commonsOpsCommittee, technicalOpsCommittee} {
-		for _, acc := range e.liveSeats(c) {
-			if m, ok := e.member(acc.Address.String()); ok && acc.Address.String() != p.Creator {
-				out = append(out, memberAcc{acc: acc, m: m})
-			}
+	for _, acc := range e.projectOpsSeats(p.Id) {
+		if m, ok := e.member(acc.Address.String()); ok && acc.Address.String() != p.Creator {
+			out = append(out, memberAcc{acc: acc, m: m})
 		}
 	}
 	return out

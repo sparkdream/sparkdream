@@ -23,7 +23,7 @@ func TestCreateStakeRefusesBeyondRecordCap(t *testing.T) {
 	ctx := fixture.ctx
 
 	creator := sdk.AccAddress([]byte("phoenix_creator"))
-	projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"backend"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+	projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"backend"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(10000), math.NewInt(1000)))
 

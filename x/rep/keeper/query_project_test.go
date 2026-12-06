@@ -24,7 +24,7 @@ func createNProject(keeper keeper.Keeper, ctx context.Context, n int) []types.Pr
 		items[i].Name = strconv.Itoa(i)
 		items[i].Description = strconv.Itoa(i)
 		items[i].Creator = strconv.Itoa(i)
-		items[i].Category = types.ProjectCategory(i)
+		items[i].CategoryName = strconv.Itoa(i)
 		items[i].Council = strconv.Itoa(i)
 		amount := math.NewInt(int64(i))
 		items[i].ApprovedBudget = &amount

@@ -151,7 +151,7 @@ func TestCreateInitiative_RejectsNegativeBudget(t *testing.T) {
 
 	creator := newStakerMember(t, f, "neg_budget_creator__", math.NewInt(5_000_000_000))
 	projectID, err := k.CreateProject(ctx, creator, "P", "D", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100_000), math.NewInt(1000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")),

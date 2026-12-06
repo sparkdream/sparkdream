@@ -35,7 +35,7 @@ func TestCreateProject(t *testing.T) {
 		"DeFi Dashboard",
 		"Build a decentralized finance dashboard with real-time data",
 		[]string{"frontend", "web3", "analytics"},
-		types.ProjectCategory_PROJECT_CATEGORY_ECOSYSTEM,
+		types.ProjectCategoryEcosystem,
 		"technical",
 		proposedBudget,
 		proposedSpark,
@@ -74,7 +74,7 @@ func TestApproveProject(t *testing.T) {
 		"Test Project",
 		"Description",
 		[]string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		types.ProjectCategoryInfrastructure,
 		"technical",
 		math.NewInt(5000),
 		math.NewInt(500),
@@ -116,7 +116,7 @@ func TestAllocateBudget(t *testing.T) {
 	}))
 
 	approvedBudget := math.NewInt(10000)
-	projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_OPERATIONS, "technical", approvedBudget, math.NewInt(1000), false)
+	projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryOperations, "technical", approvedBudget, math.NewInt(1000), false)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), approvedBudget, math.NewInt(1000)))
 
 	// Test: Allocate budget
@@ -157,7 +157,7 @@ func TestReturnBudget(t *testing.T) {
 	}))
 
 	approvedBudget := math.NewInt(10000)
-	projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_RESEARCH, "technical", approvedBudget, math.NewInt(1000), false)
+	projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryResearch, "technical", approvedBudget, math.NewInt(1000), false)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), approvedBudget, math.NewInt(1000)))
 
 	// Allocate budget
@@ -191,7 +191,7 @@ func TestSpendBudget(t *testing.T) {
 	}))
 
 	approvedBudget := math.NewInt(10000)
-	projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_CREATIVE, "technical", approvedBudget, math.NewInt(1000), false)
+	projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryCreative, "technical", approvedBudget, math.NewInt(1000), false)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), approvedBudget, math.NewInt(1000)))
 
 	// Allocate budget
@@ -223,7 +223,7 @@ func TestCancelProject(t *testing.T) {
 		ReputationScores: make(map[string]string),
 	}))
 
-	projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+	projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(10000), math.NewInt(1000)))
 
 	// Test: Cancel project
@@ -249,7 +249,7 @@ func TestCancelProjectRejectsTerminalStates(t *testing.T) {
 
 	// An EXPIRED project (PROPOSED that was never approved before its TTL)
 	// cannot be cancelled — that would relabel its audit trail.
-	expiredID, err := k.CreateProject(ctx, creator, "Expired", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+	expiredID, err := k.CreateProject(ctx, creator, "Expired", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ExpireProject(ctx, expiredID))
 
@@ -283,7 +283,7 @@ func TestProjectInvalidStateTransitions(t *testing.T) {
 	}))
 
 	// Test: Cannot allocate budget from proposed project
-	projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_ECOSYSTEM, "technical", math.NewInt(10000), math.NewInt(1000), false)
+	projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryEcosystem, "technical", math.NewInt(10000), math.NewInt(1000), false)
 
 	err := k.AllocateBudget(ctx, projectID, math.NewInt(1000))
 	require.Error(t, err) // Should fail - project not active
@@ -322,7 +322,7 @@ func TestCompleteProject(t *testing.T) {
 
 		// Create and approve project
 		approvedBudget := math.NewInt(10000)
-		projectID, err := k.CreateProject(ctx, creator, "Zenith Project", "A test project for completion", []string{"backend"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", approvedBudget, math.NewInt(1000), false)
+		projectID, err := k.CreateProject(ctx, creator, "Zenith Project", "A test project for completion", []string{"backend"}, types.ProjectCategoryInfrastructure, "technical", approvedBudget, math.NewInt(1000), false)
 		require.NoError(t, err)
 		err = k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), approvedBudget, math.NewInt(1000))
 		require.NoError(t, err)
@@ -363,7 +363,7 @@ func TestCompleteProject(t *testing.T) {
 		}))
 
 		// Create a project but do NOT approve it (status is PROPOSED)
-		projectID, err := k.CreateProject(ctx, creator, "Aurora Project", "A proposed project", []string{"frontend"}, types.ProjectCategory_PROJECT_CATEGORY_ECOSYSTEM, "technical", math.NewInt(5000), math.NewInt(500), false)
+		projectID, err := k.CreateProject(ctx, creator, "Aurora Project", "A proposed project", []string{"frontend"}, types.ProjectCategoryEcosystem, "technical", math.NewInt(5000), math.NewInt(500), false)
 		require.NoError(t, err)
 
 		// Attempt to complete a PROPOSED project - should fail
@@ -400,7 +400,7 @@ func TestCompleteProject(t *testing.T) {
 
 		// Create, approve, allocate, spend, and complete
 		approvedBudget := math.NewInt(20000)
-		projectID, err := k.CreateProject(ctx, creator, "Nova Project", "Complete workflow test", []string{"backend", "frontend"}, types.ProjectCategory_PROJECT_CATEGORY_CREATIVE, "technical", approvedBudget, math.NewInt(2000), false)
+		projectID, err := k.CreateProject(ctx, creator, "Nova Project", "Complete workflow test", []string{"backend", "frontend"}, types.ProjectCategoryCreative, "technical", approvedBudget, math.NewInt(2000), false)
 		require.NoError(t, err)
 		err = k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), approvedBudget, math.NewInt(2000))
 		require.NoError(t, err)
@@ -462,7 +462,7 @@ func TestProjectExpiry(t *testing.T) {
 
 		// Non-permissionless: expiry = blockHeight + 500.
 		budgetID, err := k.CreateProject(ctx, creator, "Budgeted", "desc", []string{"infra"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(100), math.NewInt(10), false)
 		require.NoError(t, err)
 
@@ -474,7 +474,7 @@ func TestProjectExpiry(t *testing.T) {
 
 		// Permissionless: ACTIVE on creation, no expiry to set.
 		permID, err := k.CreateProject(ctx, creator, "Open", "desc", []string{"infra"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.ZeroInt(), math.ZeroInt(), true)
 		require.NoError(t, err)
 
@@ -493,7 +493,7 @@ func TestProjectExpiry(t *testing.T) {
 		require.NoError(t, k.Member.Set(ctx, creator.String(), memberOf(creator)))
 
 		id, err := k.CreateProject(ctx, creator, "Approve me", "desc", []string{"infra"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(100), math.NewInt(10), false)
 		require.NoError(t, err)
 
@@ -520,7 +520,7 @@ func TestProjectExpiry(t *testing.T) {
 
 		// PROPOSED -> EXPIRED.
 		id, err := k.CreateProject(ctx, creator, "Expire me", "desc", []string{"infra"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(100), math.NewInt(10), false)
 		require.NoError(t, err)
 		require.NoError(t, k.ExpireProject(ctx, id))
@@ -534,7 +534,7 @@ func TestProjectExpiry(t *testing.T) {
 		// project is approved in the same block the EndBlocker would have
 		// expired it).
 		liveID, err := k.CreateProject(ctx, creator, "Live", "desc", []string{"infra"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(100), math.NewInt(10), false)
 		require.NoError(t, err)
 		require.NoError(t, k.ApproveProject(ctx, liveID, sdk.AccAddress([]byte("approver-live")),
@@ -564,7 +564,7 @@ func TestProjectExpiry(t *testing.T) {
 
 		// Stale proposal created at height 0 (expiry = 10).
 		staleID, err := k.CreateProject(ctx, creator, "Stale", "desc", []string{"infra"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(100), math.NewInt(10), false)
 		require.NoError(t, err)
 
@@ -572,7 +572,7 @@ func TestProjectExpiry(t *testing.T) {
 		// (expiry = 30). Then run EndBlocker — only the stale one should expire.
 		ctxAt20 := sdkCtx.WithBlockHeight(20)
 		freshID, err := k.CreateProject(ctxAt20, creator, "Fresh", "desc", []string{"infra"},
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(100), math.NewInt(10), false)
 		require.NoError(t, err)
 

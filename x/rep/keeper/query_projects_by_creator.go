@@ -18,8 +18,12 @@ func (q queryServer) ProjectsByCreator(ctx context.Context, req *types.QueryProj
 	}
 
 	creatorAddrs := q.k.AllAddressesOf(ctx, req.Creator)
+	keep, err := projectFilter(req.Statuses, req.Categories, req.Origin)
+	if err != nil {
+		return nil, err
+	}
 	projects, err := q.collectProjects(ctx, func(p types.Project) bool {
-		return AddressesMatch(creatorAddrs, p.Creator)
+		return AddressesMatch(creatorAddrs, p.Creator) && keep(p)
 	})
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

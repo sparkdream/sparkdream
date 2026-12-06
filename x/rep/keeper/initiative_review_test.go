@@ -70,7 +70,7 @@ func setupReview(t *testing.T, minVerifiers uint32) *reviewFixture {
 	bondReviewer(t, k, ctx, reviewer, 100_000_000)
 
 	projectID, err := k.CreateProject(ctx, creator, "RP", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100_000), math.ZeroInt(), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, creator, math.NewInt(100_000), math.ZeroInt()))
@@ -142,6 +142,32 @@ func TestReviewGateBlocksUntilApproved(t *testing.T) {
 	ok, err = k.ReviewGateSatisfied(ctx, gateParams(t, k, ctx), initiative, project)
 	require.NoError(t, err)
 	require.True(t, ok, "one approval meets a min_verifier_count of 1")
+}
+
+// requires_creator_approval could never be met (the creator and the admins
+// are refused as reviewers), so a new policy may not set it and a stored one
+// is judged on its approvals alone.
+func TestCreatorApprovalFlagIsRefusedAndNotRead(t *testing.T) {
+	rf := setupReview(t, 1)
+	k, ctx := rf.f.keeper, rf.f.ctx
+
+	policy := types.VerificationPolicy{MinVerifierCount: 1, RequiresCreatorApproval: true}
+	require.ErrorIs(t, k.ValidateVerificationPolicy(ctx, &policy), types.ErrInvalidRequest)
+
+	project, err := k.GetProject(ctx, rf.projectID)
+	require.NoError(t, err)
+	project.VerificationPolicy.RequiresCreatorApproval = true
+	require.NoError(t, k.UpdateProject(ctx, project))
+	bondReviewer(t, k, ctx, rf.creator, 100_000_000)
+	require.ErrorIs(t, k.SubmitInitiativeReview(ctx, rf.initiative, rf.creator.String(), true, nil, "mine"),
+		types.ErrConflictOfInterest)
+	require.NoError(t, k.SubmitInitiativeReview(ctx, rf.initiative, rf.reviewer.String(), true, nil, "looks done"))
+
+	initiative, err := k.GetInitiative(ctx, rf.initiative)
+	require.NoError(t, err)
+	ok, err := k.ReviewGateSatisfied(ctx, gateParams(t, k, ctx), initiative, project)
+	require.NoError(t, err)
+	require.True(t, ok, "a stored flag no review could meet must not stall the round")
 }
 
 func TestReviewReservesBondScaledToBudget(t *testing.T) {
@@ -612,7 +638,7 @@ func TestReviewerProjectStakeConflict(t *testing.T) {
 	k, ctx := rf.f.keeper, rf.f.ctx
 
 	otherProjID, err := k.CreateProject(ctx, rf.creator, "Other", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100_000), math.ZeroInt(), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, otherProjID, rf.creator, math.NewInt(100_000), math.ZeroInt()))

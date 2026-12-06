@@ -21,7 +21,12 @@ var cancelTestApprover = sdk.AccAddress([]byte("approver"))
 func setupCancellableInitiative(t *testing.T, k keeper.Keeper, ctx sdk.Context, creator sdk.AccAddress, budget math.Int) (uint64, uint64) {
 	t.Helper()
 
-	projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+	// The creator's standing over the project needs an active member.
+	if has, hErr := k.Member.Has(ctx, creator.String()); hErr == nil && !has {
+		mkReviewMember(t, k, ctx, creator, "0")
+	}
+
+	projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, cancelTestApprover, math.NewInt(10000), math.NewInt(1000)))
 

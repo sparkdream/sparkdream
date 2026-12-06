@@ -22,8 +22,8 @@ func (k msgServer) AssignInterim(ctx context.Context, msg *types.MsgAssignInteri
 	// Being an assignee entitles you to a share of the interim's budget, so
 	// adding one is a spending decision. This had no authorization whatsoever:
 	// anyone could add themselves to anyone's PENDING interim and collect on
-	// completion. Restricted to the Operations Committee, the same authority
-	// that approves interim payment in ApproveInterim.
+	// completion. Restricted to a seat on the Operations Committee of any
+	// of the three councils: an interim records no council of its own.
 	if !k.Keeper.IsOperationsCommittee(ctx, creatorAddr) {
 		return nil, errorsmod.Wrapf(types.ErrUnauthorized,
 			"only the Operations Committee may assign interim work (creator: %s)", msg.Creator)

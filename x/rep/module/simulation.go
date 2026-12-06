@@ -958,6 +958,81 @@ func (am AppModule) WeightedOperations(simState module.SimulationState) []simtyp
 		weightMsgReserveInitiativeSpark,
 		repsimulation.SimulateMsgReserveInitiativeSpark(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
 	))
+	const (
+		opWeightMsgAmendProject          = "op_weight_msg_rep"
+		defaultWeightMsgAmendProject int = 20
+	)
+
+	var weightMsgAmendProject int
+	simState.AppParams.GetOrGenerate(opWeightMsgAmendProject, &weightMsgAmendProject, nil,
+		func(_ *rand.Rand) {
+			weightMsgAmendProject = defaultWeightMsgAmendProject
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgAmendProject,
+		repsimulation.SimulateMsgAmendProject(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgSetProjectAdmins          = "op_weight_msg_rep"
+		defaultWeightMsgSetProjectAdmins int = 30
+	)
+
+	var weightMsgSetProjectAdmins int
+	simState.AppParams.GetOrGenerate(opWeightMsgSetProjectAdmins, &weightMsgSetProjectAdmins, nil,
+		func(_ *rand.Rand) {
+			weightMsgSetProjectAdmins = defaultWeightMsgSetProjectAdmins
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgSetProjectAdmins,
+		repsimulation.SimulateMsgSetProjectAdmins(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgAcceptProjectAdmin          = "op_weight_msg_rep"
+		defaultWeightMsgAcceptProjectAdmin int = 40
+	)
+
+	var weightMsgAcceptProjectAdmin int
+	simState.AppParams.GetOrGenerate(opWeightMsgAcceptProjectAdmin, &weightMsgAcceptProjectAdmin, nil,
+		func(_ *rand.Rand) {
+			weightMsgAcceptProjectAdmin = defaultWeightMsgAcceptProjectAdmin
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgAcceptProjectAdmin,
+		repsimulation.SimulateMsgAcceptProjectAdmin(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgResignProjectAdmin          = "op_weight_msg_rep"
+		defaultWeightMsgResignProjectAdmin int = 10
+	)
+
+	var weightMsgResignProjectAdmin int
+	simState.AppParams.GetOrGenerate(opWeightMsgResignProjectAdmin, &weightMsgResignProjectAdmin, nil,
+		func(_ *rand.Rand) {
+			weightMsgResignProjectAdmin = defaultWeightMsgResignProjectAdmin
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgResignProjectAdmin,
+		repsimulation.SimulateMsgResignProjectAdmin(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
+	const (
+		opWeightMsgUpdateProject          = "op_weight_msg_rep"
+		defaultWeightMsgUpdateProject int = 20
+	)
+
+	var weightMsgUpdateProject int
+	simState.AppParams.GetOrGenerate(opWeightMsgUpdateProject, &weightMsgUpdateProject, nil,
+		func(_ *rand.Rand) {
+			weightMsgUpdateProject = defaultWeightMsgUpdateProject
+		},
+	)
+	operations = append(operations, simulation.NewWeightedOperation(
+		weightMsgUpdateProject,
+		repsimulation.SimulateMsgUpdateProject(am.authKeeper, am.bankKeeper, am.keeper, simState.TxConfig),
+	))
 
 	return operations
 }

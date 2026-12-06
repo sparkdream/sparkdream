@@ -19,7 +19,8 @@ message Initiative {
   string budget = 8 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
 
   string assignee = 9;
-  string apprentice = 10;
+  reserved 10; // apprentice: declared, never set by any message
+  reserved "apprentice";
   int64 assigned_at = 11;
 
   string deliverable_uri = 12;
@@ -87,6 +88,13 @@ message Initiative {
   // at creation. Paid on completion; released back to the project when the
   // initiative is closed or rejected. Zero on permissionless projects.
   string spark_reward = 32 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
+
+  // offered_to is the member an OPEN initiative is reserved for: someone
+  // who may assign offered them the work and until offer_expires_at (unix
+  // seconds) only they can take it. Cleared when the initiative is
+  // assigned. Empty when there is no offer.
+  string offered_to = 33;
+  int64 offer_expires_at = 34;
 }
 
 enum InitiativeTier {

@@ -24,7 +24,7 @@ func TestCreateChallenge(t *testing.T) {
 		"Test Project",
 		"Description",
 		[]string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		types.ProjectCategoryInfrastructure,
 		"technical",
 		math.NewInt(1000),
 		math.NewInt(100),
@@ -114,7 +114,7 @@ func TestRespondToChallenge(t *testing.T) {
 		"Proj",
 		"Desc",
 		[]string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		types.ProjectCategoryInfrastructure,
 		"technical",
 		math.NewInt(1000),
 		math.NewInt(100),
@@ -222,7 +222,7 @@ func TestChallengeResponseDeadline(t *testing.T) {
 		"Test Project",
 		"Description",
 		[]string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		types.ProjectCategoryInfrastructure,
 		"technical",
 		math.NewInt(1000),
 		math.NewInt(100),
@@ -312,7 +312,7 @@ func TestChallengeAutoUpholdOnExpiration(t *testing.T) {
 		"Test Project",
 		"Description",
 		[]string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		types.ProjectCategoryInfrastructure,
 		"technical",
 		math.NewInt(1000),
 		math.NewInt(100),
@@ -427,7 +427,7 @@ func TestChallengeResponsePreventsAutoUphold(t *testing.T) {
 		"Test Project",
 		"Description",
 		[]string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+		types.ProjectCategoryInfrastructure,
 		"technical",
 		math.NewInt(1000),
 		math.NewInt(100),
@@ -554,7 +554,7 @@ func TestHasActiveChallenges(t *testing.T) {
 		ctx := fixture.ctx
 
 		projectID, err := k.CreateProject(ctx, sdk.AccAddress([]byte("addr1")), "Proj", "D",
-			[]string{"tag1"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			[]string{"tag1"}, types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(1000), math.NewInt(100), false)
 		require.NoError(t, err)
 		require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(1000), math.NewInt(100)))
@@ -706,7 +706,7 @@ func TestTriageChallenge(t *testing.T) {
 
 		// Setup a project and initiative so we can create a real challenge
 		projectID, err := k.CreateProject(ctx, sdk.AccAddress([]byte("addr1")), "Proj", "D",
-			[]string{"tag1"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			[]string{"tag1"}, types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(1000), math.NewInt(100), false)
 		require.NoError(t, err)
 		require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(1000), math.NewInt(100)))
@@ -748,7 +748,7 @@ func TestTriageChallenge(t *testing.T) {
 		ctx := fixture.ctx
 
 		projectID, err := k.CreateProject(ctx, sdk.AccAddress([]byte("addr1")), "Proj", "D",
-			[]string{"tag1"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+			[]string{"tag1"}, types.ProjectCategoryInfrastructure, "technical",
 			math.NewInt(1000), math.NewInt(100), false)
 		require.NoError(t, err)
 		require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(1000), math.NewInt(100)))
@@ -792,7 +792,7 @@ func TestEscalateChallengeToCommittee(t *testing.T) {
 
 	// Setup project + initiative
 	projectID, err := k.CreateProject(ctx, sdk.AccAddress([]byte("addr1")), "Proj", "D",
-		[]string{"tag1"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		[]string{"tag1"}, types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(1000), math.NewInt(100), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("approver")), math.NewInt(1000), math.NewInt(100)))

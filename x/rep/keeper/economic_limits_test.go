@@ -85,7 +85,7 @@ func completableFor(t *testing.T, k keeper.Keeper, ctx sdk.Context, assignee sdk
 	require.NoError(t, k.Member.Set(ctx, staker.String(), blank(staker, 100000)))
 
 	projID, err := k.CreateProject(ctx, creator, "P"+suffix, "D", []string{"backend"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(100000), math.NewInt(1000), false)
+		types.ProjectCategoryInfrastructure, "technical", math.NewInt(100000), math.NewInt(1000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projID, sdk.AccAddress([]byte("approver")), math.NewInt(100000), math.NewInt(1000)))
 	initID, err := k.CreateInitiative(ctx, creator, projID, "T"+suffix, "D", []string{"backend"},
@@ -191,7 +191,7 @@ func TestExternalConvictionWeighsTrustLevel(t *testing.T) {
 	mkInvitedMember(t, k, ctx, backer, "")
 
 	projectID, err := k.CreateProject(ctx, assignee, "Perm", "Desc", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 	initID, err := k.CreateInitiative(ctx, assignee, projectID, "Task", "D", []string{"tag"},

@@ -35,9 +35,18 @@ func (k msgServer) SetVerificationPolicy(goCtx context.Context, msg *types.MsgSe
 	}
 	// Authorization lives in the message server throughout this module, which
 	// keeps the keeper callable as trusted internal API.
-	if !k.Keeper.CanActAs(ctx, msg.Creator, project.Creator) && !k.Keeper.isOpsCommitteeAddr(ctx, msg.Creator) {
+	// The creator alone, not the admins: the policy decides how strictly the
+	// project's own work is reviewed. The committee is the one of the council
+	// the project answers to.
+	// A creator who is no longer an active member has no say (see
+	// canManageProject).
+	signer, sErr := k.addressCodec.StringToBytes(msg.Creator)
+	creatorStanding := k.Keeper.CanActAs(ctx, msg.Creator, project.Creator) &&
+		k.Keeper.signerIsActiveMember(ctx, msg.Creator)
+	if !creatorStanding &&
+		(sErr != nil || !k.Keeper.projectOpsStanding(ctx, sdk.AccAddress(signer), project)) {
 		return nil, errorsmod.Wrapf(types.ErrUnauthorized,
-			"only the project creator or the Operations Committee may set the verification policy")
+			"only the project creator or the Operations Committee of its council may set the verification policy")
 	}
 	if project.Status != types.ProjectStatus_PROJECT_STATUS_ACTIVE {
 		return nil, errorsmod.Wrapf(types.ErrInvalidProjectStatus,
@@ -63,13 +72,26 @@ func (k msgServer) SetVerificationPolicy(goCtx context.Context, msg *types.MsgSe
 }
 
 // ResolveReviewEscalation settles a review round that reached its deadline
-// without meeting the gate. Operations Committee only.
+// without meeting the gate. Only the Operations Committee of the project's
+// own council may: the body that approved and funded the work.
 func (k msgServer) ResolveReviewEscalation(goCtx context.Context, msg *types.MsgResolveReviewEscalation) (*types.MsgResolveReviewEscalationResponse, error) {
 	ctx := sdk.UnwrapSDKContext(goCtx)
 
-	if !k.Keeper.isOpsCommitteeAddr(ctx, msg.Creator) {
+	signer, err := k.addressCodec.StringToBytes(msg.Creator)
+	if err != nil {
+		return nil, errorsmod.Wrap(err, "invalid creator address")
+	}
+	initiative, err := k.Keeper.GetInitiative(ctx, msg.InitiativeId)
+	if err != nil {
+		return nil, err
+	}
+	project, err := k.Keeper.GetProject(ctx, initiative.ProjectId)
+	if err != nil {
+		return nil, errorsmod.Wrap(err, "failed to get parent project")
+	}
+	if !k.Keeper.projectOpsStanding(ctx, sdk.AccAddress(signer), project) {
 		return nil, errorsmod.Wrapf(types.ErrUnauthorized,
-			"only the Operations Committee may resolve a review escalation")
+			"only the project council's Operations Committee may resolve a review escalation")
 	}
 	if msg.Resolution == types.ReviewEscalation_REVIEW_ESCALATION_NONE {
 		return nil, errorsmod.Wrap(types.ErrInvalidRequest, "resolution must be APPROVED, REJECTED or PASSED")

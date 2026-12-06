@@ -29,10 +29,9 @@ func SimulateMsgUnassignInitiative(ak types.AuthKeeper, bk types.BankKeeper, k k
 				ins = []types.Initiative{in}
 			}
 		}
-		ops := e.liveSeats(commonsOpsCommittee)
 		var cands []candidate
 		for _, in := range ins {
-			signers := append([]simtypes.Account{}, ops...)
+			signers := append([]simtypes.Account{}, e.projectOpsSeats(in.ProjectId)...)
 			if acc, ok := e.account(in.Assignee); ok {
 				signers = append(signers, acc, acc) // the assignee most often
 			}

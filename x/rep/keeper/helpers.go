@@ -51,17 +51,14 @@ func ZeroInt() math.Int {
 //
 // The author of the initiative counts as affiliated. Under a permissionless
 // project anyone may create an initiative, so the author is frequently not the
-// project creator — an affiliation test that looks only at assignee, apprentice
-// and project creator therefore treats the person who wrote the initiative as a
+// project creator — an affiliation test that looks only at assignee and
+// project creator therefore treats the person who wrote the initiative as a
 // disinterested outsider.
 func IsAffiliated(initiative types.Initiative, addr string) bool {
 	if addr == "" {
 		return false
 	}
 	if initiative.Assignee == addr {
-		return true
-	}
-	if initiative.Apprentice == addr {
 		return true
 	}
 	if initiative.Creator == addr {
@@ -88,16 +85,25 @@ func IsSelfAssigned(initiative types.Initiative, project types.Project, assignee
 	if assignee == "" {
 		return false
 	}
-	return assignee == initiative.Creator || assignee == project.Creator
+	if assignee == initiative.Creator || assignee == project.Creator {
+		return true
+	}
+	// A project admin runs the project beside its creator.
+	for _, admin := range project.Admins {
+		if assignee == admin {
+			return true
+		}
+	}
+	return false
 }
 
 // InitiativeAffiliates returns every address with an insider stake in an
-// initiative's outcome: the assignee, the apprentice, the author, and the
-// creator of the parent project. Empty entries are omitted so a record that
+// initiative's outcome: the assignee, the author, and the creator and the
+// admins of the parent project. Empty entries are omitted so a record that
 // predates a field cannot match an empty address.
 func InitiativeAffiliates(initiative types.Initiative, project types.Project) []string {
-	addrs := make([]string, 0, 4)
-	for _, a := range []string{initiative.Assignee, initiative.Apprentice, initiative.Creator, project.Creator} {
+	addrs := make([]string, 0, 3+len(project.Admins))
+	for _, a := range append([]string{initiative.Assignee, initiative.Creator, project.Creator}, project.Admins...) {
 		if a != "" {
 			addrs = append(addrs, a)
 		}
@@ -106,23 +112,20 @@ func InitiativeAffiliates(initiative types.Initiative, project types.Project) []
 }
 
 // IsAffiliatedWithProject checks if an address is affiliated with an initiative,
-// including checking whether the address is the project creator. Compares
+// including checking whether the address is the project creator or one of
+// the project's admins. Compares
 // canonical addresses (SameMember), so a migrated insider stays an insider.
 func (k Keeper) IsAffiliatedWithProject(ctx context.Context, initiative types.Initiative, addr string) bool {
 	if addr == "" {
 		return false
 	}
 	if k.SameMember(ctx, initiative.Assignee, addr) ||
-		k.SameMember(ctx, initiative.Apprentice, addr) ||
 		k.SameMember(ctx, initiative.Creator, addr) {
 		return true
 	}
-	// Check project creator
+	// Check the project's creator and admins
 	project, err := k.GetProject(ctx, initiative.ProjectId)
-	if err == nil && k.SameMember(ctx, project.Creator, addr) {
-		return true
-	}
-	return false
+	return err == nil && k.isProjectInsider(ctx, project, addr)
 }
 
 // isSelfAssigned is IsSelfAssigned over canonical addresses: an assignee who
@@ -136,7 +139,7 @@ func (k Keeper) isSelfAssigned(ctx context.Context, initiative types.Initiative,
 	if assignee == "" {
 		return false
 	}
-	if k.SameMember(ctx, assignee, initiative.Creator) || k.SameMember(ctx, assignee, project.Creator) {
+	if k.SameMember(ctx, assignee, initiative.Creator) || k.isProjectInsider(ctx, project, assignee) {
 		return true
 	}
 	if project.SparkFunder != "" && DerefInt(initiative.SparkReward).IsPositive() &&
@@ -205,25 +208,21 @@ func (k Keeper) isCouncilOrCommitteePolicy(ctx context.Context, addr string, cou
 	return k.commonsKeeper.IsCouncilOrCommitteePolicy(ctx, addr, council, committee)
 }
 
-// IsOperationsCommittee checks if an address is a member of the Operations committee
+// IsOperationsCommittee reports whether address sits on the Operations
+// Committee of any of the three councils. It is the check for work that
+// belongs to no one council (interim assignment); anything about a project
+// or its initiatives uses projectOpsStanding, the project's own committee.
 // Returns false if commonsKeeper is not available (optional dependency).
 func (k Keeper) IsOperationsCommittee(ctx context.Context, address sdk.AccAddress) bool {
 	if k.commonsKeeper == nil {
 		return false // Fallback when x/commons not wired
 	}
-
-	// Check Technical Council -> Operations Committee
-	isMember, err := k.commonsKeeper.IsCommitteeMember(ctx, address, "technical", "operations")
-	if err == nil && isMember {
-		return true
+	for _, council := range commontypes.CouncilNames() {
+		isMember, err := k.commonsKeeper.IsCommitteeMember(ctx, address, council, "operations")
+		if err == nil && isMember {
+			return true
+		}
 	}
-
-	// Fallback: Check Commons Council -> Operations Committee
-	isMember, err = k.commonsKeeper.IsCommitteeMember(ctx, address, "commons", "operations")
-	if err == nil && isMember {
-		return true
-	}
-
 	return false
 }
 
@@ -256,16 +255,6 @@ func (k Keeper) debitSessionDream(ctx context.Context, owner sdk.AccAddress, amo
 		}
 	}
 	return nil
-}
-
-// opsStanding reports whether the signer may use the Operations Committee
-// escape hatch of a project or initiative handler. A session key never can:
-// it carries the member's personal standing (project creator, assignee) and
-// nothing a committee seat adds, so a leaked hot key of a committee member
-// cannot commission work against other people's budgets, close or reassign
-// their initiatives (docs/x-session-spec.md §12.7).
-func (k Keeper) opsStanding(ctx context.Context, address sdk.AccAddress) bool {
-	return !sessionDelegated(ctx) && k.IsOperationsCommittee(ctx, address)
 }
 
 // IsGroupAccount returns true when addr is a known group-policy address.
@@ -419,4 +408,92 @@ func validateEvidence(evidence []string) error {
 		}
 	}
 	return nil
+}
+
+// Project admins.
+//
+// A project is run by its creator and by the admins the creator named and
+// who accepted (Project.admins). The two helpers below are the only readers
+// of that list for standing and for conflict of interest, so the powers an
+// admin gains and the judgements an admin loses stay in step: whoever can
+// commission and hand out a project's work may not approve, review, stake
+// as an outsider on, or sit on a jury over it.
+
+// isProjectAdmin reports whether signer may act as one of the project's
+// admins (alias contract: a migrated admin keeps the seat, a tombstoned
+// address never passes).
+func (k Keeper) isProjectAdmin(ctx context.Context, project types.Project, signer string) bool {
+	for _, admin := range project.Admins {
+		if k.CanActAs(ctx, signer, admin) {
+			return true
+		}
+	}
+	return false
+}
+
+// canManageProject reports whether signer runs the project: its creator or
+// one of its admins, and an ACTIVE member. This is personal standing, so a
+// session key carries it.
+//
+// A creator or admin who was zeroed or went inactive keeps the name on the
+// record and none of the power: they could otherwise commission work
+// against the approved budget, or undo the admins a council named for the
+// project they left (MsgSetProjectAdmins recovery path).
+func (k Keeper) canManageProject(ctx context.Context, signer string, project types.Project) bool {
+	if !k.CanActAs(ctx, signer, project.Creator) && !k.isProjectAdmin(ctx, project, signer) {
+		return false
+	}
+	return k.signerIsActiveMember(ctx, signer)
+}
+
+// signerIsActiveMember reports whether the address that signed is an ACTIVE
+// member. A signer is always a current address (CanActAs refuses a
+// tombstone), so the record is read as given.
+func (k Keeper) signerIsActiveMember(ctx context.Context, signer string) bool {
+	addr, err := k.addressCodec.StringToBytes(signer)
+	if err != nil {
+		return false
+	}
+	return k.IsActiveMember(ctx, sdk.AccAddress(addr))
+}
+
+// isProjectInsider reports whether addr belongs to the project's creator or
+// to one of its admins. Used wherever the creator is barred from judging
+// the project's work.
+func (k Keeper) isProjectInsider(ctx context.Context, project types.Project, addr string) bool {
+	if addr == "" {
+		return false
+	}
+	if k.SameMember(ctx, project.Creator, addr) {
+		return true
+	}
+	for _, admin := range project.Admins {
+		if k.SameMember(ctx, admin, addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// projectOpsStanding reports whether address may use the Operations
+// Committee escape hatch on this project: a seat on the Operations Committee
+// of the council the project answers to. A project whose stored council
+// names no council (written before the name was checked) falls back to a
+// seat on any council's Operations Committee.
+//
+// A session key never has it: it carries the member's personal standing
+// (project creator, admin, assignee) and nothing a committee seat adds, so
+// a leaked hot key of a committee member cannot commission work against
+// other people's budgets, or close, reassign, complete or judge their
+// initiatives (docs/x-session-spec.md §12.7).
+func (k Keeper) projectOpsStanding(ctx context.Context, address sdk.AccAddress, project types.Project) bool {
+	if sessionDelegated(ctx) || k.commonsKeeper == nil {
+		return false
+	}
+	council, ok := commontypes.CanonicalCouncil(project.Council)
+	if !ok {
+		return k.IsOperationsCommittee(ctx, address)
+	}
+	isMember, err := k.commonsKeeper.IsCommitteeMember(ctx, address, council, "operations")
+	return err == nil && isMember
 }

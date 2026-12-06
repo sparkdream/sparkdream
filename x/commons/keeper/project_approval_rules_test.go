@@ -73,6 +73,7 @@ func newApprovalFixture(t *testing.T, memberCount int, mode types.BallotMode) *a
 	}
 	f.rep = mockProjectCreatorRep{
 		creators:  map[uint64]string{},
+		admins:    map[uint64][]string{},
 		status:    map[uint64]reptypes.ProjectStatus{},
 		canonical: map[string]string{},
 		zkKeys:    zkKeys,
@@ -416,6 +417,37 @@ func TestApprovalRecusesMigratedCreator(t *testing.T) {
 	prop, err := f.k.Proposals.Get(f.ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, types.ProposalStatus_PROPOSAL_STATUS_SUBMITTED, prop.Status)
+}
+
+// An accepted admin of the project is an insider like its creator: the seat
+// is recused under the address the project stores and under the one the
+// member acts under today, and a seat accepted after the vote drops it.
+func TestApprovalRecusesProjectAdmins(t *testing.T) {
+	f := newApprovalFixture(t, 3, types.BallotMode_BALLOT_MODE_OPEN)
+	oldKey := approvalAddr(t, "apr-admin-old-key")
+	f.rep.creators[6] = approvalAddr(t, "apr-outside-maker")
+	f.rep.admins[6] = []string{oldKey}
+	f.rep.canonical[oldKey] = f.members[0]
+	id, err := submitOpen(f, []*codectypes.Any{f.approve(t, 6)}, false)
+	require.NoError(t, err)
+	vote := func(voter string) types.ProposalStatus {
+		_, err := f.ms.VoteProposal(f.ctx, &types.MsgVoteProposal{
+			ProposalId: id, Voter: voter, Option: types.VoteOption_VOTE_OPTION_YES,
+		})
+		require.NoError(t, err)
+		prop, err := f.k.Proposals.Get(f.ctx, id)
+		require.NoError(t, err)
+		return prop.Status
+	}
+	// With the admin counted, two of three would pass. Recused, the body is
+	// the two other seats and one yes is short of 51%.
+	require.Equal(t, types.ProposalStatus_PROPOSAL_STATUS_SUBMITTED, vote(f.members[0]))
+	require.Equal(t, types.ProposalStatus_PROPOSAL_STATUS_SUBMITTED, vote(f.members[1]))
+
+	// A second member accepts a seat after voting: that vote is dropped, and
+	// the last seat decides alone.
+	f.rep.admins[6] = append(f.rep.admins[6], f.members[1])
+	require.Equal(t, types.ProposalStatus_PROPOSAL_STATUS_ACCEPTED, vote(f.members[2]))
 }
 
 // Gas: a council vote has about 50k gas of headroom under the 200000

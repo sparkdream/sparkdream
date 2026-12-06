@@ -427,7 +427,7 @@ func (k Keeper) AccumulateTagStakeRevenue(ctx context.Context, tags []string, to
 // The bonus rewards vouching, so it is paid only to stakers at arm's length from
 // the work — the same independence test the external-conviction floor uses, via
 // InitiativeAffiliates and the invitation-graph hop in IsStakerExternal. It used
-// to exclude the assignee and apprentice only, which made this the third and
+// to exclude the assignee only, which made this the third and
 // last place in the module that defined affiliation differently from the other
 // two: the initiative's own author and the parent project's creator were paid as
 // though they were independent backers, on top of the completer share the
@@ -792,7 +792,7 @@ func (k Keeper) DistributeProjectCompletionBonus(ctx context.Context, projectID 
 	// External stakers only, pro-rata by principal. No conviction weighting:
 	// the project bonus prices breadth of backing, and the stake-multiple cap
 	// above is what bounds the return on a late or tiny position.
-	neighborhood := k.InvitationNeighborhoodOf(ctx, project.Creator)
+	neighborhood := k.InvitationNeighborhoodOf(ctx, append([]string{project.Creator}, project.Admins...)...)
 
 	totalMinted := math.ZeroInt()
 	for _, stake := range stakes {

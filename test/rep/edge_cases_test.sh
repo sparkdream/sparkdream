@@ -7,6 +7,7 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative_offer.sh"
 # Resolve BOND_DENOM / DREAM_DENOM. Honours an already-exported value first,
 # so this is a no-op under run_all_tests.sh and makes the script runnable
 # standalone — without it BOND_DENOM is empty and every --fees flag becomes
@@ -82,7 +83,7 @@ echo "External conviction ratio: ${EXTERNAL_REQ}% (raw: $RAW_RATIO)"
 
 # Create test project
 # Usage: propose-project [name] [description] [category] [council] [requested-budget] [requested-spark]
-# Category must be enum string: infrastructure, ecosystem, creative, research, operations
+# Category is a name from params.project_categories: infrastructure, ecosystem, creative, research, operations
 # Budget: 100000000 micro-DREAM = 100 DREAM
 PROJECT_RES=$($BINARY tx rep propose-project \
   "Edge Case Test Project" \
@@ -153,6 +154,7 @@ echo "[ OK ] Threshold test initiative: ID $THRESH_ID"
 
 # Assign to edge_user
 $BINARY tx rep assign-initiative $THRESH_ID $EDGE_USER_ADDR --from alice --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
+accept_initiative_offer $THRESH_ID $EDGE_USER_ADDR
 sleep 1
 $BINARY tx rep submit-initiative-work $THRESH_ID "ipfs://QmThresholdTest" "Threshold edge test work" --from edge_user --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
 sleep 1

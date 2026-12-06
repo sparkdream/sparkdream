@@ -48,7 +48,6 @@ func TestInitiativeConviction(t *testing.T) {
 					Category:              types.InitiativeCategory_INITIATIVE_CATEGORY_FEATURE,
 					Budget:                &amount,
 					Assignee:              "assignee",
-					Apprentice:            "",
 					AssignedAt:            1000,
 					DeliverableUri:        "",
 					SubmittedAt:           0,

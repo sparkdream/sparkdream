@@ -39,7 +39,7 @@ func TestCreateJuryReviewIndexesPending(t *testing.T) {
 	creator := sdk.AccAddress([]byte("cjr-proj-creator-"))
 	mkMember(creator.String(), map[string]string{"coding": "100.0"})
 	projectID, _ := k.CreateProject(ctx, creator, "CjrProj", "D", []string{"coding"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(50000), math.NewInt(5000), false)
 	require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("cjr-approver-addr")), math.NewInt(50000), math.NewInt(5000)))
 
@@ -122,7 +122,7 @@ func TestChallengeDeadlineSweep(t *testing.T) {
 		projectCreator := sdk.AccAddress([]byte("cds-proj-creator"))
 		mkMember(projectCreator.String(), map[string]string{"coding": "100.0"})
 		projectID, _ := k.CreateProject(ctx, projectCreator, "CdsProj", "Desc",
-			[]string{"coding"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
+			[]string{"coding"}, types.ProjectCategoryInfrastructure,
 			"technical", math.NewInt(50000), math.NewInt(5000), false)
 		require.NoError(t, k.ApproveProject(ctx, projectID, sdk.AccAddress([]byte("cds-approver-addr")), math.NewInt(50000), math.NewInt(5000)))
 

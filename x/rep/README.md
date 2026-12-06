@@ -511,7 +511,12 @@ Project" section of [docs/x-rep-spec.md](../../docs/x-rep-spec.md).
 
 | Message | Description | Access |
 |---------|-------------|--------|
-| `MsgProposeProject` | Propose project with budget and tags; a budget-backed proposal opens a PROJECT_APPROVAL / BUDGET_REVIEW interim for the Commons Operations Committee | Any member |
+| `MsgProposeProject` | Propose project with budget and tags; a budget-backed proposal opens a PROJECT_APPROVAL / BUDGET_REVIEW interim for the picked council's Operations Committee. The council must be `commons`, `technical` or `ecosystem`, the category one of `project_categories`, the tags registered | Any member |
+| `MsgAmendProject` | Re-point a PROPOSED project at another council (at most 3 times; the review interim moves with it), change its category, or both, without paying the creation fee again | The project's creator |
+| `MsgUpdateProject` | Replace the name, description, tags, deliverables and milestones of a PROPOSED or ACTIVE project; stamps `text_updated_at` | The project's creator or an admin |
+| `MsgSetProjectAdmins` | Set the project's admins (at most 5 active members). New names are invited and have no power until they accept | The project's creator. For an ACTIVE project whose creator is no longer an active member: the policy of the project's council or its Operations Committee, or x/gov |
+| `MsgAcceptProjectAdmin` | Accept an admin invitation. An admin can create, offer and close the project's initiatives, reserve its SPARK and edit its text, and is treated as an insider like the creator (no review, sponsorship or jury seat on the project's work) | The invited member, unless they hold open work of the project |
+| `MsgResignProjectAdmin` | Step down as admin, or turn an invitation down | The admin or invited member |
 | `MsgApproveProjectBudget` | Approve and fund project; pays the proposal's review interim | Policy of the project council or its Operations Committee, or x/gov; a single Operations Committee member only up to `large_project_budget_threshold` |
 | `MsgCancelProject` | Cancel project with reason. Cascades to open initiatives and releases every project stake — rewards paid, principal returned, denominators shrunk | Policy of the project council or its Operations Committee (executed proposal), or x/gov; the creator only while PROPOSED, or for an ACTIVE permissionless project with no open work |
 | `MsgCompleteProject` | Record an ACTIVE project as COMPLETED: pays the staker completion bonus and releases every project stake. Refused while any initiative is non-terminal or any challenge on one is active (`ErrProjectHasOpenWork`) | Policy of the project council or its Operations Committee (executed proposal), or x/gov — never a single member |
@@ -520,10 +525,10 @@ Project" section of [docs/x-rep-spec.md](../../docs/x-rep-spec.md).
 
 | Message | Description | Access |
 |---------|-------------|--------|
-| `MsgCreateInitiative` | Create initiative under project | Any member |
-| `MsgAssignInitiative` | Assign to worker (creator self-assign allowed; stricter completion gates apply) | Project authority |
+| `MsgCreateInitiative` | Create initiative under project; `offer_to` reserves it for one member from the start | Permissionless project: any member meeting the trust gate. Budget-backed: the project's creator or admins, or its council's Operations Committee |
+| `MsgAssignInitiative` | Take an OPEN initiative yourself (ACTIVE members; an insider posts the self-assign bond), or offer it to another member, who has 7 days to take it and during which nobody else can | Taking: any eligible member. Offering: the project's creator or admins, or its council's Operations Committee |
 | `MsgSubmitInitiativeWork` | Submit deliverable | Assignee |
-| `MsgApproveInitiative` | Record an advisory verdict; disapproval closes the initiative | Approval: any staker or committee. Disapproval: Operations Committee only |
+| `MsgApproveInitiative` | Record an advisory verdict; disapproval closes the initiative | Approval: any staker, or the project council's Operations Committee. Disapproval: that committee only |
 | `MsgSubmitInitiativeReview` | File a bonded reviewer's verdict on submitted work | Bonded initiative reviewer, independent of the work and not a staker on it |
 | `MsgFundReviewBounty` | Escrow DREAM against an initiative to attract reviewers | Members |
 | `MsgReclaimReviewBounty` | Withdraw your own unpaid bounty (before any verdict) | Funder |
@@ -531,10 +536,10 @@ Project" section of [docs/x-rep-spec.md](../../docs/x-rep-spec.md).
 | `MsgReclaimInitiativeBounty` | Withdraw your own matured contributions while the initiative is OPEN | Funder |
 | `MsgSponsorInitiative` | Escrow your own SPARK against an OPEN or ASSIGNED initiative, paid to its assignee on completion | Non-affiliated active members; group policies (not for their own members, within the tier's `max_spark` and their spend limit) |
 | `MsgReclaimSponsorship` | Withdraw your own matured sponsorship while the initiative is OPEN | Sponsor |
-| `MsgSetVerificationPolicy` | Configure how a project's initiatives are reviewed | Project creator or Operations Committee |
-| `MsgResolveReviewEscalation` | Settle a review round that hit its deadline | Operations Committee |
+| `MsgSetVerificationPolicy` | Configure how a project's initiatives are reviewed | Project creator or the project council's Operations Committee |
+| `MsgResolveReviewEscalation` | Settle a review round that hit its deadline | The project council's Operations Committee |
 | `MsgUnassignInitiative` | Release an assignment; the initiative returns to OPEN, keeping its budget and conviction | Assignee, or Operations Committee for work stalled in review |
-| `MsgCloseInitiative` | Retire an initiative outright; returns reserved budget to the project | Project creator or Operations Committee |
+| `MsgCloseInitiative` | Retire an initiative outright; returns reserved budget to the project | Project creator or a project admin, or the project council's Operations Committee |
 
 Both exits refuse with a registered error rather than a generic failure, and
 which one tells the caller what to do next: `ErrUnauthorized` (1304) means the
@@ -584,7 +589,7 @@ Project" section of [docs/x-rep-spec.md](../../docs/x-rep-spec.md).
 | Message | Description | Access |
 |---------|-------------|--------|
 | `MsgCreateInterim` | Create delegated work; the creator becomes its sole assignee (system-only types refused: ADJUDICATION, JURY_DUTY, EXPERT_TESTIMONY, PROJECT_APPROVAL, BUDGET_REVIEW) | Member |
-| `MsgAssignInterim` | Add an assignee (a share of the budget) | Operations Committee |
+| `MsgAssignInterim` | Add an assignee (a share of the budget) | A seat on any council's Operations Committee |
 | `MsgSubmitInterimWork` | Submit deliverable | Assignee |
 | `MsgApproveInterim` | Approve completion. Refused on `ADJUDICATION` interims, which carry a verdict a bool cannot express — settle those with `MsgCompleteInterim` | Commons Operations Committee policy (proposal), Commons Council policy or x/gov |
 | `MsgAbandonInterim` | Abandon assigned interim | Assignee |
@@ -681,9 +686,15 @@ DREAM-bonded role primitive only. SPARK-staked roles (e.g. federation bridge ope
 | `GetProject` / `ListProject` | Project lookup/list |
 | `ProjectsByCouncil` | Projects approved by council |
 | `ProjectsByCreator` | Projects proposed by member |
+| `ProjectsByStatus` | Projects in one status |
+| `ProjectsByTag` | Projects carrying a tag |
+| `ProjectsByAdmin` | Projects a member is an admin of, or (`invited`) is invited to |
 | `GetInitiative` / `ListInitiative` | Initiative lookup/list |
 | `InitiativesByProject` | Initiatives under a project |
 | `InitiativesByAssignee` | Member's assigned initiatives |
+| `InitiativesOfferedTo` | OPEN initiatives reserved for a member by a live offer |
+| `InitiativesByStatus` | Initiatives in one status |
+| `InitiativesByTag` | Initiatives carrying a tag |
 | `InitiativesByCreator` | Initiatives scoped by member |
 | `AvailableInitiatives` | Open initiatives to claim |
 | `InitiativeConviction` | Current conviction score (time-weighted) |
@@ -701,6 +712,12 @@ the CLI). Project keys: `id`, `name`, `budget`, `status`. Initiative keys:
 `pagination.reverse`; sorted results are offset-paginated (`next_key` is a
 decimal offset, not a store key). See the Sorted List Pagination section of
 [docs/x-rep-spec.md](../../docs/x-rep-spec.md) for details.
+
+They also take optional filters: `--statuses`, `--categories` and
+`--origin` (permissionless or budgeted) for projects; `--statuses`,
+`--tiers` and `--categories` for initiatives. The list flags are
+repeatable, and different filters combine with AND. See "Filters on the
+list queries" in the spec.
 
 ### Staking
 
@@ -744,6 +761,7 @@ decimal offset, not a store key). See the Sorted List Pagination section of
 | `ReviewBounty` | DREAM escrowed against an initiative and when each contribution becomes reclaimable |
 | `InitiativeBounty` | DREAM escrowed for an initiative's assignee and when each contribution becomes reclaimable |
 | `InitiativeSponsorship` | SPARK sponsors escrowed for an initiative's assignee and when each contribution becomes reclaimable |
+| `InitiativeBountiesByFunder` / `InitiativeSponsorshipsBySponsor` / `ReviewBountiesByFunder` | A funder's live contributions across initiatives and when each becomes reclaimable |
 | `EscalatedReviews` | Review rounds awaiting an Operations Committee decision |
 
 ## Parameters
@@ -759,6 +777,7 @@ These parameters are excluded from `RepOperationalParams` and can only be change
 | `treasury_share` | 10% | Initiative reward to treasury |
 | `trust_level_config` | See trust levels table | Trust level thresholds and invitation credits |
 | `budget_review_threshold` | 5,000 DREAM | Requested DREAM at or above which a budget-backed project proposal opens a BUDGET_REVIEW (COMPLEX) interim for the Commons Operations Committee instead of a PROJECT_APPROVAL (STANDARD) one |
+| `project_categories` | infrastructure, ecosystem, creative, research, operations | Category names a project proposal may carry. Governance only; a removed name stays on the projects that have it |
 | `max_proposed_projects_per_creator` | 3 | Budget-backed projects one creator (across their aliases) may hold in PROPOSED at once; the proposal also requires ACTIVE status and burns `project_creation_fee`, so a creator cannot fill the committee's review slots for free |
 
 | `migration_enabled` / `key_path_enabled` | true / true | Member key migration master switch / key-path ("Q-day") switch |

@@ -108,6 +108,12 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 			if err := am.keeper.MigrateContentRep(ctx); err != nil {
 				return err
 			}
+			// Also v2 -> v3: project categories become names governance
+			// controls, and stored council names take their short form
+			// (keeper/project_migration.go).
+			if err := am.keeper.MigrateProjectCategories(ctx); err != nil {
+				return err
+			}
 			return am.keeper.MigrateEpochBlocksCopy(ctx)
 		}); err != nil {
 			return err

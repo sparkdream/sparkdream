@@ -8,7 +8,6 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
-	reptypes "sparkdream/x/rep/types"
 	"sparkdream/x/reveal/types"
 )
 
@@ -417,7 +416,7 @@ func TestCompleteContribution_ProjectCreationFails(t *testing.T) {
 	params.MinVerificationVotes = 1
 	require.NoError(t, f.keeper.Params.Set(f.ctx, params))
 
-	f.repKeeper.createProjectFn = func(_ context.Context, _ sdk.AccAddress, _, _ string, _ []string, _ reptypes.ProjectCategory, _ string, _, _ math.Int) (uint64, error) {
+	f.repKeeper.createProjectFn = func(_ context.Context, _ sdk.AccAddress, _, _ string, _ []string, _ string, _ string, _, _ math.Int) (uint64, error) {
 		return 0, types.ErrContributionNotFound // simulate failure
 	}
 
@@ -444,7 +443,7 @@ func TestCompleteContribution_ProjectCreationFails(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint32(1), attempts)
 
-	f.repKeeper.createProjectFn = func(_ context.Context, _ sdk.AccAddress, _, _ string, _ []string, _ reptypes.ProjectCategory, council string, _, _ math.Int) (uint64, error) {
+	f.repKeeper.createProjectFn = func(_ context.Context, _ sdk.AccAddress, _, _ string, _ []string, _ string, council string, _, _ math.Int) (uint64, error) {
 		require.Equal(t, "commons", council)
 		return 42, nil
 	}

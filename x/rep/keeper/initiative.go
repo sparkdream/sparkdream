@@ -330,27 +330,88 @@ func (k Keeper) AssignInitiativeToMember(
 		return fmt.Errorf("initiative must be in OPEN status")
 	}
 
-	// Get member to validate tier qualification
+	params, err := k.Params.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get params: %w", err)
+	}
+	if err := k.checkAssignable(ctx, initiative, assignee, params); err != nil {
+		return err
+	}
+
+	// Self-assignment bond: taking an initiative you commissioned yourself
+	// locks a fraction of its budget as a DREAM bond — returned on
+	// completion/abandonment, burned on upheld challenge.
+	//
+	// Permissionless projects used to be exempt on the grounds that they carry
+	// no treasury exposure. That reads the exposure backwards. A budget-backed
+	// initiative MOVES DREAM a council already approved; a permissionless one
+	// MINTS DREAM nobody approved, and the dilution lands on every holder.
+	// Since CompleterShare + TreasuryShare == 1, the budget IS the mint, so the
+	// bond base is already right — what the minting case needs is the heavier
+	// rate, not a different base.
+	project, err := k.GetProject(ctx, initiative.ProjectId)
+	if err != nil {
+		return err
+	}
+	if k.isSelfAssigned(ctx, initiative, project, assignee.String()) {
+		if err := k.lockSelfAssignBond(ctx, params, &initiative, project, assignee); err != nil {
+			return err
+		}
+	}
+
+	// Update initiative. An offer ends with the assignment, whoever it was to.
+	initiative.OfferedTo, initiative.OfferExpiresAt = "", 0
+	initiative.Assignee = assignee.String()
+	initiative.AssignedAt = sdk.UnwrapSDKContext(ctx).BlockTime().Unix()
+	initiative.Status = types.InitiativeStatus_INITIATIVE_STATUS_ASSIGNED
+
+	if err := k.UpdateInitiative(ctx, initiative); err != nil {
+		return err
+	}
+
+	// Emit event
+	sdkCtx := sdk.UnwrapSDKContext(ctx)
+	sdkCtx.EventManager().EmitEvent(
+		sdk.NewEvent(
+			"initiative_assigned",
+			sdk.NewAttribute("initiative_id", fmt.Sprintf("%d", initiativeID)),
+			sdk.NewAttribute("assignee", assignee.String()),
+		),
+	)
+
+	return nil
+}
+
+// checkAssignable reports whether member may hold the initiative: an active
+// member who neither funds nor sponsors it, has a free slot and has the
+// tier's reputation. It writes nothing, so an offer checks it when it is
+// made and the assignment checks it again when it is accepted.
+func (k Keeper) checkAssignable(ctx context.Context, initiative types.Initiative, assignee sdk.AccAddress, params types.Params) error {
+	// GetMember resolves an address its member migrated away from, so the
+	// tombstone is refused here, for an offer and an assignment alike: work
+	// is recorded under the address the member acts under.
+	if k.IsTombstoned(ctx, assignee.String()) {
+		return errorsmod.Wrapf(types.ErrUnauthorized, "%s is an address its member has migrated away from", assignee)
+	}
 	member, err := k.GetMember(ctx, assignee)
 	if err != nil {
 		return fmt.Errorf("assignee is not a member: %w", err)
 	}
+	// Work goes to members in good standing: an inactive or zeroed record
+	// takes none.
+	if member.Status != types.MemberStatus_MEMBER_STATUS_ACTIVE {
+		return errorsmod.Wrapf(types.ErrMemberNotActive, "assignee %s is %s", assignee, member.Status)
+	}
 
 	// A funder of the initiative's bounty cannot take the work: funding it and
 	// then completing it is a transfer to oneself routed through the bounty.
-	if k.HasInitiativeBountyContribution(ctx, initiativeID, assignee.String()) {
+	if k.HasInitiativeBountyContribution(ctx, initiative.Id, assignee.String()) {
 		return errorsmod.Wrap(types.ErrUnauthorized, "a funder of this initiative's bounty cannot be assigned to it")
 	}
 	// The same for SPARK: neither a sponsor nor a member of a sponsoring
 	// group may take the work.
-	if k.SponsorsInitiative(ctx, initiativeID, assignee.String()) {
+	if k.SponsorsInitiative(ctx, initiative.Id, assignee.String()) {
 		return errorsmod.Wrap(types.ErrUnauthorized, "a sponsor of this initiative, or a member of a group that sponsors it, cannot be assigned to it")
-	}
-
-	// Validate member is qualified for tier
-	params, err := k.Params.Get(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to get params: %w", err)
 	}
 
 	// Enforce per-member active initiative cap (anti-monopolization).
@@ -410,47 +471,50 @@ func (k Keeper) AssignInitiativeToMember(
 	if avgRep.LT(tierConfig.MinReputation) {
 		return fmt.Errorf("insufficient reputation for tier: have %s, need %s", avgRep.String(), tierConfig.MinReputation.String())
 	}
+	return nil
+}
 
-	// Self-assignment bond: taking an initiative you commissioned yourself
-	// locks a fraction of its budget as a DREAM bond — returned on
-	// completion/abandonment, burned on upheld challenge.
-	//
-	// Permissionless projects used to be exempt on the grounds that they carry
-	// no treasury exposure. That reads the exposure backwards. A budget-backed
-	// initiative MOVES DREAM a council already approved; a permissionless one
-	// MINTS DREAM nobody approved, and the dilution lands on every holder.
-	// Since CompleterShare + TreasuryShare == 1, the budget IS the mint, so the
-	// bond base is already right — what the minting case needs is the heavier
-	// rate, not a different base.
-	project, err := k.GetProject(ctx, initiative.ProjectId)
+// HasLiveOffer reports whether an OPEN initiative is reserved for a member
+// by an offer that has not lapsed at unix time now.
+func HasLiveOffer(initiative types.Initiative, now int64) bool {
+	return initiative.Status == types.InitiativeStatus_INITIATIVE_STATUS_OPEN &&
+		initiative.OfferedTo != "" && now < initiative.OfferExpiresAt
+}
+
+// OfferInitiative reserves an OPEN initiative for a member. Nothing is
+// assigned: the member accepts by assigning the initiative to themselves
+// (MsgAssignInitiative) before the offer lapses, InitiativeOfferTTL from
+// now. Until then nobody else can take it. A new offer replaces the one
+// before it. The member must be assignable now; the assignment checks again.
+func (k Keeper) OfferInitiative(ctx context.Context, initiativeID uint64, to sdk.AccAddress) error {
+	initiative, err := k.GetInitiative(ctx, initiativeID)
 	if err != nil {
 		return err
 	}
-	if k.isSelfAssigned(ctx, initiative, project, assignee.String()) {
-		if err := k.lockSelfAssignBond(ctx, params, &initiative, project, assignee); err != nil {
-			return err
-		}
+	if initiative.Status != types.InitiativeStatus_INITIATIVE_STATUS_OPEN {
+		return errorsmod.Wrapf(types.ErrInvalidInitiativeStatus,
+			"initiative %d must be OPEN to be offered, got %s", initiativeID, initiative.Status)
 	}
-
-	// Update initiative
-	initiative.Assignee = assignee.String()
-	initiative.AssignedAt = sdk.UnwrapSDKContext(ctx).BlockTime().Unix()
-	initiative.Status = types.InitiativeStatus_INITIATIVE_STATUS_ASSIGNED
-
-	if err := k.UpdateInitiative(ctx, initiative); err != nil {
+	params, err := k.Params.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get params: %w", err)
+	}
+	if err := k.checkAssignable(ctx, initiative, to, params); err != nil {
 		return err
 	}
 
-	// Emit event
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	sdkCtx.EventManager().EmitEvent(
-		sdk.NewEvent(
-			"initiative_assigned",
-			sdk.NewAttribute("initiative_id", fmt.Sprintf("%d", initiativeID)),
-			sdk.NewAttribute("assignee", assignee.String()),
-		),
-	)
-
+	initiative.OfferedTo = to.String()
+	initiative.OfferExpiresAt = sdkCtx.BlockTime().Unix() + types.InitiativeOfferTTL
+	if err := k.UpdateInitiative(ctx, initiative); err != nil {
+		return err
+	}
+	sdkCtx.EventManager().EmitEvent(sdk.NewEvent(
+		"initiative_offered",
+		sdk.NewAttribute("initiative_id", fmt.Sprintf("%d", initiativeID)),
+		sdk.NewAttribute("offered_to", initiative.OfferedTo),
+		sdk.NewAttribute("expires_at", fmt.Sprintf("%d", initiative.OfferExpiresAt)),
+	))
 	return nil
 }
 
@@ -739,7 +803,6 @@ func (k Keeper) UnassignInitiative(
 	// Everything tied to who was holding the work, cleared. Budget, conviction
 	// and acceptance criteria are properties of the initiative and stay put.
 	initiative.Assignee = ""
-	initiative.Apprentice = ""
 	initiative.AssignedAt = 0
 	initiative.DeliverableUri = ""
 	initiative.SubmittedAt = 0

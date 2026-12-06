@@ -5,6 +5,7 @@ import (
 
 	"sparkdream/x/rep/types"
 
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -14,10 +15,26 @@ func (q queryServer) AvailableInitiatives(ctx context.Context, req *types.QueryA
 		return nil, status.Error(codes.InvalidArgument, "invalid request")
 	}
 
-	// Available = status OPEN: exactly the set that can still be assigned.
-	initiatives, err := q.collectInitiatives(ctx, func(ini types.Initiative) bool {
-		return ini.Status == types.InitiativeStatus_INITIATIVE_STATUS_OPEN
-	})
+	keep, err := initiativeFilter(nil, req.Tiers, req.Categories)
+	if err != nil {
+		return nil, err
+	}
+
+	// Available = status OPEN and not reserved for one member by a live
+	// offer: exactly the set anyone qualified can still take.
+	now := sdk.UnwrapSDKContext(ctx).BlockTime().Unix()
+	//
+	// Read through the (status, id) index, so the cost follows the number of
+	// open initiatives, not the number ever created.
+	var initiatives []types.Initiative
+	err = q.k.IterateInitiativesByStatuses(ctx,
+		[]types.InitiativeStatus{types.InitiativeStatus_INITIATIVE_STATUS_OPEN},
+		func(_ uint64, ini types.Initiative) bool {
+			if keep(ini) && !HasLiveOffer(ini, now) {
+				initiatives = append(initiatives, ini)
+			}
+			return false
+		})
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}

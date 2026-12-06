@@ -393,6 +393,7 @@ if [ "$RUN_LIFECYCLE" = true ]; then
     run_test "Recurring Spend Hook Gates"  "recurring_spend_hook_gates_test.sh"
     run_test "Recurring Spend Session Visibility" "recurring_spend_session_visibility_test.sh"
     run_test "Fee Update"                  "fee_update_test.sh"
+    run_test "Project Admin Recusal"       "project_admin_recusal_test.sh"
 else
     echo "Skipping lifecycle phase (--no-lifecycle)"
     echo ""

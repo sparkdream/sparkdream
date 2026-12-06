@@ -864,7 +864,7 @@ These let a member hand routine coordination to a hot key or an assistant: commi
 They are the one exception to the rule that nothing which locks or burns DREAM is delegable, and `spend_limit` budgets fees only, so the exposure of a leaked key is bounded by the granter's balance and x/rep's own caps, not by the grant:
 
 - `MsgCreateInitiative` draws on the approved budget of the granter's own project and, in a permissionless project, burns the creation fee and escrows the minimum review bounty.
-- `MsgAssignInitiative` locks the self-assignment bond when the granter is the assignee, and can hand the granter's initiatives to any member.
+- `MsgAssignInitiative` locks the self-assignment bond when the granter is the assignee, and can offer the initiatives of the granter's projects to any member (an offer assigns nothing: the offered member has to take the work with their own signature).
 - `MsgStake` locks liquid DREAM (this path never burns it, and `MsgUnstake` returns it) within `max_initiative_stake_per_member`, the content-stake caps and `MaxStakeRecordsPerMember`. A stake carries conviction, so a leaked key can back somebody else's initiative or content with the granter's weight until the stakes are withdrawn.
 - The other seven release or pay to the granter. None moves DREAM to anybody else.
 
@@ -872,10 +872,10 @@ The granter can bound the DREAM side with the key's own `max_dream_per_exec` / `
 
 A grant should list only the messages its holder needs: an assistant that plans work needs the first two and `MsgCloseInitiative`, not the staking entries.
 
-**Personal standing only.** The initiative handlers also accept the Operations Committee as an administrative escape hatch. That path is refused under `MsgExecSession` (x/rep's `opsStanding`, read from the session-dispatch context tag): the key acts as the project creator or the assignee the granter is, never with the granter's committee seat. A committee member's hot key therefore cannot commission work against other members' budgets, or complete, close or unassign their initiatives.
+**Personal standing only.** The initiative handlers also accept the Operations Committee as an administrative escape hatch. That path is refused under `MsgExecSession` (x/rep's `projectOpsStanding`, read from the session-dispatch context tag): the key acts as the project creator or the assignee the granter is, never with the granter's committee seat. A committee member's hot key therefore cannot commission work against other members' budgets, or complete, close or unassign their initiatives.
 
 **Excluded** (wallet-signed):
-- `MsgProposeProject` (burns the creation fee), `MsgCancelProject`, `MsgCompleteProject`, `MsgApproveProjectBudget` (council or governance)
+- `MsgProposeProject` (burns the creation fee), `MsgAmendProject`, `MsgUpdateProject`, `MsgSetProjectAdmins`, `MsgAcceptProjectAdmin`, `MsgResignProjectAdmin` (what a project is and who runs it), `MsgCancelProject`, `MsgCompleteProject`, `MsgApproveProjectBudget` (council or governance)
 - `MsgApproveInitiative`, `MsgSubmitInitiativeReview` and the other review messages (a verdict on somebody's work)
 - `MsgFundInitiativeBounty` / `MsgReclaimInitiativeBounty`, `MsgFundReviewBounty` / `MsgReclaimReviewBounty`, `MsgTransferDream` (DREAM leaves the granter)
 - `MsgSponsorInitiative` / `MsgReclaimSponsorship` (SPARK leaves the granter). `MsgCreateInitiative` stays delegable with its `spark_reward` field: that reserves SPARK a council already escrowed for the project, on the granter's standing as project creator, as it reserves the DREAM budget

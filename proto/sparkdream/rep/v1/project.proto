@@ -12,7 +12,17 @@ message Project {
   string description = 3;
   string creator = 4;
   repeated string tags = 5;
-  ProjectCategory category = 6;
+
+  // The category was an enum compiled into the chain. It is now a name from
+  // the governance list params.project_categories (category_name below); the
+  // x/rep v3 migration carried every stored value over.
+  reserved 6;
+  reserved "category";
+
+  // council is the council whose Operations Committee reviews and approves
+  // the project, in its short canonical form: "commons", "technical" or
+  // "ecosystem". The creator may re-point a PROPOSED project with
+  // MsgAmendProject.
   string council = 7;
 
   string approved_budget = 8 [(gogoproto.customtype) = "cosmossdk.io/math.Int"];
@@ -63,14 +73,37 @@ message Project {
   // back to it when the project is completed or cancelled. Empty when no
   // SPARK was approved.
   string spark_funder = 24;
-}
 
-enum ProjectCategory {
-  PROJECT_CATEGORY_INFRASTRUCTURE = 0;
-  PROJECT_CATEGORY_ECOSYSTEM = 1;
-  PROJECT_CATEGORY_CREATIVE = 2;
-  PROJECT_CATEGORY_RESEARCH = 3;
-  PROJECT_CATEGORY_OPERATIONS = 4;
+  // category_name is the project's category: a name that was in
+  // params.project_categories when the project was proposed or last amended.
+  // A category governance later retires stays on the projects that carry it.
+  string category_name = 25;
+
+  // What the proposal promised to deliver and the steps toward it, as the
+  // creator wrote them. Informational: the chain stores them and checks
+  // nothing against them.
+  repeated string deliverables = 26;
+  repeated string milestones = 27;
+
+  // council_changes counts how many times MsgAmendProject has re-pointed
+  // the project to another council. Each one closes the review interim of
+  // one Operations Committee unpaid and opens another, so it is capped.
+  uint32 council_changes = 28;
+
+  // admins are the members who help the creator run the project: they may
+  // create, offer, close and fund its initiatives and edit its text. Each
+  // accepted the role (MsgAcceptProjectAdmin) and counts as an insider of
+  // the project wherever the creator does. At most 5 with invited_admins.
+  repeated string admins = 29;
+
+  // invited_admins were named by the creator (MsgSetProjectAdmins) and have
+  // not accepted. They hold no power and are not insiders.
+  repeated string invited_admins = 30;
+
+  // text_updated_at is the block height of the last MsgUpdateProject, zero
+  // when the text is as proposed. A reviewer compares it with the height a
+  // budget approval was put to the vote.
+  int64 text_updated_at = 31;
 }
 
 enum ProjectStatus {

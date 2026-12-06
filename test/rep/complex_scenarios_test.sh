@@ -7,6 +7,7 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative_offer.sh"
 
 # Load test environment (contains pre-setup member addresses)
 if [ -f "$SCRIPT_DIR/.test_env" ]; then
@@ -274,6 +275,7 @@ for i in "${!INITIATIVE_IDS[@]}"; do
     fi
 
     ASSIGN_RES=$($BINARY tx rep assign-initiative "$INIT_ID" "$WORKER_ADDR" --from alice --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y --output json 2>&1)
+    accept_initiative_offer "$INIT_ID" "$WORKER_ADDR"
     sleep 2
 
     # Check for assignment errors
@@ -528,6 +530,7 @@ if [ "$ASSIGNEE_TRUST" == "TRUST_LEVEL_NEW" ] || [ "$ASSIGNEE_TRUST" == "null" ]
             --keyring-backend test \
             --fees 5000${BOND_DENOM} \
             -y > /dev/null 2>&1
+        accept_initiative_offer "$REP_INIT_ID" $ASSIGNEE_ADDR
         sleep 3
 
         # Submit work
@@ -739,6 +742,7 @@ if [ -n "$TXHASH" ]; then
         --keyring-backend test \
         --fees 5000${BOND_DENOM} \
         -y > /dev/null 2>&1
+    accept_initiative_offer "$REFERRAL_INIT_ID" $ASSIGNEE_ADDR
     sleep 3
 
     # Submit work
@@ -1077,6 +1081,7 @@ sleep 1
 
 # Worker1 stakes from initiative assignee (200 DREAM = 200,000,000 micro-DREAM)
 $BINARY tx rep assign-initiative "$COMP_ID" "${WORKER_ADDRS[0]}" --from alice --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
+accept_initiative_offer "$COMP_ID" "${WORKER_ADDRS[0]}"
 sleep 1
 $BINARY tx rep stake "stake-target-initiative" "$COMP_ID" "200000000" --from assignee --chain-id $CHAIN_ID --keyring-backend test --gas auto --gas-adjustment 1.5 --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
 sleep 1
@@ -1166,6 +1171,7 @@ for i in "${!CHALLENGE_INITS[@]}"; do
 
     WORKER=${WORKERS[$i % 5]}
     $BINARY tx rep assign-initiative "$INIT_ID" "$WORKER_ADDR" --from alice --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
+    accept_initiative_offer "$INIT_ID" "$WORKER_ADDR"
     sleep 1
     $BINARY tx rep submit-initiative-work "$INIT_ID" "ipfs://QmChallenge$i" "Work for challenge test" --from "$WORKER" --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
     sleep 1
@@ -1255,6 +1261,7 @@ fi
 
 # Assign to worker1 (who already has initiative in project 1)
 $BINARY tx rep assign-initiative "$P2_INIT_ID" "${WORKER_ADDRS[0]}" --from alice --chain-id $CHAIN_ID --keyring-backend test --fees 5000${BOND_DENOM} -y > /dev/null 2>&1
+accept_initiative_offer "$P2_INIT_ID" "${WORKER_ADDRS[0]}"
 sleep 1
 
 # Check worker1's assigned initiatives

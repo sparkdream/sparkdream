@@ -186,7 +186,7 @@ func (k Keeper) juryExclusions(ctx context.Context, review types.JuryReview) map
 			if project, pErr := k.GetProject(ctx, initiative.ProjectId); pErr == nil {
 				skip = append(skip, InitiativeAffiliates(initiative, project)...)
 			} else {
-				skip = append(skip, initiative.Assignee, initiative.Apprentice, initiative.Creator)
+				skip = append(skip, initiative.Assignee, initiative.Creator)
 			}
 		}
 	case review.ContentChallengeId != 0:

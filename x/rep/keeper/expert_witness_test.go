@@ -53,7 +53,7 @@ func newExpertWitnessFixture(t *testing.T) *expertWitnessFixture {
 	setExpertMember(t, f, e.novice, types.TrustLevel_TRUST_LEVEL_PROVISIONAL, tagged)
 	setExpertMember(t, f, e.nob, types.TrustLevel_TRUST_LEVEL_TRUSTED, map[string]string{"aurora": "100.0"})
 
-	projectID, err := k.CreateProject(ctx, e.creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+	projectID, err := k.CreateProject(ctx, e.creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID, addr("approver"), math.NewInt(10000), math.NewInt(1000)))
 	initID, err := k.CreateInitiative(ctx, e.creator, projectID, "Task", "D", []string{"tag"}, types.InitiativeTier_INITIATIVE_TIER_STANDARD, types.InitiativeCategory_INITIATIVE_CATEGORY_FEATURE, math.NewInt(100))

@@ -9,6 +9,8 @@ echo "    large_project_budget_threshold (an approval-time routing rule)."
 echo "  • TTL on PROPOSED projects: EndBlocker transitions stale proposals"
 echo "    to PROJECT_STATUS_EXPIRED after proposed_project_expiry_blocks."
 echo "  • MsgCompleteProject: committee policy only; releases project stakes."
+echo "  • Proposal input checks (council, category) and MsgAmendProject."
+echo "  • Project admins, initiative offers and MsgUpdateProject."
 echo ""
 
 # ========================================================================
@@ -20,6 +22,7 @@ mkdir -p "$PROPOSAL_DIR"
 
 BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative_offer.sh"
 # Resolve BOND_DENOM / DREAM_DENOM. Honours an already-exported value first,
 # so this is a no-op under run_all_tests.sh and makes the script runnable
 # standalone — without it BOND_DENOM is empty and every --fees flag becomes
@@ -757,6 +760,7 @@ if [ "$T8_OK" == "1" ]; then
             "$VOID_INIT" "$EXPERT_ADDR" \
             --from alice --chain-id $CHAIN_ID --keyring-backend test \
             --fees 5000${BOND_DENOM} --gas 400000 -y --output json 2>&1)
+        accept_initiative_offer "$VOID_INIT" "$EXPERT_ADDR"
         if ! submit_tx_and_wait "$TX_RES" || ! check_tx_success "$TX_RESULT"; then
             echo "  Failed to assign initiative to expert: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
             T8_OK=0
@@ -1030,6 +1034,245 @@ if [ "$COMPLETE_OK" == "1" ]; then
 else
     record_result "TEST 10: complete-project via committee policy" "FAIL"
 fi
+
+# ========================================================================
+# TEST 11/12 — proposal input checks, and amending a PROPOSED project
+# ========================================================================
+# A proposal names a council (commons, technical, ecosystem; the full group
+# name is accepted and stored in the short form) and a category from
+# params.project_categories. Both are refused when unknown, before the fee
+# is burned. The creator of a PROPOSED project re-points it at another
+# council or changes its category with amend-project.
+echo "--- TEST 11: unknown council and unknown category are rejected ---"
+
+propose_as_alice() {
+    TX_RES=$($BINARY tx rep propose-project "$1" "input check" "$2" "$3" "100000000" "0" \
+        --from alice --chain-id $CHAIN_ID --keyring-backend test \
+        --fees 5000${BOND_DENOM} --gas 400000 -y --output json 2>&1)
+    submit_tx_and_wait "$TX_RES"
+}
+amend_as() {
+    local who=$1 pid=$2; shift 2
+    TX_RES=$($BINARY tx rep amend-project "$pid" "$@" \
+        --from "$who" --chain-id $CHAIN_ID --keyring-backend test \
+        --fees 5000${BOND_DENOM} --gas 400000 -y --output json 2>&1)
+    submit_tx_and_wait "$TX_RES"
+}
+rejected_with() {
+    # CheckTx refusals come back without a txhash, DeliverTx ones through
+    # the tx query; either way TX_RESULT holds the log.
+    echo "$TX_RESULT" | jq -r '.raw_log // ""' | grep -qi "$1"
+}
+
+INPUT_OK=1
+propose_as_alice "lifecycle-bad-council" "infrastructure" "Zenith Council"
+if check_tx_success "$TX_RESULT" || ! rejected_with "council must be"; then
+    echo "  unknown council was not refused: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"; INPUT_OK=0
+fi
+propose_as_alice "lifecycle-bad-category" "zenith" "technical"
+if check_tx_success "$TX_RESULT" || ! rejected_with "project category"; then
+    echo "  unknown category was not refused: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"; INPUT_OK=0
+fi
+[ "$INPUT_OK" == "1" ] && record_result "TEST 11: unknown council / category rejected" "PASS" \
+    || record_result "TEST 11: unknown council / category rejected" "FAIL"
+
+echo "--- TEST 12: creator amends a PROPOSED project ---"
+AMEND_OK=1
+# Sent to the wrong council, under its full name.
+if propose_as_alice "lifecycle-amend-target" "infrastructure" "Ecosystem Council" && check_tx_success "$TX_RESULT"; then
+    AMEND_PID=$(echo "$TX_RESULT" | jq -r '.events[] | select(.type=="project_proposed") | .attributes[] | select(.key=="project_id") | .value' | tr -d '"')
+    P=$($BINARY query rep get-project "$AMEND_PID" --output json 2>/dev/null)
+    OLD_INTERIM=$(echo "$P" | jq -r '.project.approval_interim_id // "0"')
+    OLD_EXPIRY=$(echo "$P" | jq -r '.project.expiry_block_height // "0"')
+    echo "  Proposed #$AMEND_PID: council=$(echo "$P" | jq -r '.project.council') category=$(echo "$P" | jq -r '.project.category_name') interim=$OLD_INTERIM"
+    if [ "$(echo "$P" | jq -r '.project.council')" != "ecosystem" ]; then
+        echo "  council was not stored in its short form"; AMEND_OK=0
+    fi
+
+    # Not the creator.
+    amend_as challenger "$AMEND_PID" --council technical
+    if check_tx_success "$TX_RESULT" || ! rejected_with "only the project creator"; then
+        echo "  a non-creator amend was not refused"; AMEND_OK=0
+    fi
+    # Changes nothing.
+    amend_as alice "$AMEND_PID" --council ecosystem
+    if check_tx_success "$TX_RESULT" || ! rejected_with "changes nothing"; then
+        echo "  a no-op amend was not refused"; AMEND_OK=0
+    fi
+
+    if amend_as alice "$AMEND_PID" --council "Technical Council" --category research && check_tx_success "$TX_RESULT"; then
+        P=$($BINARY query rep get-project "$AMEND_PID" --output json 2>/dev/null)
+        NEW_INTERIM=$(echo "$P" | jq -r '.project.approval_interim_id // "0"')
+        echo "  Amended #$AMEND_PID: council=$(echo "$P" | jq -r '.project.council') category=$(echo "$P" | jq -r '.project.category_name') interim=$NEW_INTERIM changes=$(echo "$P" | jq -r '.project.council_changes // 0')"
+        [ "$(echo "$P" | jq -r '.project.council')" == "technical" ] || { echo "  council not changed"; AMEND_OK=0; }
+        [ "$(echo "$P" | jq -r '.project.category_name')" == "research" ] || { echo "  category not changed"; AMEND_OK=0; }
+        [ "$(echo "$P" | jq -r '.project.council_changes // 0')" == "1" ] || { echo "  council_changes is not 1"; AMEND_OK=0; }
+        # PROPOSED is the zero enum value, which the CLI omits from JSON.
+        [ "$(echo "$P" | jq -r '.project.status // "PROJECT_STATUS_PROPOSED"')" == "PROJECT_STATUS_PROPOSED" ] || { echo "  project left PROPOSED"; AMEND_OK=0; }
+        [ "$(echo "$P" | jq -r '.project.expiry_block_height // "0"')" == "$OLD_EXPIRY" ] || { echo "  expiry moved"; AMEND_OK=0; }
+        # The Technical Operations Committee has members, so its review opens.
+        if [ "$NEW_INTERIM" == "0" ] || [ "$NEW_INTERIM" == "$OLD_INTERIM" ]; then
+            echo "  no new review interim was opened"; AMEND_OK=0
+        else
+            COMMITTEE=$($BINARY query rep get-interim "$NEW_INTERIM" --output json 2>/dev/null | jq -r '.interim.committee // ""')
+            [ "$COMMITTEE" == "technical_operations" ] || { echo "  new interim committee is '$COMMITTEE'"; AMEND_OK=0; }
+        fi
+        if [ "$OLD_INTERIM" != "0" ]; then
+            OLD_STATUS=$($BINARY query rep get-interim "$OLD_INTERIM" --output json 2>/dev/null | jq -r '.interim.status // ""')
+            [ "$OLD_STATUS" == "INTERIM_STATUS_EXPIRED" ] || { echo "  old interim is $OLD_STATUS, expected EXPIRED"; AMEND_OK=0; }
+        fi
+        BY_COUNCIL=$($BINARY query rep projects-by-council "Technical Council" --output json 2>/dev/null | jq -r --arg id "$AMEND_PID" '[.projects[]? | select(.id==$id)] | length')
+        [ "$BY_COUNCIL" == "1" ] || { echo "  projects-by-council \"Technical Council\" does not list the project"; AMEND_OK=0; }
+    else
+        echo "  amend failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"; AMEND_OK=0
+    fi
+
+    # Withdraw it; a cancelled project is no longer amendable.
+    TX_RES=$($BINARY tx rep cancel-project "$AMEND_PID" "amend test done" \
+        --from alice --chain-id $CHAIN_ID --keyring-backend test \
+        --fees 5000${BOND_DENOM} --gas 400000 -y --output json 2>&1)
+    submit_tx_and_wait "$TX_RES"
+    amend_as alice "$AMEND_PID" --category creative
+    if check_tx_success "$TX_RESULT" || ! rejected_with "only a PROPOSED project"; then
+        echo "  amending a cancelled project was not refused"; AMEND_OK=0
+    fi
+else
+    echo "  Failed to propose amend-target project: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+    AMEND_OK=0
+fi
+[ "$AMEND_OK" == "1" ] && record_result "TEST 12: creator amends a PROPOSED project" "PASS" \
+    || record_result "TEST 12: creator amends a PROPOSED project" "FAIL"
+
+# ========================================================================
+# TEST 13 — project admins, initiative offers, project update
+# ========================================================================
+# The creator names admins; an invited member has no power until they
+# accept. An admin edits the project text and offers its initiatives. An
+# offer reserves the OPEN initiative for one member: nobody else can take
+# it. An admin holding open work of the project cannot leave the seat. Runs on a permissionless project (ACTIVE at once, no approval needed).
+echo "--- TEST 13: project admins and initiative offers ---"
+ADMIN_OK=1
+tx_as() {
+    local who=$1; shift
+    TX_RES=$($BINARY tx rep "$@" --from "$who" --chain-id $CHAIN_ID --keyring-backend test \
+        --fees 5000${BOND_DENOM} --gas 400000 -y --output json 2>&1)
+    submit_tx_and_wait "$TX_RES"
+}
+admin_fail() { echo "  $1"; ADMIN_OK=0; }
+project_ids() { echo "$1" | jq -r --arg id "$2" '[.projects[]? | select(.id==$id)] | length'; }
+
+BOB_ADDR=$($BINARY keys show bob -a --keyring-backend test 2>/dev/null)
+EXPERT_ADDR=$($BINARY keys show expert -a --keyring-backend test 2>/dev/null)
+CHALLENGER_ADDR=$($BINARY keys show challenger -a --keyring-backend test 2>/dev/null)
+
+if tx_as alice propose-project "lifecycle-admins" "Admin and offer target" "infrastructure" "technical" "0" "0" && check_tx_success "$TX_RESULT"; then
+    ADMIN_PID=$(echo "$TX_RESULT" | jq -r '[.events[]?.attributes[]? | select(.key=="project_id") | .value] | last // empty' | tr -d '"')
+    echo "  Permissionless project #$ADMIN_PID"
+
+    # 13a. Only the creator names admins; a named member is invited.
+    tx_as bob set-project-admins "$ADMIN_PID" "$BOB_ADDR"
+    if check_tx_success "$TX_RESULT" || ! rejected_with "only the project creator"; then admin_fail "a non-creator set the admins"; fi
+    if tx_as alice set-project-admins "$ADMIN_PID" "$BOB_ADDR" && check_tx_success "$TX_RESULT"; then
+        [ "$(project_ids "$($BINARY query rep projects-by-admin "$BOB_ADDR" --invited --output json 2>/dev/null)" "$ADMIN_PID")" == "1" ] \
+            || admin_fail "projects-by-admin --invited does not list the invitation"
+        [ "$(project_ids "$($BINARY query rep projects-by-admin "$BOB_ADDR" --output json 2>/dev/null)" "$ADMIN_PID")" == "0" ] \
+            || admin_fail "an invited member is listed as an admin"
+    else
+        admin_fail "set-project-admins failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+    fi
+
+    # 13b. Invited is not admin: no update yet.
+    tx_as bob update-project "$ADMIN_PID" "lifecycle-admins-early" "too early"
+    if check_tx_success "$TX_RESULT" || ! rejected_with "creator or one of its admins"; then admin_fail "an invited member updated the project"; fi
+
+    # 13c. Accept, then update the text.
+    if tx_as bob accept-project-admin "$ADMIN_PID" && check_tx_success "$TX_RESULT"; then
+        [ "$(project_ids "$($BINARY query rep projects-by-admin "$BOB_ADDR" --output json 2>/dev/null)" "$ADMIN_PID")" == "1" ] \
+            || admin_fail "projects-by-admin does not list the accepted admin"
+    else
+        admin_fail "accept-project-admin failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+    fi
+    if tx_as bob update-project "$ADMIN_PID" "lifecycle-admins-v2" "Edited by an admin" --milestones "draft" --milestones "final" && check_tx_success "$TX_RESULT"; then
+        P=$($BINARY query rep get-project "$ADMIN_PID" --output json 2>/dev/null)
+        [ "$(echo "$P" | jq -r '.project.name')" == "lifecycle-admins-v2" ] || admin_fail "name was not updated"
+        [ "$(echo "$P" | jq -r '.project.milestones | length')" == "2" ] || admin_fail "milestones were not stored"
+        [ "$(echo "$P" | jq -r '.project.text_updated_at // "0"')" != "0" ] || admin_fail "text_updated_at was not stamped"
+    else
+        admin_fail "admin update-project failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+    fi
+
+    # 13d. An initiative reserved for one member from creation.
+    if tx_as alice create-initiative "$ADMIN_PID" "Offered task" "Reserved for a member" 0 1 "50000000" --offer-to "$CHALLENGER_ADDR" && check_tx_success "$TX_RESULT"; then
+        OFFER_INIT=$(echo "$TX_RESULT" | jq -r '[.events[]?.attributes[]? | select(.key=="initiative_id") | .value] | last // empty' | tr -d '"')
+        I=$($BINARY query rep get-initiative "$OFFER_INIT" --output json 2>/dev/null)
+        [ "$(echo "$I" | jq -r '.initiative.offered_to // ""')" == "$CHALLENGER_ADDR" ] || admin_fail "initiative is not offered to the named member"
+        [ "$(echo "$I" | jq -r '.initiative.status // "INITIATIVE_STATUS_OPEN"')" == "INITIATIVE_STATUS_OPEN" ] || admin_fail "an offered initiative is not OPEN"
+        OFFERED=$($BINARY query rep initiatives-offered-to "$CHALLENGER_ADDR" --output json 2>/dev/null | jq -r --arg id "$OFFER_INIT" '[.initiatives[]? | select(.id==$id)] | length')
+        [ "$OFFERED" == "1" ] || admin_fail "initiatives-offered-to does not list the offer"
+        AVAILABLE=$($BINARY query rep available-initiatives --output json 2>/dev/null | jq -r --arg id "$OFFER_INIT" '[.initiatives[]? | select(.id==$id)] | length')
+        [ "$AVAILABLE" == "0" ] || admin_fail "a reserved initiative is listed as available"
+
+        # 13e. The admin re-offers it; the first member can no longer take it,
+        # and a plain member cannot offer at all.
+        tx_as challenger assign-initiative "$OFFER_INIT" "$EXPERT_ADDR"
+        if check_tx_success "$TX_RESULT" || ! rejected_with "may assign"; then admin_fail "a plain member offered the initiative"; fi
+        if tx_as bob assign-initiative "$OFFER_INIT" "$EXPERT_ADDR" && check_tx_success "$TX_RESULT"; then
+            I=$($BINARY query rep get-initiative "$OFFER_INIT" --output json 2>/dev/null)
+            [ "$(echo "$I" | jq -r '.initiative.offered_to // ""')" == "$EXPERT_ADDR" ] || admin_fail "the admin's offer did not replace the first"
+            [ -z "$(echo "$I" | jq -r '.initiative.assignee // ""')" ] || admin_fail "an offer assigned the initiative"
+        else
+            admin_fail "admin offer failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+        fi
+        tx_as challenger assign-initiative "$OFFER_INIT" "$CHALLENGER_ADDR"
+        if check_tx_success "$TX_RESULT" || ! rejected_with "offered to"; then admin_fail "a reserved initiative was taken by another member"; fi
+
+        # 13f. The admin closes it.
+        if tx_as bob close-initiative "$OFFER_INIT" "admin test done" && check_tx_success "$TX_RESULT"; then :; else
+            admin_fail "admin close-initiative failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+        fi
+    else
+        admin_fail "create-initiative --offer-to failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+    fi
+
+    # 13g. An admin who holds open work of the project keeps the seat:
+    # no resigning and no removal by the creator until the work is released.
+    # (Work taken as an insider must be judged as an insider's.)
+    if tx_as alice create-initiative "$ADMIN_PID" "Admin task" "Taken by the admin" 0 1 "50000000" && check_tx_success "$TX_RESULT"; then
+        HELD_INIT=$(echo "$TX_RESULT" | jq -r '[.events[]?.attributes[]? | select(.key=="initiative_id") | .value] | last // empty' | tr -d '"')
+        if tx_as bob assign-initiative "$HELD_INIT" "$BOB_ADDR" && check_tx_success "$TX_RESULT"; then
+            tx_as bob resign-project-admin "$ADMIN_PID"
+            if check_tx_success "$TX_RESULT" || ! rejected_with "finished or released"; then admin_fail "an admin holding open work resigned"; fi
+            tx_as alice set-project-admins "$ADMIN_PID"
+            if check_tx_success "$TX_RESULT" || ! rejected_with "finished or released"; then admin_fail "the creator removed an admin holding open work"; fi
+            [ "$(project_ids "$($BINARY query rep projects-by-admin "$BOB_ADDR" --output json 2>/dev/null)" "$ADMIN_PID")" == "1" ] \
+                || admin_fail "the admin lost the seat while holding work"
+            if tx_as bob unassign-initiative "$HELD_INIT" "released to step down" && check_tx_success "$TX_RESULT"; then :; else
+                admin_fail "unassign-initiative failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+            fi
+        else
+            admin_fail "admin self-assignment failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+        fi
+        tx_as alice close-initiative "$HELD_INIT" "admin test done"
+    else
+        admin_fail "create-initiative for the admin failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+    fi
+
+    # 13h. Stepping down ends the power.
+    if tx_as bob resign-project-admin "$ADMIN_PID" && check_tx_success "$TX_RESULT"; then
+        [ "$(project_ids "$($BINARY query rep projects-by-admin "$BOB_ADDR" --output json 2>/dev/null)" "$ADMIN_PID")" == "0" ] \
+            || admin_fail "a resigned admin is still listed"
+        tx_as bob update-project "$ADMIN_PID" "lifecycle-admins-v3" "after resigning"
+        if check_tx_success "$TX_RESULT"; then admin_fail "a resigned admin updated the project"; fi
+    else
+        admin_fail "resign-project-admin failed: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+    fi
+
+    tx_as alice cancel-project "$ADMIN_PID" "admin test done"
+else
+    admin_fail "could not create the permissionless project: $(echo "$TX_RESULT" | jq -r '.raw_log // ""')"
+fi
+[ "$ADMIN_OK" == "1" ] && record_result "TEST 13: project admins and initiative offers" "PASS" \
+    || record_result "TEST 13: project admins and initiative offers" "FAIL"
 
 # ========================================================================
 # Results

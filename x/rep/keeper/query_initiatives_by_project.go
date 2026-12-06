@@ -14,8 +14,12 @@ func (q queryServer) InitiativesByProject(ctx context.Context, req *types.QueryI
 		return nil, status.Error(codes.InvalidArgument, "invalid request")
 	}
 
+	keep, err := initiativeFilter(req.Statuses, req.Tiers, req.Categories)
+	if err != nil {
+		return nil, err
+	}
 	initiatives, err := q.collectInitiatives(ctx, func(ini types.Initiative) bool {
-		return ini.ProjectId == req.ProjectId
+		return ini.ProjectId == req.ProjectId && keep(ini)
 	})
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

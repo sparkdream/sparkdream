@@ -283,6 +283,36 @@ var All = []Upgrade{
 	// unknown signer). The x/session v3 migration does the same for the
 	// grantees of live session keys granted before the upgrade.
 	//
+	// Projects: the compiled ProjectCategory enum gives way to category
+	// names governance lists in the x/rep param project_categories, a
+	// proposal's council, category, text and tags are checked when it is
+	// written, and the creator of a PROPOSED project may re-point it at
+	// another council or change its category (MsgAmendProject). The x/rep
+	// v3 migration sets the param, gives every stored project its
+	// category_name from the enum value it was written with and rewrites
+	// stored council names to their short form.
+	//
+	// Project admins and initiative offers: a project's creator names up
+	// to 5 admins who accept the seat (MsgSetProjectAdmins,
+	// MsgAcceptProjectAdmin, MsgResignProjectAdmin, MsgUpdateProject), a
+	// third-party MsgAssignInitiative is an offer the member takes up
+	// themself, and the Operations Committee the initiative handlers accept
+	// is the project's own council's (completing for the assignee,
+	// disapproving work and resolving a review escalation included; the
+	// Ecosystem committee now counts where any committee seat does).
+	// Initiative.apprentice, which no message ever set, is reserved. New
+	// fields start empty on stored records: no migration. A stored
+	// VerificationPolicy.requires_creator_approval, which no review could
+	// meet, is no longer read and is refused on a new policy.
+	// x/commons v6 gives the three councils the project management
+	// messages their Operations Committees hold (MsgCancelProject,
+	// MsgCompleteProject) and all six bodies MsgSetProjectAdmins, which
+	// x/rep accepts from a body's policy only for an ACTIVE project whose
+	// creator is no longer an active member. It also takes away two
+	// entries their holders could never use: the Technical Operations
+	// Committee's MsgVoteProposal and the Ecosystem Operations Committee's
+	// MsgUpdateGroupConfig.
+	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.
 	{

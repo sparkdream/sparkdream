@@ -59,7 +59,7 @@ func TestMsgServerApproveProjectBudget(t *testing.T) {
 		// Instead, we verify that as a deemed committee member, it SUCCEEDS.
 
 		creator := sdk.AccAddress([]byte("creator"))
-		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 
 		approver := sdk.AccAddress([]byte("approver"))
 		approverStr, err := f.addressCodec.BytesToString(approver)
@@ -87,7 +87,7 @@ func TestMsgServerApproveProjectBudget(t *testing.T) {
 		require.NoError(t, k.Params.Set(ctx, params))
 
 		creator := sdk.AccAddress([]byte("creator"))
-		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 
 		approver := sdk.AccAddress([]byte("approver"))
 		approverStr, _ := f.addressCodec.BytesToString(approver)
@@ -119,7 +119,7 @@ func TestMsgServerApproveProjectBudget(t *testing.T) {
 		require.NoError(t, k.Params.Set(ctx, params))
 
 		creator := sdk.AccAddress([]byte("creator"))
-		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 
 		policyAddr := sdk.AccAddress([]byte("council_policy_addr"))
 		policyStr, _ := f.addressCodec.BytesToString(policyAddr)
@@ -158,7 +158,7 @@ func TestMsgServerApproveProjectBudget(t *testing.T) {
 		require.NoError(t, k.Params.Set(ctx, params))
 
 		creator := sdk.AccAddress([]byte("creator"))
-		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 
 		approver := sdk.AccAddress([]byte("approver"))
 		approverStr, _ := f.addressCodec.BytesToString(approver)
@@ -181,7 +181,7 @@ func TestMsgServerApproveProjectBudget(t *testing.T) {
 
 		// Setup
 		creator := sdk.AccAddress([]byte("creator"))
-		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 
 		approver := sdk.AccAddress([]byte("approver"))
 		approverStr, err := f.addressCodec.BytesToString(approver)
@@ -217,7 +217,7 @@ func TestMsgServerApproveProjectBudget(t *testing.T) {
 
 		creator := sdk.AccAddress([]byte("creator"))
 		// Project is pointed at the commons council.
-		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "commons", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, _ := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "commons", math.NewInt(10000), math.NewInt(1000), false)
 
 		approver := sdk.AccAddress([]byte("approver"))
 		approverStr, _ := f.addressCodec.BytesToString(approver)
@@ -264,7 +264,7 @@ func TestMsgServerApproveProjectBudget(t *testing.T) {
 
 		creator := sdk.AccAddress([]byte("creator"))
 		for _, budget := range []int64{400, 1000} {
-			projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+			projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 			require.NoError(t, err)
 			_, err = ms.ApproveProjectBudget(ctx, &types.MsgApproveProjectBudget{
 				Approver:       policyStr,
@@ -281,7 +281,7 @@ func TestMsgServerApproveProjectBudget(t *testing.T) {
 		// Gov approves a small budget too (it is not a committee member).
 		gov, err := f.addressCodec.BytesToString(k.GetAuthority())
 		require.NoError(t, err)
-		projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(10000), math.NewInt(1000), false)
+		projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(10000), math.NewInt(1000), false)
 		require.NoError(t, err)
 		_, err = ms.ApproveProjectBudget(ctx, &types.MsgApproveProjectBudget{
 			Approver:       gov,
@@ -292,7 +292,7 @@ func TestMsgServerApproveProjectBudget(t *testing.T) {
 		require.NoError(t, err)
 
 		// The policy of another council's committee is not this project's body.
-		otherID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "ecosystem", math.NewInt(10000), math.NewInt(1000), false)
+		otherID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "ecosystem", math.NewInt(10000), math.NewInt(1000), false)
 		require.NoError(t, err)
 		_, err = ms.ApproveProjectBudget(ctx, &types.MsgApproveProjectBudget{
 			Approver:       policyStr,

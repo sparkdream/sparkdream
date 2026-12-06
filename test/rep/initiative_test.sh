@@ -9,6 +9,7 @@ mkdir -p "$PROPOSAL_DIR"
 
 BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative_offer.sh"
 
 # Load test environment (created by setup_test_accounts.sh)
 if [ -f "$SCRIPT_DIR/.test_env" ]; then
@@ -218,6 +219,7 @@ ASSIGN_RES=$($BINARY tx rep assign-initiative \
   --fees 5000${BOND_DENOM} \
   -y \
   -o json)
+accept_initiative_offer $APPRENTICE_ID $WORKER_ADDR
 
 ASSIGN_TX=$(echo $ASSIGN_RES | jq -r '.txhash')
 sleep 2
@@ -340,6 +342,131 @@ else
     echo "[FAIL] get-project $PROJECT_ID returned no creator"
     exit 1
 fi
+
+# projects-by-status: the project is listed under its own status and under
+# no other. PROPOSED is the enum's zero value, which the CLI JSON omits. The
+# CLI argument is the short lowercase name (active, not PROJECT_STATUS_ACTIVE).
+PROJECT_STATUS_NOW=$($BINARY query rep get-project "$PROJECT_ID" -o json | jq -r '.project.status // "PROJECT_STATUS_PROPOSED" | sub("^PROJECT_STATUS_"; "") | ascii_downcase')
+OTHER_STATUS="cancelled"
+if [ "$PROJECT_STATUS_NOW" == "$OTHER_STATUS" ]; then
+    OTHER_STATUS="active"
+fi
+IN_OWN_STATUS=$($BINARY query rep projects-by-status "$PROJECT_STATUS_NOW" -o json | jq -r --arg id "$PROJECT_ID" '[(.projects // [])[] | select((.id // "0") == $id)] | length')
+IN_OTHER_STATUS=$($BINARY query rep projects-by-status "$OTHER_STATUS" -o json | jq -r --arg id "$PROJECT_ID" '[(.projects // [])[] | select((.id // "0") == $id)] | length')
+if [ "$IN_OWN_STATUS" == "1" ] && [ "$IN_OTHER_STATUS" == "0" ]; then
+    echo "[ OK ] projects-by-status lists project $PROJECT_ID under $PROJECT_STATUS_NOW only"
+else
+    echo "[FAIL] projects-by-status: project $PROJECT_ID under $PROJECT_STATUS_NOW=$IN_OWN_STATUS (want 1), under $OTHER_STATUS=$IN_OTHER_STATUS (want 0)"
+    exit 1
+fi
+
+# The other work lists. Each must include a record known to match and leave
+# out one known not to.
+count_ids() { # count_ids <json> <array field> <id>
+    echo "$1" | jq -r --arg f "$2" --arg id "$3" '[(.[$f] // [])[] | select((.id // "0") == $id)] | length'
+}
+check_list() { # check_list <label> <got> <want>
+    if [ "$2" == "$3" ]; then
+        echo "[ OK ] $1"
+    else
+        echo "[FAIL] $1: got $2, want $3"
+        exit 1
+    fi
+}
+
+# initiatives-by-status: an initiative is listed under its own status only.
+# OPEN is the enum's zero value, which the CLI JSON omits; the CLI argument
+# is the short lowercase name with dashes (in-review).
+STATUS_INIT_ID="$FLOW_INITIATIVE_ID"
+STATUS_INIT=$($BINARY query rep get-initiative "$STATUS_INIT_ID" -o json)
+INIT_STATUS_FULL=$(echo "$STATUS_INIT" | jq -r '.initiative.status // "INITIATIVE_STATUS_OPEN"')
+INIT_STATUS_NOW=$(echo "$INIT_STATUS_FULL" | sed 's/^INITIATIVE_STATUS_//' | tr 'A-Z_' 'a-z-')
+OTHER_INIT_STATUS="closed"
+if [ "$INIT_STATUS_NOW" == "$OTHER_INIT_STATUS" ]; then
+    OTHER_INIT_STATUS="open"
+fi
+check_list "initiatives-by-status lists initiative $STATUS_INIT_ID under $INIT_STATUS_NOW" \
+    "$(count_ids "$($BINARY query rep initiatives-by-status "$INIT_STATUS_NOW" -o json)" initiatives "$STATUS_INIT_ID")" 1
+check_list "initiatives-by-status leaves initiative $STATUS_INIT_ID out of $OTHER_INIT_STATUS" \
+    "$(count_ids "$($BINARY query rep initiatives-by-status "$OTHER_INIT_STATUS" -o json)" initiatives "$STATUS_INIT_ID")" 0
+
+# --statuses on a filtered list: the initiative's project list keeps it for
+# its own status and drops it for another.
+STATUS_INIT_PROJECT=$(echo "$STATUS_INIT" | jq -r '.initiative.project_id // "0"')
+check_list "initiatives-by-project --statuses $INIT_STATUS_NOW keeps initiative $STATUS_INIT_ID" \
+    "$(count_ids "$($BINARY query rep initiatives-by-project "$STATUS_INIT_PROJECT" --statuses "$INIT_STATUS_NOW" -o json)" initiatives "$STATUS_INIT_ID")" 1
+check_list "initiatives-by-project --statuses $OTHER_INIT_STATUS drops initiative $STATUS_INIT_ID" \
+    "$(count_ids "$($BINARY query rep initiatives-by-project "$STATUS_INIT_PROJECT" --statuses "$OTHER_INIT_STATUS" -o json)" initiatives "$STATUS_INIT_ID")" 0
+check_list "projects-by-creator --statuses $PROJECT_STATUS_NOW keeps project $PROJECT_ID" \
+    "$(count_ids "$($BINARY query rep projects-by-creator "$PROJECT_CREATOR" --statuses "$PROJECT_STATUS_NOW" -o json)" projects "$PROJECT_ID")" 1
+check_list "projects-by-creator --statuses $OTHER_STATUS drops project $PROJECT_ID" \
+    "$(count_ids "$($BINARY query rep projects-by-creator "$PROJECT_CREATOR" --statuses "$OTHER_STATUS" -o json)" projects "$PROJECT_ID")" 0
+
+# Tier, category and origin filters: each keeps the record for its own value
+# and drops it for another. The CLI takes the short lowercase enum names.
+short_enum() { # short_enum <FULL_NAME> <PREFIX_>
+    echo "${1#$2}" | tr 'A-Z_' 'a-z-'
+}
+INIT_TIER=$(short_enum "$(echo "$STATUS_INIT" | jq -r '.initiative.tier // "INITIATIVE_TIER_APPRENTICE"')" INITIATIVE_TIER_)
+OTHER_TIER="epic"; [ "$INIT_TIER" == "epic" ] && OTHER_TIER="standard"
+INIT_CATEGORY=$(short_enum "$(echo "$STATUS_INIT" | jq -r '.initiative.category // "INITIATIVE_CATEGORY_FEATURE"')" INITIATIVE_CATEGORY_)
+OTHER_CATEGORY="security"; [ "$INIT_CATEGORY" == "security" ] && OTHER_CATEGORY="design"
+check_list "initiatives-by-project --tiers $INIT_TIER --categories $INIT_CATEGORY keeps initiative $STATUS_INIT_ID" \
+    "$(count_ids "$($BINARY query rep initiatives-by-project "$STATUS_INIT_PROJECT" --tiers "$INIT_TIER" --categories "$INIT_CATEGORY" -o json)" initiatives "$STATUS_INIT_ID")" 1
+check_list "initiatives-by-project --tiers $OTHER_TIER drops initiative $STATUS_INIT_ID" \
+    "$(count_ids "$($BINARY query rep initiatives-by-project "$STATUS_INIT_PROJECT" --tiers "$OTHER_TIER" -o json)" initiatives "$STATUS_INIT_ID")" 0
+check_list "list-initiative --categories $OTHER_CATEGORY drops initiative $STATUS_INIT_ID" \
+    "$(count_ids "$($BINARY query rep list-initiative --categories "$OTHER_CATEGORY" -o json)" initiative "$STATUS_INIT_ID")" 0
+check_list "list-initiative --categories $INIT_CATEGORY --statuses $INIT_STATUS_NOW keeps initiative $STATUS_INIT_ID" \
+    "$(count_ids "$($BINARY query rep list-initiative --categories "$INIT_CATEGORY" --statuses "$INIT_STATUS_NOW" -o json)" initiative "$STATUS_INIT_ID")" 1
+
+PROJECT_CATEGORY=$(echo "$PROJECT_QUERY" | jq -r '.project.category_name // "infrastructure"')
+OTHER_PROJECT_CATEGORY="creative"; [ "$PROJECT_CATEGORY" == "creative" ] && OTHER_PROJECT_CATEGORY="research"
+if [ "$(echo "$PROJECT_QUERY" | jq -r '.project.permissionless // false')" == "true" ]; then
+    PROJECT_ORIGIN="permissionless"; OTHER_ORIGIN="budgeted"
+else
+    PROJECT_ORIGIN="budgeted"; OTHER_ORIGIN="permissionless"
+fi
+check_list "list-project --categories $PROJECT_CATEGORY --origin $PROJECT_ORIGIN keeps project $PROJECT_ID" \
+    "$(count_ids "$($BINARY query rep list-project --categories "$PROJECT_CATEGORY" --origin "$PROJECT_ORIGIN" -o json)" project "$PROJECT_ID")" 1
+check_list "list-project --origin $OTHER_ORIGIN drops project $PROJECT_ID" \
+    "$(count_ids "$($BINARY query rep list-project --origin "$OTHER_ORIGIN" -o json)" project "$PROJECT_ID")" 0
+check_list "projects-by-creator --categories $OTHER_PROJECT_CATEGORY drops project $PROJECT_ID" \
+    "$(count_ids "$($BINARY query rep projects-by-creator "$PROJECT_CREATOR" --categories "$OTHER_PROJECT_CATEGORY" -o json)" projects "$PROJECT_ID")" 0
+
+# available-initiatives reads the status index: every entry it returns is
+# OPEN, and the tier filter narrows it.
+AVAILABLE_ALL=$($BINARY query rep available-initiatives -o json)
+check_list "available-initiatives returns only OPEN initiatives" \
+    "$(echo "$AVAILABLE_ALL" | jq -r '[(.initiatives // [])[] | select((.status // "INITIATIVE_STATUS_OPEN") != "INITIATIVE_STATUS_OPEN")] | length')" 0
+AVAILABLE_TOTAL=$(echo "$AVAILABLE_ALL" | jq -r '.pagination.total // "0"')
+AVAILABLE_BY_TIER=0
+for tier in apprentice standard expert epic; do
+    n=$($BINARY query rep available-initiatives --tiers "$tier" -o json | jq -r '.pagination.total // "0"')
+    AVAILABLE_BY_TIER=$((AVAILABLE_BY_TIER + n))
+done
+check_list "available-initiatives --tiers splits the $AVAILABLE_TOTAL open initiatives across the four tiers" "$AVAILABLE_BY_TIER" "$AVAILABLE_TOTAL"
+
+# By tag: a record is listed under each tag it carries and not under a tag
+# nothing carries.
+INIT_TAG=$(echo "$STATUS_INIT" | jq -r '.initiative.tags[0] // ""')
+if [ -n "$INIT_TAG" ]; then
+    check_list "initiatives-by-tag $INIT_TAG includes initiative $STATUS_INIT_ID" \
+        "$(count_ids "$($BINARY query rep initiatives-by-tag "$INIT_TAG" -o json)" initiatives "$STATUS_INIT_ID")" 1
+else
+    echo "[SKIP] initiatives-by-tag: initiative $STATUS_INIT_ID carries no tag"
+fi
+check_list "initiatives-by-tag no-such-tag-zenith is empty" \
+    "$($BINARY query rep initiatives-by-tag no-such-tag-zenith -o json | jq -r '(.initiatives // []) | length')" 0
+PROJECT_TAG=$(echo "$PROJECT_QUERY" | jq -r '.project.tags[0] // ""')
+if [ -n "$PROJECT_TAG" ]; then
+    check_list "projects-by-tag $PROJECT_TAG includes project $PROJECT_ID" \
+        "$(count_ids "$($BINARY query rep projects-by-tag "$PROJECT_TAG" -o json)" projects "$PROJECT_ID")" 1
+else
+    echo "[SKIP] projects-by-tag: project $PROJECT_ID carries no tag"
+fi
+check_list "projects-by-tag no-such-tag-zenith is empty" \
+    "$($BINARY query rep projects-by-tag no-such-tag-zenith -o json | jq -r '(.projects // []) | length')" 0
 
 # Sorted listing: --sort-by orders the set before offset pagination; an
 # unknown key must be rejected.
@@ -810,6 +937,7 @@ ASSIGN_RELEASE_RES=$($BINARY tx rep assign-initiative \
   --fees 5000${BOND_DENOM} \
   -y \
   -o json)
+accept_initiative_offer $UNASSIGN_TEST_INIT_ID $WORKER_ADDR
 
 ASSIGN_RELEASE_TX=$(echo $ASSIGN_RELEASE_RES | jq -r '.txhash')
 sleep 2
@@ -900,6 +1028,7 @@ REASSIGN_RES=$($BINARY tx rep assign-initiative \
   --fees 5000${BOND_DENOM} \
   -y \
   -o json)
+accept_initiative_offer $UNASSIGN_TEST_INIT_ID $WORKER_ADDR
 REASSIGN_TX=$(echo $REASSIGN_RES | jq -r '.txhash')
 sleep 2
 REASSIGN_CODE=$($BINARY query tx $REASSIGN_TX -o json 2>/dev/null | jq -r '.code // 0')

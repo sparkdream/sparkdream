@@ -512,7 +512,8 @@ func (k Keeper) requireForumNotPaused(ctx context.Context) error {
 // when it was deleted, and a reversed move (which can land after the
 // deletion) must not put it back, or the deleted thread would count toward
 // its category again and the index would differ from a genesis import. The
-// caller stores the post.
+// same holds for PostsByPinned: a deleted root keeps its pinned flag but
+// left the pinned index when it was deleted. The caller stores the post.
 func (k Keeper) setRootCategory(ctx context.Context, post *types.Post, categoryID uint64) error {
 	if post.CategoryId != categoryID && post.Status != types.PostStatus_POST_STATUS_DELETED {
 		if err := k.RootsByCategory.Remove(ctx, collections.Join(post.CategoryId, post.PostId)); err != nil {
@@ -522,7 +523,7 @@ func (k Keeper) setRootCategory(ctx context.Context, post *types.Post, categoryI
 			return err
 		}
 	}
-	if post.Pinned && post.CategoryId != categoryID {
+	if post.Pinned && post.CategoryId != categoryID && post.Status != types.PostStatus_POST_STATUS_DELETED {
 		if err := k.PostsByPinned.Remove(ctx, collections.Join(post.CategoryId, post.PostId)); err != nil {
 			return err
 		}

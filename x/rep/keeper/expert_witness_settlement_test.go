@@ -228,7 +228,7 @@ func TestREPE105_NoSelfApprovalOfProject(t *testing.T) {
 	econMember(t, f, creator, 0, 0)
 	econMember(t, f, other, 0, 0)
 
-	projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.NewInt(1000), math.NewInt(100), false)
+	projectID, err := k.CreateProject(ctx, creator, "Proj", "Desc", []string{"tag"}, types.ProjectCategoryInfrastructure, "technical", math.NewInt(1000), math.NewInt(100), false)
 	require.NoError(t, err)
 	require.ErrorIs(t, k.ApproveProject(ctx, projectID, creator, math.NewInt(1000), math.NewInt(100)), types.ErrUnauthorized)
 	// A single member approves the DREAM budget only: SPARK needs a treasury.

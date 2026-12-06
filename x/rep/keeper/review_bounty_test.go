@@ -180,7 +180,7 @@ func TestPermissionlessCreationEscrowsTheMinimumBounty(t *testing.T) {
 	mkReviewMember(t, k, ctx, creator, "100.0")
 
 	projectID, err := k.CreateProject(ctx, creator, "Perm", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
@@ -211,7 +211,7 @@ func TestPermissionlessCreationFailsWithoutBountyFunds(t *testing.T) {
 	mkReviewMember(t, k, ctx, creator, "100.0")
 
 	projectID, err := k.CreateProject(ctx, creator, "Perm", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
@@ -254,7 +254,7 @@ func TestUngatedPermissionlessWorkPaysNoMinimumBounty(t *testing.T) {
 	mkReviewMember(t, k, ctx, creator, "100.0")
 
 	projectID, err := k.CreateProject(ctx, creator, "Perm", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
@@ -284,7 +284,7 @@ func TestGatedPermissionlessWorkStillPaysTheMinimum(t *testing.T) {
 	mkReviewMember(t, k, ctx, creator, "100.0")
 
 	projectID, err := k.CreateProject(ctx, creator, "Perm", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 

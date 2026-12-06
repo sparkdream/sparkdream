@@ -1478,6 +1478,13 @@
         "permissionless_self_assigned_bond_rate": "0.250000000000000000",
         "post_completion_audit_bps": 1000,
         "project_completion_bonus_rate": "0.050000000000000000",
+        "project_categories": [
+          "infrastructure",
+          "ecosystem",
+          "creative",
+          "research",
+          "operations"
+        ],
         "project_creation_fee": "5000000",
         "proposed_project_expiry_blocks": "200000",
         "provisional_member_external_conviction_weight": "0.500000000000000000",

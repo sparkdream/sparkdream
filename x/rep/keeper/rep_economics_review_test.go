@@ -25,7 +25,7 @@ func TestREPE201_BudgetBackedProposalGates(t *testing.T) {
 		m.Status = types.MemberStatus_MEMBER_STATUS_ZEROED
 		require.NoError(t, rf.keeper.Member.Set(rf.ctx, rf.creator.String(), m))
 		_, err := rf.ms.ProposeProject(rf.ctx, &types.MsgProposeProject{
-			Creator: rf.creator.String(), Name: "p", Description: "d", Council: "commons",
+			Creator: rf.creator.String(), Name: "p", Description: "d", Council: "commons", CategoryName: types.ProjectCategoryInfrastructure,
 			RequestedBudget: keeper.PtrInt(math.NewInt(1)), RequestedSpark: keeper.PtrInt(math.ZeroInt()),
 		})
 		require.ErrorIs(t, err, types.ErrMemberNotActive)
@@ -45,7 +45,7 @@ func TestREPE201_BudgetBackedProposalGates(t *testing.T) {
 		m.DreamBalance = keeper.PtrInt(math.ZeroInt())
 		require.NoError(t, rf.keeper.Member.Set(rf.ctx, rf.creator.String(), m))
 		_, err = rf.ms.ProposeProject(rf.ctx, &types.MsgProposeProject{
-			Creator: rf.creator.String(), Name: "p", Description: "d", Council: "commons",
+			Creator: rf.creator.String(), Name: "p", Description: "d", Council: "commons", CategoryName: types.ProjectCategoryInfrastructure,
 			RequestedBudget: keeper.PtrInt(math.NewInt(1)), RequestedSpark: keeper.PtrInt(math.ZeroInt()),
 		})
 		require.ErrorIs(t, err, types.ErrInsufficientCreationFee)
@@ -61,7 +61,7 @@ func TestREPE201_BudgetBackedProposalGates(t *testing.T) {
 
 		propose := func(creator string) error {
 			_, err := rf.ms.ProposeProject(rf.ctx, &types.MsgProposeProject{
-				Creator: creator, Name: "p", Description: "d", Council: "commons",
+				Creator: creator, Name: "p", Description: "d", Council: "commons", CategoryName: types.ProjectCategoryInfrastructure,
 				RequestedBudget: keeper.PtrInt(math.NewInt(1)), RequestedSpark: keeper.PtrInt(math.ZeroInt()),
 			})
 			return err
@@ -71,7 +71,7 @@ func TestREPE201_BudgetBackedProposalGates(t *testing.T) {
 		require.NoError(t, rf.keeper.Tombstones.Set(rf.ctx, oldAddr.String(), types.Tombstone{Canonical: rf.creator.String()}))
 		require.NoError(t, rf.keeper.MigratedFrom.Set(rf.ctx, collections.Join3(rf.creator.String(), int64(0), oldAddr.String())))
 		_, err = rf.keeper.CreateProject(rf.ctx, oldAddr, "old", "d", nil,
-			types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "commons", math.NewInt(1), math.ZeroInt(), false)
+			types.ProjectCategoryInfrastructure, "commons", math.NewInt(1), math.ZeroInt(), false)
 		require.NoError(t, err)
 		count, err := rf.keeper.CountProposedProjectsForCreator(rf.ctx, rf.creator.String())
 		require.NoError(t, err)
@@ -99,7 +99,7 @@ func TestREPE201_SystemInterimsDoNotCountAgainstCap(t *testing.T) {
 	// Two review seats for the committee member (two proposals).
 	rf.propose(t, 1_000_000, 0)
 	_, err = rf.ms.ProposeProject(rf.ctx, &types.MsgProposeProject{
-		Creator: rf.creator.String(), Name: "second", Description: "d", Council: "commons",
+		Creator: rf.creator.String(), Name: "second", Description: "d", Council: "commons", CategoryName: types.ProjectCategoryInfrastructure,
 		RequestedBudget: keeper.PtrInt(math.NewInt(1_000_000)), RequestedSpark: keeper.PtrInt(math.ZeroInt()),
 	})
 	require.NoError(t, err)
@@ -406,7 +406,7 @@ func TestREPE206_ReviewPaysVotersNotProposer(t *testing.T) {
 			return []string{rf.committee[0].String()}, nil
 		}
 		_, err := rf.ms.ProposeProject(rf.ctx, &types.MsgProposeProject{
-			Creator: rf.creator.String(), Name: "p", Description: "d", Council: "technical",
+			Creator: rf.creator.String(), Name: "p", Description: "d", Council: "technical", CategoryName: types.ProjectCategoryInfrastructure,
 			RequestedBudget: keeper.PtrInt(math.NewInt(1)), RequestedSpark: keeper.PtrInt(math.ZeroInt()),
 		})
 		require.NoError(t, err)

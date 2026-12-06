@@ -634,7 +634,7 @@ func (k Keeper) EscrowSponsorship(ctx context.Context, sponsor sdk.AccAddress, i
 
 	if group {
 		// A treasury does not pay its own members.
-		if k.groupHasMember(ctx, sponsorStr, initiative.Assignee) || k.groupHasMember(ctx, sponsorStr, initiative.Apprentice) {
+		if k.groupHasMember(ctx, sponsorStr, initiative.Assignee) {
 			return math.ZeroInt(), errorsmod.Wrap(types.ErrUnauthorized,
 				"a group cannot sponsor an initiative assigned to one of its own members")
 		}
@@ -646,9 +646,12 @@ func (k Keeper) EscrowSponsorship(ctx context.Context, sponsor sdk.AccAddress, i
 		if err != nil {
 			return math.ZeroInt(), errorsmod.Wrapf(err, "reading project %d of initiative %d", initiative.ProjectId, initiativeID)
 		}
-		if k.groupHasMember(ctx, sponsorStr, initiative.Creator) || k.groupHasMember(ctx, sponsorStr, project.Creator) {
-			return math.ZeroInt(), errorsmod.Wrap(types.ErrUnauthorized,
-				"a group cannot sponsor an initiative that one of its own members created, or whose project one of them created")
+		insiders := append([]string{initiative.Creator, project.Creator}, project.Admins...)
+		for _, insider := range insiders {
+			if k.groupHasMember(ctx, sponsorStr, insider) {
+				return math.ZeroInt(), errorsmod.Wrap(types.ErrUnauthorized,
+					"a group cannot sponsor an initiative that one of its own members created, or whose project one of them created or administers")
+			}
 		}
 		// Treasury SPARK on one initiative is capped by its tier, however it
 		// arrives: reserved from the project or sponsored by groups.
@@ -668,7 +671,7 @@ func (k Keeper) EscrowSponsorship(ctx context.Context, sponsor sdk.AccAddress, i
 		}
 		if k.IsAffiliatedWithProject(ctx, initiative, sponsorStr) {
 			return math.ZeroInt(), errorsmod.Wrap(types.ErrUnauthorized,
-				"the assignee, apprentice, initiative creator and project creator cannot sponsor it")
+				"the assignee, the initiative creator and the project's creator and admins cannot sponsor it")
 		}
 	}
 

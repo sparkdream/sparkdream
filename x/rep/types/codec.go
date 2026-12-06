@@ -8,6 +8,26 @@ import (
 
 func RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgUpdateProject{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgResignProjectAdmin{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgAcceptProjectAdmin{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgSetProjectAdmins{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgAmendProject{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgReserveInitiativeSpark{},
 	)
 

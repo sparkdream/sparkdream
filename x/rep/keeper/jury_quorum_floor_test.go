@@ -44,7 +44,7 @@ func seatChallengeReview(t *testing.T, f *fixture, tag string, jurorCount int) (
 	creator := sdk.AccAddress([]byte(tag + "-creator---"))
 	mkMember(creator.String(), map[string]string{"coding": "100.0"})
 	projectID, err := k.CreateProject(ctx, creator, "QF", "Desc", []string{"coding"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(50000), math.NewInt(5000), false)
 	require.NoError(t, err)
 	require.NoError(t, k.ApproveProject(ctx, projectID,

@@ -406,12 +406,17 @@ func TestUpgradeGrantsServiceControllerMessages(t *testing.T) {
 		if slices.Contains(commonskeeper.ProjectApprovalCouncils, grant.Group) {
 			want = append(want, commonskeeper.ProjectApprovalMsg)
 		}
+		// RunMigrations goes on to v6, which gives a council and an
+		// Operations Committee the project management messages.
+		if slices.Contains(commonskeeper.ProjectManagementBodies, grant.Group) {
+			want = append(want, commonskeeper.ProjectManagementMsgs...)
+		}
 		require.Equal(t, want, perms.AllowedMessages, grant.Group)
 	}
 
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
-	require.Equal(t, uint64(5), after[commonstypes.ModuleName])
+	require.Equal(t, uint64(6), after[commonstypes.ModuleName])
 }
 
 // forum-category-index on a chain whose role-owning modules are still at v1

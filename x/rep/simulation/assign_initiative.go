@@ -11,8 +11,8 @@ import (
 
 // SimulateMsgAssignInitiative assigns an OPEN initiative: usually a member
 // with the tier's reputation takes it (self-assignment), sometimes the
-// project's creator or a Commons Operations Committee seat assigns it to
-// such a member. With no OPEN initiative one is created first.
+// project's creator, one of its admins or an Operations Committee seat
+// offers it to such a member, who accepts by taking it in a later call. With no OPEN initiative one is created first.
 func SimulateMsgAssignInitiative(ak types.AuthKeeper, bk types.BankKeeper, k keeper.Keeper, txGen client.TxConfig) simtypes.Operation {
 	label := &types.MsgAssignInitiative{}
 	return operation(ak, bk, k, txGen, label, func(e *simEnv) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
@@ -53,8 +53,13 @@ func SimulateMsgAssignInitiative(ak types.AuthKeeper, bk types.BankKeeper, k kee
 				if acc, ok := e.account(p.Creator); ok {
 					assigners = append(assigners, acc)
 				}
+				for _, admin := range p.Admins {
+					if acc, ok := e.account(admin); ok {
+						assigners = append(assigners, acc)
+					}
+				}
 			}
-			assigners = append(assigners, e.liveSeats(commonsOpsCommittee)...)
+			assigners = append(assigners, e.projectOpsSeats(in.ProjectId)...)
 			if by, ok := pick(e.r, assigners); ok {
 				for i := range cands {
 					msg, ok := cands[i].msg.(*types.MsgAssignInitiative)

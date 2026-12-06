@@ -32,6 +32,30 @@ func opsCommitteeOf(council string) string {
 	return ""
 }
 
+// projectOpsSeats returns the live seats of the Operations Committee of the
+// project's council, the members projectOpsStanding accepts.
+func (e *simEnv) projectOpsSeats(projectID uint64) []simtypes.Account {
+	p, ok := e.project(projectID)
+	if !ok {
+		return nil
+	}
+	committee := opsCommitteeOf(p.Council)
+	if committee == "" {
+		return nil
+	}
+	return e.liveSeats(committee)
+}
+
+// anyOpsSeats returns the live seats of all three Operations Committees,
+// the members IsOperationsCommittee accepts.
+func (e *simEnv) anyOpsSeats() []simtypes.Account {
+	var out []simtypes.Account
+	for _, c := range []string{commonsOpsCommittee, technicalOpsCommittee, ecosystemOpsCommittee} {
+		out = append(out, e.liveSeats(c)...)
+	}
+	return out
+}
+
 // allGroups returns every x/commons group with a policy address that is not
 // a sim account (no sim account is ever a policy; a group whose policy were
 // one could be signed for without a vote).

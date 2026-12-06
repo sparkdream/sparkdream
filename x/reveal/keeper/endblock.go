@@ -702,12 +702,12 @@ func (k Keeper) tryProjectTransition(ctx context.Context, contrib *types.Contrib
 		sdk.AccAddress(contributorAddr),
 		contrib.ProjectName,
 		contrib.Description,
-		[]string{"reveal"}, // tags
-		reptypes.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, // default category
-		"commons",      // council that approved the contribution
-		math.ZeroInt(), // requestedBudget (reveal-sourced projects are pre-funded)
-		math.ZeroInt(), // requestedSpark
-		false,          // not permissionless — reveal-transitioned project
+		[]string{"reveal"},                     // tags
+		reptypes.ProjectCategoryInfrastructure, // default category
+		"commons",                              // council that approved the contribution
+		math.ZeroInt(),                         // requestedBudget (reveal-sourced projects are pre-funded)
+		math.ZeroInt(),                         // requestedSpark
+		false,                                  // not permissionless — reveal-transitioned project
 	)
 	if err != nil {
 		return err

@@ -192,6 +192,56 @@ service Query {
     option (google.api.http).get = "/sparkdream/rep/v1/projects_by_creator/{creator}";
   }
 
+  // ProjectsByStatus lists the projects in one status, in id order.
+  rpc ProjectsByStatus(QueryProjectsByStatusRequest) returns (QueryProjectsByStatusResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/projects_by_status/{status}";
+  }
+
+  // InitiativesByStatus lists the initiatives in one status, in id order.
+  rpc InitiativesByStatus(QueryInitiativesByStatusRequest) returns (QueryInitiativesByStatusResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/initiatives_by_status/{status}";
+  }
+
+  // InitiativesByTag lists the initiatives that carry a tag.
+  rpc InitiativesByTag(QueryInitiativesByTagRequest) returns (QueryInitiativesByTagResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/initiatives_by_tag/{tag}";
+  }
+
+  // ProjectsByTag lists the projects that carry a tag.
+  rpc ProjectsByTag(QueryProjectsByTagRequest) returns (QueryProjectsByTagResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/projects_by_tag/{tag}";
+  }
+
+  // ProjectsByAdmin lists the projects a member is an admin of, under
+  // every address the member has used.
+  rpc ProjectsByAdmin(QueryProjectsByAdminRequest) returns (QueryProjectsByAdminResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/projects_by_admin/{admin}";
+  }
+
+  // InitiativesOfferedTo lists the OPEN initiatives reserved for a member
+  // by an offer that has not lapsed.
+  rpc InitiativesOfferedTo(QueryInitiativesOfferedToRequest) returns (QueryInitiativesOfferedToResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/initiatives_offered_to/{member}";
+  }
+
+  // InitiativeBountiesByFunder lists a member's live contributions to
+  // initiative bounties and when each can be reclaimed.
+  rpc InitiativeBountiesByFunder(QueryInitiativeBountiesByFunderRequest) returns (QueryInitiativeBountiesByFunderResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/initiative_bounties_by_funder/{funder}";
+  }
+
+  // InitiativeSponsorshipsBySponsor lists a member's or group's live SPARK
+  // sponsorships and when each can be reclaimed.
+  rpc InitiativeSponsorshipsBySponsor(QueryInitiativeSponsorshipsBySponsorRequest) returns (QueryInitiativeSponsorshipsBySponsorResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/initiative_sponsorships_by_sponsor/{sponsor}";
+  }
+
+  // ReviewBountiesByFunder lists a member's live contributions to review
+  // bounties and when each can be reclaimed.
+  rpc ReviewBountiesByFunder(QueryReviewBountiesByFunderRequest) returns (QueryReviewBountiesByFunderResponse) {
+    option (google.api.http).get = "/sparkdream/rep/v1/review_bounties_by_funder/{funder}";
+  }
+
   // AvailableInitiatives Queries a list of AvailableInitiatives items.
   rpc AvailableInitiatives(QueryAvailableInitiativesRequest) returns (QueryAvailableInitiativesResponse) {
     option (google.api.http).get = "/sparkdream/rep/v1/available_initiatives";
@@ -619,6 +669,16 @@ message QueryGetProjectResponse {
   Project project = 1 [(gogoproto.nullable) = false];
 }
 
+// ProjectOriginFilter selects projects by how they were created.
+enum ProjectOriginFilter {
+  // Both kinds.
+  PROJECT_ORIGIN_FILTER_ANY = 0;
+  // Only permissionless projects (Project.permissionless).
+  PROJECT_ORIGIN_FILTER_PERMISSIONLESS = 1;
+  // Only budget-backed projects, the ones proposed for council approval.
+  PROJECT_ORIGIN_FILTER_BUDGETED = 2;
+}
+
 // QueryAllProjectRequest defines the QueryAllProjectRequest message.
 message QueryAllProjectRequest {
   cosmos.base.query.v1beta1.PageRequest pagination = 1;
@@ -628,6 +688,21 @@ message QueryAllProjectRequest {
   // "status". Direction follows pagination.reverse. When set, pagination is
   // offset-based (next_key is an offset, not a store key).
   string sort_by = 2;
+  // Setting any filter below switches to offset-based pagination, as sort_by
+  // does.
+  // statuses keeps only the projects in one of these statuses. Empty keeps
+  // every status.
+  repeated ProjectStatus statuses = 3;
+
+  // categories keeps only the projects whose category_name is one of these
+  // names. Empty keeps every category. A name that is not (or no longer) in
+  // params.project_categories is allowed: it matches the projects that still
+  // carry it.
+  repeated string categories = 4;
+
+  // origin keeps only permissionless projects, or only budget-backed ones.
+  // The default keeps both.
+  ProjectOriginFilter origin = 5;
 }
 
 // QueryAllProjectResponse defines the QueryAllProjectResponse message.
@@ -657,6 +732,19 @@ message QueryAllInitiativeRequest {
   // When set, pagination is offset-based (next_key is an offset, not a
   // store key).
   string sort_by = 2;
+  // Setting any filter below switches to offset-based pagination, as sort_by
+  // does.
+  // statuses keeps only the initiatives in one of these statuses. Empty
+  // keeps every status.
+  repeated InitiativeStatus statuses = 3;
+
+  // tiers keeps only the initiatives in one of these tiers. Empty keeps
+  // every tier.
+  repeated InitiativeTier tiers = 4;
+
+  // categories keeps only the initiatives in one of these categories. Empty
+  // keeps every category.
+  repeated InitiativeCategory categories = 5;
 }
 
 // QueryAllInitiativeResponse defines the QueryAllInitiativeResponse message.
@@ -840,6 +928,18 @@ message QueryProjectsByCouncilRequest {
 
   // Same keys and semantics as QueryAllProjectRequest.sort_by.
   string sort_by = 3;
+  // statuses keeps only the projects in one of these statuses. Empty keeps
+  // every status.
+  repeated ProjectStatus statuses = 4;
+  // categories keeps only the projects whose category_name is one of these
+  // names. Empty keeps every category. A name that is not (or no longer) in
+  // params.project_categories is allowed: it matches the projects that still
+  // carry it.
+  repeated string categories = 5;
+
+  // origin keeps only permissionless projects, or only budget-backed ones.
+  // The default keeps both.
+  ProjectOriginFilter origin = 6;
 }
 
 // QueryProjectsByCouncilResponse defines the QueryProjectsByCouncilResponse message.
@@ -858,6 +958,16 @@ message QueryInitiativesByProjectRequest {
 
   // Same keys and semantics as QueryAllInitiativeRequest.sort_by.
   string sort_by = 3;
+  // statuses keeps only the initiatives in one of these statuses. Empty
+  // keeps every status.
+  repeated InitiativeStatus statuses = 4;
+  // tiers keeps only the initiatives in one of these tiers. Empty keeps
+  // every tier.
+  repeated InitiativeTier tiers = 5;
+
+  // categories keeps only the initiatives in one of these categories. Empty
+  // keeps every category.
+  repeated InitiativeCategory categories = 6;
 }
 
 // QueryInitiativesByProjectResponse defines the QueryInitiativesByProjectResponse message.
@@ -873,6 +983,16 @@ message QueryInitiativesByAssigneeRequest {
 
   // Same keys and semantics as QueryAllInitiativeRequest.sort_by.
   string sort_by = 3;
+  // statuses keeps only the initiatives in one of these statuses. Empty
+  // keeps every status.
+  repeated InitiativeStatus statuses = 4;
+  // tiers keeps only the initiatives in one of these tiers. Empty keeps
+  // every tier.
+  repeated InitiativeTier tiers = 5;
+
+  // categories keeps only the initiatives in one of these categories. Empty
+  // keeps every category.
+  repeated InitiativeCategory categories = 6;
 }
 
 // QueryInitiativesByAssigneeResponse defines the QueryInitiativesByAssigneeResponse message.
@@ -891,6 +1011,16 @@ message QueryInitiativesByCreatorRequest {
 
   // Same keys and semantics as QueryAllInitiativeRequest.sort_by.
   string sort_by = 3;
+  // statuses keeps only the initiatives in one of these statuses. Empty
+  // keeps every status.
+  repeated InitiativeStatus statuses = 4;
+  // tiers keeps only the initiatives in one of these tiers. Empty keeps
+  // every tier.
+  repeated InitiativeTier tiers = 5;
+
+  // categories keeps only the initiatives in one of these categories. Empty
+  // keeps every category.
+  repeated InitiativeCategory categories = 6;
 }
 
 // QueryInitiativesByCreatorResponse defines the QueryInitiativesByCreatorResponse message.
@@ -906,11 +1036,220 @@ message QueryProjectsByCreatorRequest {
 
   // Same keys and semantics as QueryAllProjectRequest.sort_by.
   string sort_by = 3;
+  // statuses keeps only the projects in one of these statuses. Empty keeps
+  // every status.
+  repeated ProjectStatus statuses = 4;
+  // categories keeps only the projects whose category_name is one of these
+  // names. Empty keeps every category. A name that is not (or no longer) in
+  // params.project_categories is allowed: it matches the projects that still
+  // carry it.
+  repeated string categories = 5;
+
+  // origin keeps only permissionless projects, or only budget-backed ones.
+  // The default keeps both.
+  ProjectOriginFilter origin = 6;
 }
 
 // QueryProjectsByCreatorResponse defines the QueryProjectsByCreatorResponse message.
 message QueryProjectsByCreatorResponse {
   repeated Project projects = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryProjectsByStatusRequest defines the QueryProjectsByStatusRequest message.
+message QueryProjectsByStatusRequest {
+  // status is the one status to list. It is required: the zero value is
+  // PROJECT_STATUS_PROPOSED, so there is no "any status" form (use
+  // ListProject for that).
+  ProjectStatus status = 1;
+
+  // pagination pages by store key over the status index, so results come in
+  // project id order (pagination.reverse flips it).
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// QueryProjectsByStatusResponse defines the QueryProjectsByStatusResponse message.
+message QueryProjectsByStatusResponse {
+  repeated Project projects = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryInitiativesByStatusRequest defines the QueryInitiativesByStatusRequest message.
+message QueryInitiativesByStatusRequest {
+  // status is the one status to list. It is required: the zero value is
+  // INITIATIVE_STATUS_OPEN, so there is no "any status" form (use
+  // ListInitiative for that).
+  InitiativeStatus status = 1;
+
+  // pagination pages by store key over the status index, so results come in
+  // initiative id order (pagination.reverse flips it).
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// QueryInitiativesByStatusResponse defines the QueryInitiativesByStatusResponse message.
+message QueryInitiativesByStatusResponse {
+  repeated Initiative initiatives = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryInitiativesByTagRequest defines the QueryInitiativesByTagRequest message.
+message QueryInitiativesByTagRequest {
+  // tag is matched exactly against the initiative's own tags.
+  string tag = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+
+  // Same keys and semantics as QueryAllInitiativeRequest.sort_by.
+  string sort_by = 3;
+
+  // statuses keeps only the initiatives in one of these statuses. Empty
+  // keeps every status.
+  repeated InitiativeStatus statuses = 4;
+  // tiers keeps only the initiatives in one of these tiers. Empty keeps
+  // every tier.
+  repeated InitiativeTier tiers = 5;
+
+  // categories keeps only the initiatives in one of these categories. Empty
+  // keeps every category.
+  repeated InitiativeCategory categories = 6;
+}
+
+// QueryInitiativesByTagResponse defines the QueryInitiativesByTagResponse message.
+message QueryInitiativesByTagResponse {
+  repeated Initiative initiatives = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryProjectsByTagRequest defines the QueryProjectsByTagRequest message.
+message QueryProjectsByTagRequest {
+  // tag is matched exactly against the project's own tags.
+  string tag = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+
+  // Same keys and semantics as QueryAllProjectRequest.sort_by.
+  string sort_by = 3;
+
+  // statuses keeps only the projects in one of these statuses. Empty keeps
+  // every status.
+  repeated ProjectStatus statuses = 4;
+  // categories keeps only the projects whose category_name is one of these
+  // names. Empty keeps every category. A name that is not (or no longer) in
+  // params.project_categories is allowed: it matches the projects that still
+  // carry it.
+  repeated string categories = 5;
+
+  // origin keeps only permissionless projects, or only budget-backed ones.
+  // The default keeps both.
+  ProjectOriginFilter origin = 6;
+}
+
+// QueryProjectsByTagResponse defines the QueryProjectsByTagResponse message.
+message QueryProjectsByTagResponse {
+  repeated Project projects = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryProjectsByAdminRequest defines the QueryProjectsByAdminRequest message.
+message QueryProjectsByAdminRequest {
+  string admin = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+
+  // Same keys and semantics as QueryAllProjectRequest.sort_by.
+  string sort_by = 3;
+
+  // statuses keeps only the projects in one of these statuses. Empty keeps
+  // every status.
+  repeated ProjectStatus statuses = 4;
+
+  // invited lists the projects the member is invited to administer and has
+  // not accepted, in place of the ones they administer.
+  bool invited = 5;
+}
+
+// QueryProjectsByAdminResponse defines the QueryProjectsByAdminResponse message.
+message QueryProjectsByAdminResponse {
+  repeated Project projects = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryInitiativesOfferedToRequest defines the QueryInitiativesOfferedToRequest message.
+message QueryInitiativesOfferedToRequest {
+  string member = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+
+  // Same keys and semantics as QueryAllInitiativeRequest.sort_by.
+  string sort_by = 3;
+}
+
+// QueryInitiativesOfferedToResponse defines the QueryInitiativesOfferedToResponse message.
+message QueryInitiativesOfferedToResponse {
+  repeated Initiative initiatives = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryInitiativeBountiesByFunderRequest defines the QueryInitiativeBountiesByFunderRequest message.
+message QueryInitiativeBountiesByFunderRequest {
+  // funder is matched under every address the member has used.
+  string funder = 1;
+
+  // pagination is offset-based (next_key is an offset, not a store key);
+  // results come in initiative id order.
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// FundedInitiativeBounty is one funder's contribution to one initiative's bounty.
+message FundedInitiativeBounty {
+  uint64 initiative_id = 1;
+  InitiativeBountyReclaimStatus contribution = 2 [(gogoproto.nullable) = false];
+}
+
+// QueryInitiativeBountiesByFunderResponse defines the QueryInitiativeBountiesByFunderResponse message.
+message QueryInitiativeBountiesByFunderResponse {
+  repeated FundedInitiativeBounty bounties = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryInitiativeSponsorshipsBySponsorRequest defines the QueryInitiativeSponsorshipsBySponsorRequest message.
+message QueryInitiativeSponsorshipsBySponsorRequest {
+  // sponsor is a member (matched under every address the member has used)
+  // or a group policy address.
+  string sponsor = 1;
+
+  // pagination is offset-based (next_key is an offset, not a store key);
+  // results come in initiative id order.
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// SponsoredInitiative is one sponsor's contribution to one initiative's sponsorship.
+message SponsoredInitiative {
+  uint64 initiative_id = 1;
+  SponsorshipReclaimStatus contribution = 2 [(gogoproto.nullable) = false];
+}
+
+// QueryInitiativeSponsorshipsBySponsorResponse defines the QueryInitiativeSponsorshipsBySponsorResponse message.
+message QueryInitiativeSponsorshipsBySponsorResponse {
+  repeated SponsoredInitiative sponsorships = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryReviewBountiesByFunderRequest defines the QueryReviewBountiesByFunderRequest message.
+message QueryReviewBountiesByFunderRequest {
+  // funder is matched under every address the member has used.
+  string funder = 1;
+
+  // pagination is offset-based (next_key is an offset, not a store key);
+  // results come in initiative id order.
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// FundedReviewBounty is one funder's contribution to one initiative's review bounty.
+message FundedReviewBounty {
+  uint64 initiative_id = 1;
+  ReviewBountyReclaimStatus contribution = 2 [(gogoproto.nullable) = false];
+}
+
+// QueryReviewBountiesByFunderResponse defines the QueryReviewBountiesByFunderResponse message.
+message QueryReviewBountiesByFunderResponse {
+  repeated FundedReviewBounty bounties = 1 [(gogoproto.nullable) = false];
   cosmos.base.query.v1beta1.PageResponse pagination = 2;
 }
 
@@ -920,6 +1259,13 @@ message QueryAvailableInitiativesRequest {
 
   // Same keys and semantics as QueryAllInitiativeRequest.sort_by.
   string sort_by = 2;
+  // tiers keeps only the initiatives in one of these tiers. Empty keeps
+  // every tier.
+  repeated InitiativeTier tiers = 3;
+
+  // categories keeps only the initiatives in one of these categories. Empty
+  // keeps every category.
+  repeated InitiativeCategory categories = 4;
 }
 
 // QueryAvailableInitiativesResponse defines the QueryAvailableInitiativesResponse message.

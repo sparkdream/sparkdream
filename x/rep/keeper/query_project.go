@@ -18,11 +18,19 @@ func (q queryServer) ListProject(ctx context.Context, req *types.QueryAllProject
 		return nil, status.Error(codes.InvalidArgument, "invalid request")
 	}
 
-	// A sorted list can't page by store key (the sort order isn't the store
-	// order), so sort_by switches to collect-sort-offset pagination. The
-	// key-paginated path stays as-is for unsorted queries.
-	if req.SortBy != "" {
-		all, err := q.collectProjects(ctx, nil)
+	keep, err := projectFilter(req.Statuses, req.Categories, req.Origin)
+	if err != nil {
+		return nil, err
+	}
+	filtered := len(req.Statuses) > 0 || len(req.Categories) > 0 ||
+		req.Origin != types.ProjectOriginFilter_PROJECT_ORIGIN_FILTER_ANY
+
+	// A sorted or filtered list can't page by store key (the sort order
+	// isn't the store order, and a filter would leave pages short), so
+	// sort_by or any filter switches to collect-sort-offset pagination. The
+	// key-paginated path stays as-is for plain queries.
+	if req.SortBy != "" || filtered {
+		all, err := q.collectProjects(ctx, keep)
 		if err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}

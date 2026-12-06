@@ -834,7 +834,7 @@ func TestBackfillVerifiedInitiativeCounts(t *testing.T) {
 	sf := newSparkFixture(t)
 	k, ctx := sf.f.keeper, sf.f.ctx
 	projID, err := k.CreateProject(ctx, sf.creator, "Open", "D", []string{"tag"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical", math.ZeroInt(), math.ZeroInt(), true)
+		types.ProjectCategoryInfrastructure, "technical", math.ZeroInt(), math.ZeroInt(), true)
 	require.NoError(t, err)
 
 	oldKey := sdk.AccAddress([]byte("bf-assignee-old--"))

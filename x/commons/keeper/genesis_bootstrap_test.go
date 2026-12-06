@@ -385,9 +385,21 @@ func TestServiceControllerTestnetProposal(t *testing.T) {
 			if slices.Contains(keeper.SponsorshipMsgs, m) || (council && m == keeper.ProjectApprovalMsg) {
 				continue
 			}
+			// The v5 -> v6 migration adds the project management messages
+			// a body did not hold: all three for a council, the recovery
+			// one for a committee.
+			if m == keeper.ProjectRecoveryMsg || (council && slices.Contains(keeper.ProjectManagementMsgs, m)) {
+				continue
+			}
 			want = append(want, m)
 		}
-		require.ElementsMatch(t, want, msg.AllowedMessages, grant.Group)
+		// The proposal ran before the v5 -> v6 migration took away the
+		// entries a body cannot use (UnusableGrants), so it still carries
+		// them where the bootstrap no longer does.
+		got := slices.DeleteFunc(slices.Clone(msg.AllowedMessages), func(m string) bool {
+			return slices.Contains(keeper.UnusableGrants, keeper.UnusableGrant{Group: grant.Group, Msg: m})
+		})
+		require.ElementsMatch(t, want, got, grant.Group)
 	}
 	require.Len(t, policies, len(prop.Messages), "each message must name a different body")
 }

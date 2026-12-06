@@ -13,6 +13,7 @@ echo ""
 # ========================================================================
 BINARY="sparkdreamd"
 CHAIN_ID="sparkdream"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/initiative_offer.sh"
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 source "$SCRIPT_DIR/../lib/denoms.sh"
 source "$SCRIPT_DIR/../lib/ops_committee.sh"
@@ -781,6 +782,7 @@ for JUROR in "${JUROR_ACCOUNTS[@]}"; do
         --fees 5000${BOND_DENOM} \
         -y \
         --output json 2>&1)
+    accept_initiative_offer $INIT_ID $JUROR_ADDR
 
     TXHASH=$(echo "$TX_RES" | jq -r '.txhash')
     if [ -z "$TXHASH" ] || [ "$TXHASH" == "null" ]; then

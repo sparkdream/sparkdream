@@ -119,42 +119,20 @@ func TestRandomTags_EachElementIsValidTag(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// randomProjectCategory
+// otherThan
 // ---------------------------------------------------------------------------
 
-func TestRandomProjectCategory_ReturnsValidCategory(t *testing.T) {
-	valid := map[types.ProjectCategory]bool{
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE: true,
-		types.ProjectCategory_PROJECT_CATEGORY_ECOSYSTEM:      true,
-		types.ProjectCategory_PROJECT_CATEGORY_RESEARCH:       true,
-		types.ProjectCategory_PROJECT_CATEGORY_CREATIVE:       true,
-	}
-
+func TestOtherThan(t *testing.T) {
 	r := newDeterministicRand(55)
-	for i := 0; i < 200; i++ {
-		cat := randomProjectCategory(r)
-		if !valid[cat] {
-			t.Errorf("iteration %d: unexpected project category %v", i, cat)
+	pool := []string{"technical", "ecosystem", "commons"}
+	for i := 0; i < 50; i++ {
+		got := otherThan(r, pool, "technical")
+		if got != "ecosystem" && got != "commons" {
+			t.Errorf("iteration %d: unexpected pick %q", i, got)
 		}
 	}
-}
-
-func TestRandomProjectCategory_AllValuesReachable(t *testing.T) {
-	seen := make(map[types.ProjectCategory]int)
-	r := newDeterministicRand(101)
-	for i := 0; i < 10_000; i++ {
-		seen[randomProjectCategory(r)]++
-	}
-
-	for _, cat := range []types.ProjectCategory{
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE,
-		types.ProjectCategory_PROJECT_CATEGORY_ECOSYSTEM,
-		types.ProjectCategory_PROJECT_CATEGORY_RESEARCH,
-		types.ProjectCategory_PROJECT_CATEGORY_CREATIVE,
-	} {
-		if seen[cat] == 0 {
-			t.Errorf("project category %v was never produced", cat)
-		}
+	if got := otherThan(r, []string{"technical"}, "technical"); got != "" {
+		t.Errorf("expected no pick, got %q", got)
 	}
 }
 
@@ -650,9 +628,6 @@ func TestRandomFunctions_AreDeterministic(t *testing.T) {
 	r1 = newDeterministicRand(seed)
 	r2 = newDeterministicRand(seed)
 	for i := 0; i < 100; i++ {
-		if randomProjectCategory(r1) != randomProjectCategory(r2) {
-			t.Errorf("randomProjectCategory not deterministic at iteration %d", i)
-		}
 		if randomInitiativeTier(r1) != randomInitiativeTier(r2) {
 			t.Errorf("randomInitiativeTier not deterministic at iteration %d", i)
 		}

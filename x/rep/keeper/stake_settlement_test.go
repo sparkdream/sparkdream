@@ -39,7 +39,7 @@ func newActiveInitiative(t *testing.T, f *fixture, creator sdk.AccAddress, seed 
 	k := f.keeper
 	projectID, err := k.CreateProject(
 		f.ctx, creator, "P"+seed, "Desc", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100000), math.NewInt(1000), false,
 	)
 	require.NoError(t, err)
@@ -418,7 +418,7 @@ func TestSettlement_FrozenProjectStopsAccruing(t *testing.T) {
 
 	projectID, err := k.CreateProject(
 		f.ctx, creator, "FrozenProj", "Desc", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100000), math.NewInt(1000), false,
 	)
 	require.NoError(t, err)
@@ -573,7 +573,7 @@ func TestSettlement_TerminalProjectRejectsNewStakes(t *testing.T) {
 	// PROPOSED projects accept early-conviction stakes.
 	proposedID, err := k.CreateProject(
 		f.ctx, creator, "PtrmProp", "Desc", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100000), math.NewInt(1000), false,
 	)
 	require.NoError(t, err)
@@ -601,7 +601,7 @@ func TestSettlement_ApprovalRebasesProposedStakeDebts(t *testing.T) {
 
 	proposedID, err := k.CreateProject(
 		f.ctx, creator, "PaprProp", "Desc", []string{"tag1"},
-		types.ProjectCategory_PROJECT_CATEGORY_INFRASTRUCTURE, "technical",
+		types.ProjectCategoryInfrastructure, "technical",
 		math.NewInt(100000), math.NewInt(1000), false,
 	)
 	require.NoError(t, err)

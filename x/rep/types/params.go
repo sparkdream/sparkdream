@@ -377,6 +377,8 @@ func DefaultParams() Params {
 		ContentRepPerDreamPerEpoch:     DefaultContentRepPerDreamPerEpoch,
 		MaxContentRepPerAuthorPerEpoch: DefaultMaxContentRepPerAuthorPerEpoch,
 		ContentRepMinAuthorBond:        DefaultContentRepMinAuthorBond,
+		// The categories a project may carry (project_fields.go).
+		ProjectCategories: DefaultProjectCategories(),
 		// What a NEW or PROVISIONAL staker adds to external conviction; 1
 		// (no discount) in the test build.
 		NewMemberExternalConvictionWeight:         getNewMemberExternalConvictionWeight(),
@@ -685,6 +687,9 @@ func (p Params) Validate() error {
 	}
 	if err := ValidateContentRepParams(p.ContentRepPerDreamPerEpoch, p.MaxContentRepPerAuthorPerEpoch,
 		p.ContentRepMinAuthorBond); err != nil {
+		return err
+	}
+	if err := ValidateProjectCategories(p.ProjectCategories); err != nil {
 		return err
 	}
 	if p.MaxCuratorRewardPool.IsNil() || p.MaxCuratorRewardPool.IsNegative() {

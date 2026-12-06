@@ -29,24 +29,21 @@ func (k msgServer) UnassignInitiative(ctx context.Context, msg *types.MsgUnassig
 		return nil, errorsmod.Wrap(err, "failed to get initiative")
 	}
 
-	// The signer is the party being unassigned. Only the assignee holds an
-	// assignment today — Initiative.Apprentice is declared but no message ever
-	// populates it, so there is no second holder to disambiguate between. If
-	// apprentice pairing is wired up later, this is where the signer would
-	// select which of the two assignments is being released, and clearing an
-	// apprentice would leave the status at ASSIGNED rather than reopening.
+	// The signer is the party being unassigned, or the Operations Committee
+	// of the council the project answers to, which can force a release.
 	forced := !k.Keeper.CanActAs(ctx, msg.Creator, initiative.Assignee)
 	if forced {
-		// The committee path is closed to session keys (see opsStanding).
+		// The committee path is closed to session keys (see projectOpsStanding).
 		if sessionDelegated(ctx) {
 			return nil, errorsmod.Wrap(types.ErrUnauthorized, "a session key cannot act with operations committee standing")
 		}
-		isOps, opsErr := k.Keeper.commonsKeeper.IsCommitteeMember(ctx, sdk.AccAddress(creatorBytes), "commons", "operations")
-		if opsErr != nil {
-			return nil, errorsmod.Wrap(opsErr, "failed to check operations committee membership")
+		project, err := k.Keeper.GetProject(ctx, initiative.ProjectId)
+		if err != nil {
+			return nil, errorsmod.Wrap(err, "failed to get parent project")
 		}
-		if !isOps {
-			return nil, errorsmod.Wrap(types.ErrUnauthorized, "only the assignee or the operations committee may unassign an initiative")
+		if !k.Keeper.projectOpsStanding(ctx, sdk.AccAddress(creatorBytes), project) {
+			return nil, errorsmod.Wrap(types.ErrUnauthorized,
+				"only the assignee or the operations committee of the project's council may unassign an initiative")
 		}
 	}
 
