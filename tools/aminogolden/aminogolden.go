@@ -58,6 +58,9 @@ var extraMsgs = map[protoreflect.FullName]bool{
 	"cosmos.gov.v1.MsgSubmitProposal":           true,
 	"cosmos.upgrade.v1beta1.MsgSoftwareUpgrade": true,
 	"cosmos.upgrade.v1beta1.MsgCancelUpgrade":   true,
+	// cosmjs and Telescope both derive "cosmos-sdk/MsgWithdrawValidatorCommission"
+	// for this one; the chain's name is "cosmos-sdk/MsgWithdrawValCommission".
+	"cosmos.distribution.v1beta1.MsgWithdrawValidatorCommission": true,
 }
 
 // Init loads the merged proto registry. The caller's binary must link every
