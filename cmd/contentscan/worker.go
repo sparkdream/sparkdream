@@ -52,6 +52,9 @@ type Worker struct {
 	storageBackends []string
 	// flags holds, by sha256, the x/storage flags not yet seen on chain.
 	flags map[string]*pendingFlag
+	// rescans holds the addresses the site asked to have checked again
+	// (rescan.go); nil when the endpoint is off.
+	rescans *rescanQueue
 }
 
 // loadDone rebuilds the done-set from the worker's own feed and its state
@@ -172,6 +175,14 @@ func (w *Worker) poll(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("latest height: %w", err)
 	}
+	// An address asked for again is judged afresh if the chain still shows it.
+	if w.rescans != nil {
+		for _, u := range w.rescans.drain() {
+			k := subject{kind: kindURI, uri: u}.key()
+			delete(w.done, k)
+			delete(w.skip, k)
+		}
+	}
 	queue, err := w.collect(ctx)
 	if err != nil {
 		return err
@@ -211,7 +222,11 @@ func (w *Worker) poll(ctx context.Context) error {
 		}
 		signed, err := contentscan.Sign(a, w.key)
 		if err != nil {
-			return err
+			// One verdict that cannot be signed must not end the pass: the
+			// rest of the queue would never be judged and the manifest
+			// never written, on every poll.
+			log.Printf("contentscan: %s %s: %v", s.kind, firstNonEmpty(s.record, s.uri), err)
+			continue
 		}
 		atts = append(atts, signed)
 		flags = append(flags, flagJob{s, signed})
@@ -345,7 +360,7 @@ func (w *Worker) judge(ctx context.Context, s subject, height int64) (contentsca
 		return a, nil, err
 
 	default: // kindURI
-		target, contentAddressed := w.cfg.resolveURI(s.uri)
+		target, _ := w.cfg.resolveURI(s.uri)
 		if target == "" {
 			return a, nil, fmt.Errorf("unsupported URI scheme")
 		}
@@ -356,10 +371,11 @@ func (w *Worker) judge(ctx context.Context, s subject, height int64) (contentsca
 		a.Subject.Record = "" // a URI verdict is keyed by URI and bytes, wherever it appears
 		a.Subject.URI = s.uri
 		a.Subject.SHA256 = contentscan.SHA256Hex(data)
-		if !contentAddressed {
-			// The same URL can serve different bytes later (§4.1).
-			a.ExpiresAt = a.IssuedAt.Add(w.cfg.URITTL).Truncate(time.Second)
-		}
+		// Every plain-URI verdict expires (§4.1), an ipfs:// or ar:// one
+		// too: the bytes come from a gateway and are not checked against
+		// the id here, so the same address can be answered differently
+		// later. Without an expiry the attestation does not validate.
+		a.ExpiresAt = a.IssuedAt.Add(w.cfg.URITTL).Truncate(time.Second)
 		blobs, err := blobsOf(data, w.cfg.MaxFetchBytes)
 		if err != nil {
 			return a, nil, err

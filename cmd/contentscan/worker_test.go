@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -199,5 +200,58 @@ func TestResolveURI(t *testing.T) {
 		if got != c.want || ca != c.ca {
 			t.Errorf("%s: got %s %v", c.in, got, ca)
 		}
+	}
+}
+
+// A content-addressed URI gets an expiring verdict like any other plain URI
+// (2026-12-08: an ar:// cover that fetched was left without expires_at, Sign
+// refused it and ended the pass, so a scanner on an empty volume never wrote
+// its manifest).
+func TestWorkerPollContentAddressedURI(t *testing.T) {
+	chain := &fakeChain{routes: map[string]string{
+		"/cosmos/base/tendermint/v1beta1/blocks/latest":    `{"block":{"header":{"height":"700"}}}`,
+		"/sparkdream/blog/v1/list_post":                    `{"post":[]}`,
+		"/sparkdream/forum/v1/post":                        `{"post":[]}`,
+		"/sparkdream/federation/v1/list_federated_content": `{"content":[]}`,
+		"/sparkdream/collect/v1/public_collections":        `{"collections":[{"id":"4","cover_uri":"ar://phoenixcover"}]}`,
+		"/sparkdream/collect/v1/items/4":                   `{"items":[]}`,
+	}}
+	key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, 32))
+	dir := t.TempDir()
+	feed, err := contentscan.OpenFeed(filepath.Join(dir, "feed"), "sprkdrm1zenith", b64(key.Public().(ed25519.PublicKey)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	w := &Worker{
+		cfg: Config{ChainID: "sparkdream-1", URITTL: 720 * time.Hour, CheckpointEvery: 600, MaxFetchBytes: 1 << 20,
+			StateFile: filepath.Join(dir, "state.json"),
+			Gateways:  map[string]string{"CONTENT_TYPE_ARWEAVE": "https://ar.example/{id}"}},
+		chain: chain, feed: feed, key: key, operator: "sprkdrm1zenith",
+		now:  func() time.Time { return now },
+		done: map[string]time.Time{},
+		detector: contentscan.Detector{
+			Classifier: classifierFunc(func(b contentscan.Blob) map[string]float64 { return map[string]float64{"sexual": 0.1} }),
+			Ruleset:    contentscan.Ruleset{Version: "test", Thresholds: map[string]float64{"sexual": 0.8, "minor": 0.6}},
+		},
+		fetch: func(_ context.Context, u string) ([]byte, error) {
+			if u == "https://ar.example/phoenixcover" {
+				return []byte("\x89PNG\r\n\x1a\nphoenix"), nil
+			}
+			return nil, fmt.Errorf("unexpected fetch %s", u)
+		},
+	}
+	if err := w.poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	atts, err := contentscan.ReadSegments(filepath.Join(dir, "feed", "segments"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(atts) != 1 || atts[0].Subject.URI != "ar://phoenixcover" || !atts[0].ExpiresAt.Equal(now.Add(720*time.Hour)) {
+		t.Fatalf("want one expiring verdict for the ar:// cover, got %+v", atts)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "feed", "manifest.json")); err != nil {
+		t.Fatalf("the pass must end with a manifest: %v", err)
 	}
 }

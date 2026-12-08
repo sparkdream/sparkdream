@@ -156,16 +156,17 @@ func precheckHandler(det contentscan.Detector, token string, maxBytes int64) htt
 	})
 }
 
-// serveFeed runs the feed server until ctx ends, with the pre-check endpoint
-// beside it when precheck is not nil. A server that cannot start stops the
-// worker: a feed nobody can read earns no clean verdicts.
-func serveFeed(ctx context.Context, addr, dir string, precheck http.Handler) {
+// serveFeed runs the feed server until ctx ends, with the token-guarded
+// endpoints in extra (path -> handler: the pre-check and the rescan request)
+// beside it. A server that cannot start stops the worker: a feed nobody can
+// read earns no clean verdicts.
+func serveFeed(ctx context.Context, addr, dir string, extra map[string]http.Handler) {
 	handler := feedHandler(dir)
-	if precheck != nil {
+	if len(extra) > 0 {
 		feed := handler
 		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == precheckPath {
-				precheck.ServeHTTP(w, r)
+			if h, ok := extra[r.URL.Path]; ok {
+				h.ServeHTTP(w, r)
 				return
 			}
 			feed.ServeHTTP(w, r)

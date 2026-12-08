@@ -114,6 +114,46 @@ type fedContent struct {
 	ID         string      `json:"id"`
 	Body       string      `json:"body"`
 	MediaFlags json.Number `json:"media_flags"`
+	Status     string      `json:"status"`
+	// ProtocolMetadata is the bridge's JSON about the source post (base64 in
+	// LCD responses), which lists the post's attachments.
+	ProtocolMetadata string `json:"protocol_metadata"`
+}
+
+// fedAttachmentURIs returns the image attachments a federated record links:
+// the bridge records a link only for a file whose bytes it hashed
+// (cmd/sdapbridge attachmentMeta). Video and audio are left out, since no
+// worker can judge them and each try would download the file. A record
+// hidden or rejected on chain shows nothing, so its files are not fetched.
+func fedAttachmentURIs(c fedContent) []string {
+	switch c.Status {
+	case "FEDERATED_CONTENT_STATUS_HIDDEN", "FEDERATED_CONTENT_STATUS_REJECTED":
+		return nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(c.ProtocolMetadata)
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	var meta struct {
+		Attachments []struct {
+			URL       string `json:"url"`
+			MediaType string `json:"media_type"`
+		} `json:"attachments"`
+	}
+	if json.Unmarshal(raw, &meta) != nil {
+		return nil
+	}
+	var out []string
+	for _, a := range meta.Attachments {
+		if !strings.HasPrefix(a.URL, "https://") && !strings.HasPrefix(a.URL, "http://") {
+			continue
+		}
+		if a.MediaType != "" && !strings.HasPrefix(a.MediaType, "image/") {
+			continue
+		}
+		out = append(out, a.URL)
+	}
+	return out
 }
 
 type collectItem struct {
@@ -251,6 +291,10 @@ func (w *Worker) collect(ctx context.Context) ([]subject, error) {
 			} else {
 				addURLs(c.Body)
 			}
+			// The source post's images, each its own URI subject.
+			for _, u := range fedAttachmentURIs(c) {
+				out = append(out, subject{kind: kindURI, record: "federation/content/" + c.ID, uri: u})
+			}
 		}
 		return len(resp.Content), nil
 	}); err != nil {
@@ -296,6 +340,10 @@ func (w *Worker) collect(ctx context.Context) ([]subject, error) {
 		}); err != nil {
 			return nil, fmt.Errorf("items of collection %s: %w", id, err)
 		}
+	}
+	// x/artifact: the media of classes, tokens and editions.
+	if w.cfg.Artifacts {
+		out = append(out, w.collectArtifacts(ctx)...)
 	}
 	// x/storage requests waiting for a permanent copy.
 	if w.cfg.Storage {

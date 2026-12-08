@@ -1230,7 +1230,7 @@ Every metadata string (class `name`, `symbol`, `description`, `uri`, `uri_hash`,
 **Media labels.** Class, token and edition carry `media_flags` and `media_rules_version`, computed on every write and recomputed for every imported record in `InitGenesis` (the file's labels are never trusted). `MEDIA_FLAG_EXTERNAL_URI` is set when `uri` is set, or, for a class, when `token_uri_base` is set. `INLINE_DATA` can never occur, because data URIs are rejected.
 - The labelling helpers are **new code**: `LabelNftClass` / `LabelNftToken`. Put them in `x/common/types/media_labels.go` beside `LabelBody`, or keep them in `x/artifact/keeper/media_labels.go` as collect keeps its private `applyItemMediaLabels`.
 - NFT records belong in the **URI-only, not-withheld** category of [content-scanning.md](content-scanning.md) §3, like collect items. On-chain text is always returned; clients follow §6 (fetch media only after a clean scanner verdict).
-- When implemented, add `x/artifact` `Class` and `Token` rows to the content-scanning §3.1 table.
+- The reference scanner lists these addresses itself (`cmd/contentscan/artifacts.go`, content-scanning §5.1). A client may also treat an `ar://` address as cleared when it is the permanent copy x/storage records for the file `uri_hash` names: a copy is made only of a scanned file. A held or removed verdict for the address still wins.
 - Do **not** add NFT kinds to `sparkdream.common.v1.ContentType`. That enum describes body *encodings* (TEXT, GZIP, IPFS…), not record kinds. Scanners identify NFT records by module and `HideTargetKind`.
 
 ### 7.10. Content License

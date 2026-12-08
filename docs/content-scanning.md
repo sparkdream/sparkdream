@@ -64,6 +64,7 @@ enum MediaFlag {
 | collect `Item` | `image_uri` set, `reference_type` is `LINK` or `NFT` | `EXTERNAL_URI` |
 | collect `Collection` | `cover_uri` set | `EXTERNAL_URI` |
 | federation `FederatedContent` | `body` scanned as text; `content_uri` set | `INLINE_DATA` / `EXTERNAL_URI` |
+| artifact `Class`, `Token`, `Edition` | `uri` set, or a class's `token_uri_base` set | `EXTERNAL_URI` |
 
 URLs inside text bodies (for example `<img src="https://...">` in HTML) are **not** labelled. The chain does not look for them. Clients treat every external URL in a rendered body as unchecked until it has a verdict (§6).
 
@@ -193,11 +194,13 @@ When workers disagree (removed against clean), removed wins and the conflict is 
 
 ### 5.1. What a worker does
 
-1. Follows blocks and indexes every record with `media_flags != 0`, plus external URLs found in rendered text bodies.
+1. Follows blocks and indexes every record with `media_flags != 0`, plus external URLs found in rendered text bodies. For x/artifact that is the `uri` of every class, token and edition that is not withheld: what a token's viewers are shown (`displayed_metadata`) as well as what is stored, and `token_uri_base` plus the token id for a token with no media of its own. Each is a plain URI subject, so the verdict is about the address and the bytes fetched; a client shows the image only if those bytes are also the file the record's `uri_hash` names, when it names one.
 2. Fetches the material: flagged bodies through the body queries, off-chain references through storage gateways, external URIs over HTTP.
 3. Decompresses, decodes and hashes it in a sandbox. Data URIs are extracted from the text after the same normalisation as the chain's rule (§3.2), so entity-encoded or line-wrapped payloads are decoded too. A blob is classified by its bytes, not its declared type: a browser picks the image decoder by sniffing, so `data:text/plain;base64,<png>` is still an image. The worker sniffs every decoded payload and judges it as media when either the declared or the sniffed type is media (`EffectiveMediaType`). A decoded payload that holds data URIs of its own (an HTML or SVG document) is extracted recursively, three levels deep; markers past that depth count as unextracted (step 4). Sniffing never yields SVG (`http.DetectContentType` has no SVG pattern, as the MIME sniffing standard has none), so an SVG declared as text is judged as text; that is not a bypass, because browsers equally refuse to render SVG in `<img>` without the `image/svg+xml` type, while an SVG declared as such is media, and raster data URIs nested in a text-declared SVG are still extracted and judged. `TestSVGSniffAssumption` in `tools/contentscan` pins this. Fetched bytes are different: there the type that decides is the host's, which the worker does not see, so a fetched document whose root element is `svg` (`IsSVG`) is named `image/svg+xml` whatever it sniffs as, and refused (§5.2).
 4. Runs detection (§5.2) and signs a verdict. **A worker never signs a verdict for a body it could not fully extract**: if any data-URI payload fails to decode, or fewer blobs come out than the chain's rule counts data URIs, it signs nothing (`ErrIncompleteExtraction`) and the subject stays unchecked. Judging only what decoded would sign "clean" for media nobody looked at, and every worker running the same code would agree, so the quorum would too.
-5. Appends the verdict to its feed, and periodically posts a checkpoint onchain (§8.2).
+5. Appends the verdict to its feed, and periodically posts a checkpoint onchain (§8.2). For x/federation it is also the image attachments a record lists in `protocol_metadata.attachments` (the bridge links only a file whose bytes it hashed under `ap-canonical-v2`): each is a URI subject, video and audio are left out, and a `HIDDEN` or `REJECTED` record's files are not fetched. A client shows such an image only as bytes that hash to the attachment's `digest`.
+
+**Rescan requests.** The file at an `http(s)` address can change, and its verdict lasts `CS_URI_TTL`; the worker looks again shortly before it lapses. A worker that serves the pre-check (`CS_PRECHECK_TOKEN`) also takes `POST /rescan` with the same token and `{"uri": "https://..."}`, so the operator's site can pass on a reader's request for an earlier look. A request only makes the worker forget that it judged the address: the address is fetched on the next poll only if a record on chain still shows it, so the endpoint cannot point the worker at anything else. One address is taken at most every 30 minutes, and addresses that name their bytes (`ipfs://`, `ar://`) are refused. The new verdict is later than the old one, so it replaces it for clients (§4.4). Only the worker that was asked looks again: with a quorum above one, a changed file stays unchecked until the other workers' own rescans.
 
 A worker reads only public data and serves no reader traffic. It can run on a personal machine, a server or decentralized compute (Akash). Where it runs is a deployment choice; what it publishes and how its verdicts combine is protocol.
 
@@ -425,6 +428,9 @@ Open:
 | `content-scanner` type, quorum, checkpoints, liveness | `x/service/types/genesis.go` (seed), `x/service/keeper/checkpoints.go`, `msg_server_submit_checkpoint.go`, `query_checkpoint*.go` |
 | Verdict format, combine rule, feed, metadata, fetch guard, detection | [tools/contentscan](../tools/contentscan) |
 | Permanent-copy requests: storage subjects, file profile, flags | `cmd/contentscan/storage.go`, [tools/fileprofile](../tools/fileprofile) (`contentscan.FileProfile`), `contentscan.AttestationHash` |
+| x/artifact media addresses as URI subjects (`CS_ARTIFACTS`, default on) | `cmd/contentscan/artifacts.go` |
+| Federated posts' image attachments as URI subjects | `cmd/contentscan/sources.go` (`fedAttachmentURIs`) |
+| Rescan requests (`POST /rescan`) | `cmd/contentscan/rescan.go` |
 | Reference worker | [cmd/contentscan](../cmd/contentscan) (shipped in the `sparkdreamnft/sdap` image: `docker run … sdap:<ver> contentscan`) |
 | Built-in image-safety model (ViT inference, image decoding, views) | [tools/contentscan/vision](../tools/contentscan/vision); weights pinned in [Dockerfile-sdap](../deploy/docker/Dockerfile-sdap) |
 | Verifier compatibility (withheld federated bodies) | `cmd/sdapverify` reads `federated_content_body` for labelled rows |

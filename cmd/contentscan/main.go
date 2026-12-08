@@ -43,6 +43,11 @@
 //	                      with "Authorization: Bearer <token>" and gets the
 //	                      verdict this worker would give them, before it
 //	                      stores them. At least 32 characters.
+//	                      The same token turns on POST /rescan, where the
+//	                      site asks for an http(s) address a record on chain
+//	                      shows to be checked again before its verdict
+//	                      lapses ({"uri": "https://..."}; one address at
+//	                      most every 30 minutes).
 //	CS_PRECHECK_MAX_BYTES largest pre-check body (default 4 MiB)
 //	CS_STATE_FILE         private state file (default ./contentscan-state.json)
 //	CS_TAKEDOWN_LIST      takedown hash list (takedown-hashes.json or hex lines)
@@ -61,6 +66,8 @@
 //	CS_IPFS_GATEWAY / CS_ARWEAVE_GATEWAY / CS_FILECOIN_GATEWAY / CS_JACKAL_GATEWAY
 //	                      URL templates with {id}
 //	CS_URI_TTL            lifetime of plain-URI verdicts (default 720h)
+//	CS_ARTIFACTS          scan the media addresses of x/artifact classes, tokens
+//	                      and editions (default true)
 //	CS_STORAGE            scan x/storage permanent-copy requests and flag removed
 //	                      hashes there (default true; needs MsgFlagRemoved in the
 //	                      worker's session key, and the scanner approved in x/storage)
@@ -125,6 +132,8 @@ type Config struct {
 	MaxFetchBytes   int64
 	Proxy           string
 	AllowPrivate    bool
+	// Artifacts: scan the media addresses of x/artifact.
+	Artifacts bool
 	// Storage: scan x/storage requests and flag removed hashes there.
 	Storage bool
 }
@@ -201,6 +210,7 @@ func loadConfig() (Config, error) {
 		MaxFetchBytes:   envInt("CS_MAX_FETCH_BYTES", 16<<20),
 		Proxy:           os.Getenv("CS_PROXY"),
 		AllowPrivate:    env("CS_ALLOW_PRIVATE", "") == "true",
+		Artifacts:       env("CS_ARTIFACTS", "true") == "true",
 		Storage:         env("CS_STORAGE", "true") == "true",
 	}
 	if v := os.Getenv("CS_MODELS"); v != "" {
@@ -404,12 +414,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if cfg.Listen != "" {
-		var precheck http.Handler
+		extra := map[string]http.Handler{}
 		if cfg.PrecheckToken != "" {
-			precheck = precheckHandler(w.detector, cfg.PrecheckToken, cfg.PrecheckMax)
-			log.Printf("contentscan: pre-checks on %s%s", cfg.Listen, precheckPath)
+			extra[precheckPath] = precheckHandler(w.detector, cfg.PrecheckToken, cfg.PrecheckMax)
+			w.rescans = newRescanQueue(time.Now)
+			extra[rescanPath] = rescanHandler(w.rescans, cfg.PrecheckToken)
+			log.Printf("contentscan: pre-checks on %s%s, rescan requests on %s%s", cfg.Listen, precheckPath, cfg.Listen, rescanPath)
 		}
-		go serveFeed(ctx, cfg.Listen, cfg.FeedDir, precheck)
+		go serveFeed(ctx, cfg.Listen, cfg.FeedDir, extra)
 	}
 	log.Printf("contentscan: worker %s scanning %s every %s", w.operator, cfg.LCD, cfg.Poll)
 	for {
