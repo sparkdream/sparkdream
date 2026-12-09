@@ -20,7 +20,7 @@ func SimulateMsgListUnits(ak types.AuthKeeper, bk types.BankKeeper, k keeper.Kee
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgListUnits{}
 		c, b, holder, ok := randomBalance(r, ctx, k, accs, func(c types.Class, b types.Balance) bool {
-			return c.Flags.Transferable && c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && b.Amount > 0
+			return c.Flags.Transferable && b.Amount > 0
 		})
 		if !ok {
 			return noop(msg, "no listable units")

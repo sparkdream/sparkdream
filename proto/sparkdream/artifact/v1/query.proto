@@ -94,16 +94,6 @@ service Query {
     option (google.api.http).get = "/sparkdream/artifact/v1/pending_class_owner/{class_id}";
   }
 
-  // HideRecord returns one hide record.
-  rpc HideRecord(QueryHideRecordRequest) returns (QueryHideRecordResponse) {
-    option (google.api.http).get = "/sparkdream/artifact/v1/hide_record/{hide_id}";
-  }
-
-  // HideRecordsByTarget lists every hide record for a class (token_id 0) or token.
-  rpc HideRecordsByTarget(QueryHideRecordsByTargetRequest) returns (QueryHideRecordsByTargetResponse) {
-    option (google.api.http).get = "/sparkdream/artifact/v1/hide_records_by_target/{class_id}/{token_id}";
-  }
-
   // MediaProposals lists the open media proposals of a token.
   rpc MediaProposals(QueryMediaProposalsRequest) returns (QueryMediaProposalsResponse) {
     option (google.api.http).get = "/sparkdream/artifact/v1/media_proposals/{class_id}/{token_id}";
@@ -225,6 +215,32 @@ service Query {
   rpc NextClassId(QueryNextClassIdRequest) returns (QueryNextClassIdResponse) {
     option (google.api.http).get = "/sparkdream/artifact/v1/next_class_id";
   }
+
+  // Inscription shows one inscription record (never its bytes).
+  rpc Inscription(QueryInscriptionRequest) returns (QueryInscriptionResponse) {
+    option (google.api.http).get = "/sparkdream/artifact/v1/inscription/{id}";
+  }
+
+  // InscriptionBody returns an inscription's bytes. A node whose operator
+  // lists the file's hash for takedown answers withheld instead.
+  rpc InscriptionBody(QueryInscriptionBodyRequest) returns (QueryInscriptionBodyResponse) {
+    option (google.api.http).get = "/sparkdream/artifact/v1/inscription_body/{id}";
+  }
+
+  // InscriptionByHash finds the inscription of a file by its SHA-256.
+  rpc InscriptionByHash(QueryInscriptionByHashRequest) returns (QueryInscriptionByHashResponse) {
+    option (google.api.http).get = "/sparkdream/artifact/v1/inscription_by_hash/{hash}";
+  }
+
+  // InscriptionsByInscriber lists an address's inscriptions.
+  rpc InscriptionsByInscriber(QueryInscriptionsByInscriberRequest) returns (QueryInscriptionsByInscriberResponse) {
+    option (google.api.http).get = "/sparkdream/artifact/v1/inscriptions_by_inscriber/{inscriber}";
+  }
+
+  // Inscriptions lists every inscription record.
+  rpc Inscriptions(QueryInscriptionsRequest) returns (QueryInscriptionsResponse) {
+    option (google.api.http).get = "/sparkdream/artifact/v1/inscriptions";
+  }
 }
 
 // QueryParamsRequest is request type for the Query/Params RPC method.
@@ -239,24 +255,25 @@ message QueryParamsResponse {
   ];
 }
 
-// ClassView is a class as served to clients. When withheld is true the
-// content fields have been blanked because the class is hidden.
+// ClassView is a class as served to clients.
 message ClassView {
   Class class = 1 [(gogoproto.nullable) = false];
-  bool withheld = 2;
+  // 2 said the class was hidden; nothing hides one any more.
+  reserved 2;
+  reserved "withheld";
 }
 
-// TokenView is a token as served to clients. When withheld is true the
-// metadata has been blanked because the token or its class is hidden.
+// TokenView is a token as served to clients.
 message TokenView {
   Token token = 1 [(gogoproto.nullable) = false];
-  bool withheld = 2;
+  // 2 and 4 said the token or its class was hidden; nothing hides one any
+  // more.
+  reserved 2, 4;
+  reserved "withheld", "class_status";
   string metadata_hash = 3;
-  ContentStatus class_status = 4;
 
   // What clients should show: the holder's displayed media version, the
   // renderer output, the schedule stage in effect, or the stored metadata.
-  // Blank when withheld.
   TokenMetadata displayed_metadata = 5 [(gogoproto.nullable) = false];
 
   // "stored" | "schedule" | "media_version" | "renderer" | "unrevealed".
@@ -295,10 +312,12 @@ message InboxItem {
   int64 created_at = 6;
   int64 expires_at = 7;
 
-  // Metadata the recipient will receive (blanked when withheld).
+  // Metadata the recipient will receive.
   TokenMetadata metadata = 8 [(gogoproto.nullable) = false];
   string metadata_hash = 9;
-  bool withheld = 10;
+  // 10 said the item's class or token was hidden.
+  reserved 10;
+  reserved "withheld";
 
   // Unit items (kind UNIT_*): class_id is 0 and token_id the pending id,
   // which is the ref to accept, reject or cancel; these name the edition.
@@ -491,29 +510,6 @@ message QueryPendingClassOwnerResponse {
   PendingClassOwner pending = 1 [(gogoproto.nullable) = false];
 }
 
-// QueryHideRecordRequest defines the QueryHideRecordRequest message.
-message QueryHideRecordRequest {
-  uint64 hide_id = 1;
-}
-
-// QueryHideRecordResponse defines the QueryHideRecordResponse message.
-message QueryHideRecordResponse {
-  HideRecord record = 1 [(gogoproto.nullable) = false];
-}
-
-// QueryHideRecordsByTargetRequest defines the QueryHideRecordsByTargetRequest message.
-message QueryHideRecordsByTargetRequest {
-  uint64 class_id = 1;
-
-  // 0 = the class itself.
-  uint64 token_id = 2;
-}
-
-// QueryHideRecordsByTargetResponse defines the QueryHideRecordsByTargetResponse message.
-message QueryHideRecordsByTargetResponse {
-  repeated HideRecord records = 1 [(gogoproto.nullable) = false];
-}
-
 // QueryPublicMintQuoteRequest defines the QueryPublicMintQuoteRequest message.
 message QueryPublicMintQuoteRequest {
   uint64 class_id = 1;
@@ -559,14 +555,14 @@ message QueryMediaProposalsResponse {
   repeated MediaProposal proposals = 1 [(gogoproto.nullable) = false];
 }
 
-// EditionView is an edition as served to clients. When withheld is true the
-// metadata and claim scope are blanked because the edition or its class is
-// hidden.
+// EditionView is an edition as served to clients.
 message EditionView {
   Edition edition = 1 [(gogoproto.nullable) = false];
-  bool withheld = 2;
+  // 2 and 4 said the edition or its class was hidden; nothing hides one any
+  // more.
+  reserved 2, 4;
+  reserved "withheld", "class_status";
   string metadata_hash = 3;
-  ContentStatus class_status = 4;
 }
 
 // BalanceView is a balance with what its holder could claim now.
@@ -744,7 +740,7 @@ message QueryHarbergerQuoteResponse {
   bool foreclosed = 4;
 
   // false while the token cannot be bought (a zero price inside the grace
-  // period, or a hidden token or class).
+  // period).
   bool for_sale = 5;
 }
 
@@ -840,4 +836,65 @@ message QueryNextClassIdRequest {}
 // QueryNextClassIdResponse defines the QueryNextClassIdResponse message.
 message QueryNextClassIdResponse {
   uint64 next_class_id = 1;
+}
+
+// QueryInscriptionRequest defines the QueryInscriptionRequest message.
+message QueryInscriptionRequest {
+  uint64 id = 1;
+}
+
+// QueryInscriptionResponse defines the QueryInscriptionResponse message.
+message QueryInscriptionResponse {
+  Inscription inscription = 1 [(gogoproto.nullable) = false];
+}
+
+// QueryInscriptionBodyRequest defines the QueryInscriptionBodyRequest message.
+message QueryInscriptionBodyRequest {
+  uint64 id = 1;
+}
+
+// QueryInscriptionBodyResponse carries the bytes of an inscription. The
+// chain never withholds them. withheld is true, and data empty, when the
+// operator of the node that answered refuses to serve this file (its hash is
+// on the node's takedown list): a local choice, so another node may answer
+// with the bytes. Clients check data against hash either way.
+message QueryInscriptionBodyResponse {
+  bytes data = 1;
+  string content_type = 2;
+  string hash = 3;
+  bool withheld = 4;
+}
+
+// QueryInscriptionByHashRequest defines the QueryInscriptionByHashRequest message.
+message QueryInscriptionByHashRequest {
+  // Lowercase hex SHA-256 of the file.
+  string hash = 1;
+}
+
+// QueryInscriptionByHashResponse defines the QueryInscriptionByHashResponse message.
+message QueryInscriptionByHashResponse {
+  Inscription inscription = 1 [(gogoproto.nullable) = false];
+}
+
+// QueryInscriptionsByInscriberRequest defines the QueryInscriptionsByInscriberRequest message.
+message QueryInscriptionsByInscriberRequest {
+  string inscriber = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+// QueryInscriptionsByInscriberResponse defines the QueryInscriptionsByInscriberResponse message.
+message QueryInscriptionsByInscriberResponse {
+  repeated Inscription inscriptions = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// QueryInscriptionsRequest defines the QueryInscriptionsRequest message.
+message QueryInscriptionsRequest {
+  cosmos.base.query.v1beta1.PageRequest pagination = 1;
+}
+
+// QueryInscriptionsResponse defines the QueryInscriptionsResponse message.
+message QueryInscriptionsResponse {
+  repeated Inscription inscriptions = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
 }

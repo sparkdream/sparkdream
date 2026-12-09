@@ -19,8 +19,7 @@ func SimulateMsgForceBuy(ak types.AuthKeeper, bk types.BankKeeper, k keeper.Keep
 		msg := &types.MsgForceBuy{}
 		now := ctx.BlockTime().Unix()
 		t, _, ok := randomToken(r, ctx, k, accs, func(c types.Class, t types.Token) bool {
-			return c.IsHarberger() && t.Harberger != nil && types.HarbergerForSale(*t.Harberger, now) &&
-				c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && t.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE
+			return c.IsHarberger() && t.Harberger != nil && types.HarbergerForSale(*t.Harberger, now)
 		})
 		if !ok {
 			return noop(msg, "no harberger token for sale")

@@ -364,10 +364,45 @@ var All = []Upgrade{
 	// takes the message out of it; one still voting or awaiting execution
 	// is closed FAILED, so the rest of it never runs alone.
 	//
+	// Applied by the devnet at block 508,000 and by the testnet at block
+	// 407,100 (v1.1.3), so the entry is closed: later consensus changes go
+	// in the next one.
+	{
+		Name:    "scanner-session-profile",
+		Handler: RunMigrations,
+	},
+	// Inscriptions (docs/x-artifact-spec.md §3.17, §5.14, §7.28): x/artifact
+	// stores PNG and JPEG files on chain (MsgInscribe) as immutable records
+	// that classes, tokens and editions name with the uri
+	// "inscription:<id>", which every uri field now accepts. New prefixes in
+	// the artifact store, empty until the first inscription; the x/artifact
+	// v2 migration sets the five inscription params, which would otherwise
+	// decode as zero and fail validation. No message hides or deletes
+	// an inscription.
+	//
+	// x/artifact has no moderation any more (docs/x-artifact-spec.md
+	// §7.11): nothing hides, withholds or deletes a class, a token or an
+	// edition. MsgHideContent, MsgUnhideContent and MsgAppealHide are out of
+	// the Msg service (no handler; the types stay registered, so a
+	// transaction in block history that carries one still decodes), with
+	// the hide record queries, the moderation status of Class, Token and
+	// Edition, the withheld flags of the views and the four sentinel hide
+	// params (tags reserved). The same x/artifact v2 migration gives a
+	// sentinel back the DREAM reserved on a hide still open and deletes
+	// every hide record, index and queue; a record that was hidden shows
+	// again (the status is no longer read), metadata a standing hide erased
+	// stays erased. x/commons v7 takes the two hide messages out of every
+	// stored allowlist and gives every council and standing
+	// committee the messages to own an artifact class and inscribe an
+	// image (ArtifactIssuerMsgs). x/rep no longer has a target for
+	// GOV_ACTION_TYPE_ARTIFACT_HIDE: the same artifact migration closes
+	// every appeal of that type still open as OVERTURNED, with the
+	// appellant's bond refunded in full (rep's OverturnOpenAppeals).
+	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.
 	{
-		Name:    "scanner-session-profile",
+		Name:    "artifact-inscriptions",
 		Handler: RunMigrations,
 	},
 }

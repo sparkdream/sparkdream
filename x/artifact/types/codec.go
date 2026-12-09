@@ -8,6 +8,10 @@ import (
 
 func RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 	registrar.RegisterImplementations((*sdk.Msg)(nil),
+		&MsgInscribe{},
+	)
+
+	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgCancelAuction{},
 	)
 
@@ -167,15 +171,12 @@ func RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 		&MsgUpdateOperationalParams{},
 	)
 
+	// Retired messages (tx.proto, "Retired messages"): no handler, refused
+	// in a new transaction. Registered only so that transactions already in
+	// block history still decode.
 	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgUnhideContent{},
-	)
-
-	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgHideContent{},
-	)
-
-	registrar.RegisterImplementations((*sdk.Msg)(nil),
 		&MsgAppealHide{},
 	)
 

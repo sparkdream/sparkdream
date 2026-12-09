@@ -18,7 +18,6 @@ import (
 // class and token so sim ops never send a message the handler rejects.
 func marketableForSim(c types.Class, t types.Token, now int64) bool {
 	return !c.IsEditions() && c.Flags.Transferable && !c.IsHarberger() &&
-		c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && t.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE &&
 		!types.IsExpired(t, now) && (t.RedeemedAt == 0 || c.Flags.RedeemedTransferable)
 }
 
@@ -43,11 +42,11 @@ func SimulateMsgUpdateUnitListing(ak types.AuthKeeper, bk types.BankKeeper, k ke
 		if !found || !ok {
 			return noop(msg, "no unit listing of a sim account")
 		}
-		c, err := k.Classes.Get(ctx, l.ClassId)
-		e, err2 := k.Editions.Get(ctx, collectionsJoin(l.ClassId, l.EditionId))
+		_, err := k.Classes.Get(ctx, l.ClassId)
+		_, err2 := k.Editions.Get(ctx, collectionsJoin(l.ClassId, l.EditionId))
 		b, err3 := k.Balances.Get(ctx, keeper.BalanceKey(collectionsTriple(l.ClassId, l.EditionId, l.Seller)))
-		if err != nil || err2 != nil || err3 != nil || c.Status != types.ContentStatus_CONTENT_STATUS_ACTIVE || e.Status != types.ContentStatus_CONTENT_STATUS_ACTIVE {
-			return noop(msg, "listing's edition hidden or gone")
+		if err != nil || err2 != nil || err3 != nil {
+			return noop(msg, "listing's edition gone")
 		}
 		qty := commontypes.Saturate[uint64](1 + r.Intn(commontypes.Saturate[int](l.Quantity+b.Amount)))
 		msg = &types.MsgUpdateUnitListing{Seller: l.Seller, ListingId: l.Id, Quantity: qty,

@@ -33,16 +33,12 @@ func (k msgServer) UpdateUnitListing(ctx context.Context, msg *types.MsgUpdateUn
 	if l.ExpiresAt <= now(ctx) {
 		return nil, errorsmod.Wrapf(types.ErrListingNotFound, "unit listing %d expired at %d", l.Id, l.ExpiresAt)
 	}
-	c, err := k.getEditionsClass(ctx, l.ClassId)
-	if err != nil {
+	if _, err := k.getEditionsClass(ctx, l.ClassId); err != nil {
 		return nil, err
 	}
 	e, err := k.getEdition(ctx, l.ClassId, l.EditionId)
 	if err != nil {
 		return nil, err
-	}
-	if isEditionHidden(c, e) {
-		return nil, types.ErrContentHidden
 	}
 	if msg.Quantity == 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalidBatch, "quantity must be positive")

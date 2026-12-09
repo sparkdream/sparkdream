@@ -44,9 +44,6 @@ func (k msgServer) AcceptRental(ctx context.Context, msg *types.MsgAcceptRental)
 	if t.Lock != types.TokenLock_TOKEN_LOCK_NONE {
 		return nil, errorsmod.Wrapf(types.ErrTokenLocked, "token is %s", t.Lock)
 	}
-	if isTargetHidden(c, t) {
-		return nil, types.ErrContentHidden
-	}
 	if types.IsExpired(t, now(ctx)) {
 		return nil, types.ErrTokenExpired
 	}

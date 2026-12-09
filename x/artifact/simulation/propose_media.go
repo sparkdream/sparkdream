@@ -25,7 +25,7 @@ func SimulateMsgProposeMedia(
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgProposeMedia{}
 		t, _, ok := randomToken(r, ctx, k, accs, func(c types.Class, t types.Token) bool {
-			return !t.Unrevealed && c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && t.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE
+			return !t.Unrevealed
 		})
 		if !ok {
 			return noop(msg, "no token to propose media for")

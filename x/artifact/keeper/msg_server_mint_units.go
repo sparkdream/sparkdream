@@ -35,9 +35,6 @@ func (k msgServer) MintUnits(ctx context.Context, msg *types.MsgMintUnits) (*typ
 	if err != nil {
 		return nil, err
 	}
-	if e.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		return nil, types.ErrContentHidden
-	}
 	var total uint64
 	seen := map[string]bool{}
 	for i := range msg.Entries {

@@ -5,7 +5,6 @@ import (
 
 	"cosmossdk.io/collections"
 
-	artifacttypes "sparkdream/x/artifact/types"
 	blogtypes "sparkdream/x/blog/types"
 	collecttypes "sparkdream/x/collect/types"
 	commontypes "sparkdream/x/common/types"
@@ -100,23 +99,24 @@ func (app *App) discussionSubjectSources() map[string]forumtypes.SubjectSource {
 			}
 			return managers, true
 		}),
-		// A class that is not hidden; its owner (the issuer) pins.
+		// A class; its owner (the issuer) pins.
 		forumtypes.SubjectArtifactClass: subjectSource(func(ctx context.Context, ids []uint64) ([]string, bool) {
 			c, found, err := app.ArtifactKeeper.GetClass(ctx, ids[0])
 			if err != nil || !found {
 				return nil, false
 			}
-			return []string{c.Owner}, c.Status != artifacttypes.ContentStatus_CONTENT_STATUS_HIDDEN
+			return []string{c.Owner}, true
 		}),
-		// A visible token of a visible single-token class, the rule a
-		// profile avatar follows; its current holder pins, so a sale hands
+		// A token of a single-token class, the rule a profile avatar
+		// follows; its current holder pins, so a sale hands
 		// the pins to the buyer. An edition has many holders and is
 		// discussed as its class.
 		forumtypes.SubjectArtifactToken: subjectSource(func(ctx context.Context, ids []uint64) ([]string, bool) {
 			if owner, ok := app.ArtifactKeeper.AvatarToken(ctx, ids[0], ids[1]); ok {
 				return []string{owner}, true
 			}
-			// Withheld: the holder still manages what was pinned.
+			// Not a subject (a token of an editions class): the holder
+			// still manages what was pinned.
 			t, err := app.ArtifactKeeper.Tokens.Get(ctx, collections.Join(ids[0], ids[1]))
 			if err != nil {
 				return nil, false

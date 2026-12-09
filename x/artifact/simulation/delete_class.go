@@ -13,7 +13,7 @@ import (
 	"sparkdream/x/artifact/types"
 )
 
-// SimulateMsgDeleteClass deletes a random empty, unhidden class.
+// SimulateMsgDeleteClass deletes a random empty class.
 func SimulateMsgDeleteClass(
 	ak types.AuthKeeper,
 	bk types.BankKeeper,
@@ -24,11 +24,7 @@ func SimulateMsgDeleteClass(
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgDeleteClass{}
 		c, owner, ok := randomClassWhere(r, ctx, k, accs, func(c types.Class) bool {
-			if c.Supply != 0 || c.ReservedSupply != 0 {
-				return false
-			}
-			has, err := k.HideByTarget.Has(ctx, collectionsJoin(c.Id, 0))
-			return err == nil && !has
+			return c.Supply == 0 && c.ReservedSupply == 0
 		})
 		if !ok {
 			return noop(msg, "no empty class")

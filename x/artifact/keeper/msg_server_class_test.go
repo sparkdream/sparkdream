@@ -21,7 +21,6 @@ func TestCreateClass(t *testing.T) {
 	require.Equal(t, f.alice.String(), c.PayoutAddress)
 	require.Equal(t, types.SoleRoyaltyRecipient(f.alice.String()), c.RoyaltyRecipients)
 	require.Equal(t, uint64(1), c.NextTokenId)
-	require.Equal(t, types.ContentStatus_CONTENT_STATUS_ACTIVE, c.Status)
 	require.Equal(t, uint32(8), c.MediaFlags) // EXTERNAL_URI
 	require.Equal(t, bond, c.MintPolicy.Price.Denom)
 

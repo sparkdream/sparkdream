@@ -1958,6 +1958,8 @@ message RoleActivity {
 | `federation_verify` | federation MsgVerifyContent + challenge resolution | yes | **none** — verifier pay is flat plus a contested-accuracy bonus, never per verification | yes, and it **escalates** (see below) |
 | `forum_appeal_filed` / `collect_appeal_filed` | appeal messages | no (appeals against the holder are not their work) | — | — |
 
+`artifact_hide` and `artifact_appeal_filed` are retired kinds. x/artifact has no moderation, so nothing reports them. They stay defined, and are counted like `collect_hide` and `collect_appeal_filed`, for the counters sentinels already hold.
+
 **Per-role verdict-streak policy.** Three `BondedRoleConfig` fields let a role
 depart from the moderation defaults, written through by the owning module:
 
@@ -2155,7 +2157,7 @@ message GovActionAppeal {
 // GovActionAppeal is the SINGLE moderation/governance appeal mechanism, covering
 // both sentinel actions (hide/lock/move/pin) and committee actions. All x/forum
 // appeal entry points (MsgAppealPost, MsgAppealThreadLock, MsgAppealThreadMove,
-// MsgDisputePin), x/collect MsgAppealHide and x/artifact MsgAppealHide are
+// MsgDisputePin) and x/collect MsgAppealHide are
 // facades that call CreateGovActionAppeal; it charges the
 // refundable appeal bond and queues a jury draw (parties recorded in
 // excluded_jurors; DrawPendingJuries seats the jury in the next BeginBlocker). Resolution runs applyGovActionAppealVerdict, reached either:
@@ -5829,7 +5831,7 @@ message MsgAppealGovActionResponse {}
 - inside the filing window: `now <= resolved_at + DefaultAppealDeadline`;
 - once per resolution (any earlier appeal of the same action created at or after `resolved_at` refuses a new one, and the action's `MemberActionRestoration` record must exist and not be marked `appealed`).
 
-Everything else is refused with `ErrAppealNotAllowed` (1957). Every module-owned type (`ModuleOwnedAppealTypes`: forum POST_HIDE, THREAD_LOCK, THREAD_MOVE, REPLY_PIN, collect and artifact hides) is refused with `ErrInvalidReasonCode`: those appeals are filed through the owning module (`MsgAppealPost`, `MsgAppealThreadLock`, `MsgAppealThreadMove`, `MsgDisputePin`, `MsgAppealHide`), which checks who may appeal and marks its own record appealed. Filed through rep, they would do nothing to the forum record while the one-pending-appeal rule blocked the affected author's own appeal (FRM-02). TAG_REMOVAL, FORUM_PAUSE and REVIEW_REJECTION have no on-chain action record to appeal and are refused. An OVERTURNED member-action appeal reverses the action (see "Member-action reversal" below). Appeal resolution is handled via the two paths described in "Appeal Resolution" below.
+Everything else is refused with `ErrAppealNotAllowed` (1957). Every module-owned type (`ModuleOwnedAppealTypes`: forum POST_HIDE, THREAD_LOCK, THREAD_MOVE, REPLY_PIN, collect hides and the retired artifact hide type) is refused with `ErrInvalidReasonCode`: those appeals are filed through the owning module (`MsgAppealPost`, `MsgAppealThreadLock`, `MsgAppealThreadMove`, `MsgDisputePin`, `MsgAppealHide`), which checks who may appeal and marks its own record appealed. Filed through rep, they would do nothing to the forum record while the one-pending-appeal rule blocked the affected author's own appeal (FRM-02). TAG_REMOVAL, FORUM_PAUSE and REVIEW_REJECTION have no on-chain action record to appeal and are refused. An OVERTURNED member-action appeal reverses the action (see "Member-action reversal" below). Appeal resolution is handled via the two paths described in "Appeal Resolution" below.
 
 #### Member-action reversal
 
@@ -5876,14 +5878,15 @@ Forum's action types (`ForumAppealTypes`: POST_HIDE, THREAD_LOCK, THREAD_MOVE, R
 | Action type | Owner | `action_target` | Filed by |
 |---|---|---|---|
 | `GOV_ACTION_TYPE_COLLECT_HIDE` (11) | x/collect `RepAppealTarget` | collect HideRecord id | x/collect `MsgAppealHide` |
-| `GOV_ACTION_TYPE_ARTIFACT_HIDE` (12) | x/artifact `RepAppealTarget` | artifact HideRecord id | x/artifact `MsgAppealHide` |
+| `GOV_ACTION_TYPE_ARTIFACT_HIDE` (12) | retired: no target is registered; open appeals were closed with the bond refunded | — | nothing (x/artifact has no moderation) |
 
 Rules:
-- A target may also implement `ModerationAppealOutcomeHandler.OnAppealOutcome`. x/rep calls it after applying its own effects for UPHELD, OVERTURNED and TIMEOUT. Collect deletes and artifact scrubs on UPHELD; on TIMEOUT both restore the content and release the sentinel bond themselves, since x/rep does not touch it on a timeout. Hook failures are logged and never undo x/rep's verdict.
+- A target may also implement `ModerationAppealOutcomeHandler.OnAppealOutcome`. x/rep calls it after applying its own effects for UPHELD, OVERTURNED and TIMEOUT. Collect deletes on UPHELD; on TIMEOUT it restores the content and releases the sentinel bond itself, since x/rep does not touch it on a timeout. Hook failures are logged and never undo x/rep's verdict.
 - Both are `ModuleOwnedAppealTypes` (with forum's four types). `MsgAppealGovAction` rejects them, because only the owning module can check who may appeal and mark its record appealed.
 - An unregistered module-owned type has no target and never falls back to the forum keeper, so a collect hide id is never reversed as a forum post.
 - A target whose record the module already closed (e.g. the content was deleted) reports no sentinel and no committed amount, so a late verdict cannot release or slash a bond twice.
 - `ActionKindForGovAction` maps the two types to `collect_hide` and `artifact_hide`, so `RecordRoleOutcome` lands on the right RoleActivity kind.
+- `GOV_ACTION_TYPE_ARTIFACT_HIDE` is retired. x/artifact has no moderation ([x-artifact-spec.md](x-artifact-spec.md) §7.11), so nothing opens an appeal of this type and no target is registered for it. The enum value stays for the appeals already on record. The x/artifact v2 migration closed the ones that were still open through `OverturnOpenAppeals(actionType, resolver, reason)`: each `PENDING` appeal of the type becomes `OVERTURNED` and its whole bond goes back to the appellant, with no sentinel slashed and no role outcome recorded, since no target is registered. A jury seated on one finds the appeal closed when it tallies (`ErrAppealNotPending` is logged) and its jurors are paid as usual. The function is for a module retiring the action its appeals were filed against; nothing else calls it. The `RoleActivity` kinds `artifact_hide` and `artifact_appeal_filed` are retired the same way: nothing reports them, and they stay for the counters sentinels already hold.
 
 These amounts/thresholds are sourced as compile-time constants (not operational params) from `x/rep/types/accountability_defaults.go`:
 

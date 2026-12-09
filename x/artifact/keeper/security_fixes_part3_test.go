@@ -197,11 +197,11 @@ func TestDrainQueueReadsAtMostTheBudget(t *testing.T) {
 	f := initFixture(t)
 	f.setParams(func(p *types.Params) { p.MaxExpirationsPerBlock = 2 })
 	for i := 0; i < 5; i++ {
-		require.NoError(t, f.keeper.ClassScrubQueue.Set(f.ctx, f.createClass(f.alice), 0))
+		require.NoError(t, f.keeper.ClassReleaseQueue.Set(f.ctx, f.createClass(f.alice), 0))
 	}
 	remaining := func() int {
 		n := 0
-		require.NoError(t, f.keeper.ClassScrubQueue.Walk(f.ctx, nil, func(uint64, uint64) (bool, error) { n++; return false, nil }))
+		require.NoError(t, f.keeper.ClassReleaseQueue.Walk(f.ctx, nil, func(uint64, uint64) (bool, error) { n++; return false, nil }))
 		return n
 	}
 	f.endBlock()

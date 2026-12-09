@@ -13,15 +13,9 @@ import (
 	"sparkdream/x/artifact/types"
 )
 
-// EditionView blanks a hidden edition's content (metadata and claim scope).
-func EditionView(classStatus types.ContentStatus, e types.Edition) types.EditionView {
-	view := types.EditionView{Edition: e, MetadataHash: types.MetadataHash(e.Metadata), ClassStatus: classStatus}
-	if classStatus == types.ContentStatus_CONTENT_STATUS_HIDDEN || e.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		view.Edition.Metadata = types.TokenMetadata{}
-		view.Edition.Claim.Scope = ""
-		view.Withheld = true
-	}
-	return view
+// EditionView is the client view of an edition.
+func EditionView(e types.Edition) types.EditionView {
+	return types.EditionView{Edition: e, MetadataHash: types.MetadataHash(e.Metadata)}
 }
 
 func balanceView(e types.Edition, b types.Balance) types.BalanceView {

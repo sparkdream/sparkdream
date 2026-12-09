@@ -15,8 +15,8 @@ import (
 // ForceBuy buys a Harberger token at its current price, with or without the
 // holder's consent (docs/x-artifact-spec.md §5.11.2). The price is settled
 // like a sale (fee, royalty, proceeds to the holder) and the buyer starts a
-// fresh tax state at the price paid. Hidden tokens and classes, and the
-// market circuit breaker, stop forced sales.
+// fresh tax state at the price paid. The market circuit breaker stops
+// forced sales.
 func (k msgServer) ForceBuy(ctx context.Context, msg *types.MsgForceBuy) (*types.MsgForceBuyResponse, error) {
 	buyer, err := k.decodeAddr("buyer", msg.Buyer)
 	if err != nil {
@@ -38,9 +38,6 @@ func (k msgServer) ForceBuy(ctx context.Context, msg *types.MsgForceBuy) (*types
 	t, err := k.getToken(ctx, msg.ClassId, msg.TokenId)
 	if err != nil {
 		return nil, err
-	}
-	if isTargetHidden(c, t) {
-		return nil, types.ErrContentHidden
 	}
 	if k.sameMember(ctx, msg.Buyer, t.Owner) {
 		return nil, errorsmod.Wrap(types.ErrInvalidRecipient, "you already hold this token")

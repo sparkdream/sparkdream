@@ -31,11 +31,11 @@ func SimulateMsgUpdateListing(
 			return noop(msg, "no listing")
 		}
 		c, err := k.Classes.Get(ctx, l.ClassId)
-		if err != nil || c.Status != types.ContentStatus_CONTENT_STATUS_ACTIVE {
+		if err != nil {
 			return noop(msg, "class not listable")
 		}
 		t, err := k.Tokens.Get(ctx, collectionsJoin(l.ClassId, l.TokenId))
-		if err != nil || t.Status != types.ContentStatus_CONTENT_STATUS_ACTIVE || types.IsExpired(t, ctx.BlockTime().Unix()) ||
+		if err != nil || types.IsExpired(t, ctx.BlockTime().Unix()) ||
 			(t.RedeemedAt != 0 && !c.Flags.RedeemedTransferable) || t.Descendants > 0 {
 			return noop(msg, "token not listable")
 		}

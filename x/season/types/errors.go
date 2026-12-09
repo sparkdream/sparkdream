@@ -142,5 +142,5 @@ var (
 	// Profile pointer errors (1269-1271)
 	ErrInvalidProfileBio    = errors.Register(ModuleName, 1269, "the bio must be a live blog post of your own")
 	ErrInvalidProfileLinks  = errors.Register(ModuleName, 1270, "the links must be a live public collection of your own without collaborators")
-	ErrInvalidProfileAvatar = errors.Register(ModuleName, 1271, "the avatar must be a visible token you own in a single-token class")
+	ErrInvalidProfileAvatar = errors.Register(ModuleName, 1271, "the avatar must be a token you own in a single-token class")
 )

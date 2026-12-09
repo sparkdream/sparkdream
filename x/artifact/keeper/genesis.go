@@ -21,9 +21,6 @@ func (k Keeper) InitGenesis(ctx context.Context, gs types.GenesisState) error {
 	if err := k.ClassSeq.Set(ctx, gs.ClassSeq); err != nil {
 		return err
 	}
-	if err := k.HideSeq.Set(ctx, gs.HideSeq); err != nil {
-		return err
-	}
 	// Media labels are recomputed under the current rules rather than
 	// trusted from the file (docs/content-scanning.md).
 	for _, c := range gs.Classes {
@@ -136,38 +133,40 @@ func (k Keeper) InitGenesis(ctx context.Context, gs types.GenesisState) error {
 			return err
 		}
 	}
-	for _, hr := range gs.HideRecords {
-		if err := k.HideRecords.Set(ctx, hr.Id, hr); err != nil {
-			return err
-		}
-		if err := k.HidesByTargetAll.Set(ctx, collections.Join3(hr.ClassId, hr.TokenId, hr.Id)); err != nil {
-			return err
-		}
-		if hr.Outcome == types.HideOutcome_HIDE_OUTCOME_PENDING {
-			if err := k.HideByTarget.Set(ctx, targetKey(hr.ClassId, hr.TokenId), hr.Id); err != nil {
-				return err
-			}
-			if err := k.HideExpiry.Set(ctx, collections.Join(hr.AppealDeadline, hr.Id)); err != nil {
-				return err
-			}
-		}
-	}
-	for _, q := range gs.ClassCancelQueue {
-		if err := k.ClassCancelQueue.Set(ctx, q.ClassId, q.Cursor); err != nil {
-			return err
-		}
-	}
-	for _, q := range gs.ClassScrubQueue {
-		if err := k.ClassScrubQueue.Set(ctx, q.ClassId, q.Cursor); err != nil {
-			return err
-		}
-	}
-	for _, e := range gs.SentinelDailyHides {
-		if err := k.SentinelDailyHides.Set(ctx, collections.Join(e.Sentinel, e.Day), uint64(e.Count)); err != nil {
-			return err
-		}
+	if err := k.initInscriptionGenesis(ctx, gs); err != nil {
+		return err
 	}
 	return k.initWave34Genesis(ctx, gs, bump)
+}
+
+// initInscriptionGenesis imports inscriptions and their bytes and rebuilds
+// the hash and inscriber indexes.
+func (k Keeper) initInscriptionGenesis(ctx context.Context, gs types.GenesisState) error {
+	if err := k.InscriptionSeq.Set(ctx, gs.InscriptionSeq); err != nil {
+		return err
+	}
+	for _, ins := range gs.Inscriptions {
+		if err := k.Inscriptions.Set(ctx, ins.Id, ins); err != nil {
+			return err
+		}
+		if err := k.InscriptionByHash.Set(ctx, ins.Hash, ins.Id); err != nil {
+			return err
+		}
+		if err := k.InscriptionsByInscriber.Set(ctx, collections.Join(ins.Inscriber, ins.Id)); err != nil {
+			return err
+		}
+	}
+	for _, b := range gs.InscriptionBodies {
+		if err := k.InscriptionData.Set(ctx, b.Id, b.Data); err != nil {
+			return err
+		}
+	}
+	for _, q := range gs.InscriptionQuotas {
+		if err := k.InscriptionQuotas.Set(ctx, q.Address, q); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // initWave34Genesis imports editions, balances, pending units, unit
@@ -295,9 +294,6 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	if gs.ClassSeq, err = k.ClassSeq.Peek(ctx); err != nil {
 		return nil, err
 	}
-	if gs.HideSeq, err = k.HideSeq.Peek(ctx); err != nil {
-		return nil, err
-	}
 	// walk runs fn only while nothing has failed; every step after the
 	// first walk (sequence peeks included) goes through it, so an earlier
 	// error is never overwritten.
@@ -351,30 +347,6 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	walk(func() error {
 		return k.PendingClassOwners.Walk(ctx, nil, func(_ uint64, po types.PendingClassOwner) (bool, error) {
 			gs.PendingClassOwners = append(gs.PendingClassOwners, po)
-			return false, nil
-		})
-	})
-	walk(func() error {
-		return k.HideRecords.Walk(ctx, nil, func(_ uint64, hr types.HideRecord) (bool, error) {
-			gs.HideRecords = append(gs.HideRecords, hr)
-			return false, nil
-		})
-	})
-	walk(func() error {
-		return k.ClassCancelQueue.Walk(ctx, nil, func(id, cursor uint64) (bool, error) {
-			gs.ClassCancelQueue = append(gs.ClassCancelQueue, types.QueueCursor{ClassId: id, Cursor: cursor})
-			return false, nil
-		})
-	})
-	walk(func() error {
-		return k.ClassScrubQueue.Walk(ctx, nil, func(id, cursor uint64) (bool, error) {
-			gs.ClassScrubQueue = append(gs.ClassScrubQueue, types.QueueCursor{ClassId: id, Cursor: cursor})
-			return false, nil
-		})
-	})
-	walk(func() error {
-		return k.SentinelDailyHides.Walk(ctx, nil, func(key collections.Pair[string, int64], v uint64) (bool, error) {
-			gs.SentinelDailyHides = append(gs.SentinelDailyHides, types.SentinelDailyHideEntry{Sentinel: key.K1(), Day: key.K2(), Count: commontypes.Saturate[uint32](v)})
 			return false, nil
 		})
 	})
@@ -445,6 +417,25 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 	walk(func() error {
 		return k.Auctions.Walk(ctx, nil, func(_ uint64, a types.Auction) (bool, error) {
 			gs.Auctions = append(gs.Auctions, a)
+			return false, nil
+		})
+	})
+	walk(func() (e error) { gs.InscriptionSeq, e = k.InscriptionSeq.Peek(ctx); return e })
+	walk(func() error {
+		return k.Inscriptions.Walk(ctx, nil, func(_ uint64, ins types.Inscription) (bool, error) {
+			gs.Inscriptions = append(gs.Inscriptions, ins)
+			return false, nil
+		})
+	})
+	walk(func() error {
+		return k.InscriptionData.Walk(ctx, nil, func(id uint64, data []byte) (bool, error) {
+			gs.InscriptionBodies = append(gs.InscriptionBodies, types.InscriptionBody{Id: id, Data: data})
+			return false, nil
+		})
+	})
+	walk(func() error {
+		return k.InscriptionQuotas.Walk(ctx, nil, func(_ string, q types.InscriptionQuota) (bool, error) {
+			gs.InscriptionQuotas = append(gs.InscriptionQuotas, q)
 			return false, nil
 		})
 	})

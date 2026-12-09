@@ -34,9 +34,6 @@ func marketable(c types.Class) error {
 // sellable checks that a token may be sold now (shared by offers and
 // auctions): visible, unexpired, not a spent non-transferable ticket.
 func sellable(c types.Class, t types.Token, now int64) error {
-	if isTargetHidden(c, t) {
-		return types.ErrContentHidden
-	}
 	if types.IsExpired(t, now) {
 		return types.ErrTokenExpired
 	}
@@ -47,7 +44,7 @@ func sellable(c types.Class, t types.Token, now int64) error {
 }
 
 // treeSellable applies sellable to everything nested under t: a tree is
-// sold whole, so a hidden or expired descendant, or a spent
+// sold whole, so an expired descendant, or a spent
 // non-transferable ticket inside it, must not ride along with a sellable
 // root (bounded by max_nested_tokens).
 func (k Keeper) treeSellable(ctx context.Context, t types.Token) error {
@@ -202,7 +199,7 @@ func (k Keeper) closeAuction(ctx context.Context, a types.Auction) error {
 	return nil
 }
 
-// abortAuction ends an auction without a sale (hide, burn, cancel): the
+// abortAuction ends an auction without a sale (burn, cancel): the
 // high bid goes back to its bidder and the token is unlocked.
 func (k Keeper) abortAuction(ctx context.Context, a types.Auction, reason string) error {
 	if a.HighBidder != "" {

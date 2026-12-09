@@ -10,7 +10,7 @@ echo ""
 # ============================================================================
 # Actors:
 #   alice  - genesis founder: x/rep member and Commons Operations Committee
-#            member (council path for hides, appeal resolution, op params)
+#            member (council path for op params)
 #   bob    - genesis x/rep member
 #   carol  - genesis x/rep member (royalty recipient / payout address)
 #   artifact_outsider - fresh key, NOT a member: untrusted sender, inbox

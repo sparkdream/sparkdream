@@ -12,8 +12,10 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 	"github.com/grpc-ecosystem/grpc-gateway/runtime"
+	"github.com/spf13/cobra"
 	"google.golang.org/grpc"
 
+	"sparkdream/x/artifact/client/cli"
 	"sparkdream/x/artifact/keeper"
 	"sparkdream/x/artifact/types"
 )
@@ -61,6 +63,12 @@ func (AppModule) Name() string {
 // RegisterLegacyAminoCodec registers the amino codec
 func (AppModule) RegisterLegacyAminoCodec(*codec.LegacyAmino) {}
 
+// GetTxCmd returns the transaction commands autocli cannot build: the ones
+// that read a local file (inscribe).
+func (AppModule) GetTxCmd() *cobra.Command {
+	return cli.GetTxCmd()
+}
+
 // RegisterGRPCGatewayRoutes registers the gRPC Gateway routes for the module.
 func (AppModule) RegisterGRPCGatewayRoutes(clientCtx client.Context, mux *runtime.ServeMux) {
 	if err := types.RegisterQueryHandlerClient(clientCtx.CmdContext, mux, types.NewQueryClient(clientCtx)); err != nil {
@@ -77,6 +85,20 @@ func (AppModule) RegisterInterfaces(registrar codectypes.InterfaceRegistry) {
 func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 	types.RegisterMsgServer(registrar, keeper.NewMsgServerImpl(am.keeper))
 	types.RegisterQueryServer(registrar, keeper.NewQueryServerImpl(am.keeper))
+
+	// The module manager passes its Configurator here; other registrars
+	// (tests) carry no migrations.
+	if cfg, ok := registrar.(module.Configurator); ok {
+		// v1 -> v2: set the inscription params (new params decode as unset
+		// on a running network) and take moderation out of state: hide
+		// records and queues deleted, open sentinel bonds released, open
+		// hide appeals closed with the bond refunded.
+		if err := cfg.RegisterMigration(types.ModuleName, 1, func(ctx sdk.Context) error {
+			return am.keeper.MigrateV1ToV2(ctx)
+		}); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
@@ -128,7 +150,7 @@ func (am AppModule) ExportGenesis(ctx sdk.Context, _ codec.JSONCodec) json.RawMe
 // ConsensusVersion is a sequence number for state-breaking change of the module.
 // It should be incremented on each consensus-breaking change introduced by the module.
 // To avoid wrong/empty versions, the initial version should be set to 1.
-func (AppModule) ConsensusVersion() uint64 { return 1 }
+func (AppModule) ConsensusVersion() uint64 { return 2 }
 
 // BeginBlock contains the logic that is automatically triggered at the beginning of each block.
 // The begin block implementation is optional.
@@ -136,8 +158,8 @@ func (am AppModule) BeginBlock(_ context.Context) error {
 	return nil
 }
 
-// EndBlock drains expired inbox items, listings, ownership proposals and
-// hides, and advances the class-hide drain queues (docs/x-artifact-spec.md §7.12).
+// EndBlock drains expired inbox items, listings and ownership proposals and
+// runs the other capped passes (docs/x-artifact-spec.md §7.12).
 func (am AppModule) EndBlock(ctx context.Context) error {
 	return am.keeper.EndBlocker(ctx)
 }

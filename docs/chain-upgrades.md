@@ -2,10 +2,49 @@
 
 How a release that changes the state machine reaches a running chain without
 a reset. The machinery is wired (handler registration, store loader, the
-Technical Council's `MsgForceUpgrade`). `upgrades.All` holds three entries.
+Technical Council's `MsgForceUpgrade`). `upgrades.All` holds four entries.
 
-The third, `scanner-session-profile`, is listed for the next release and no
-network has applied it yet. Its x/session change has no migration: x/session lets a session
+The fourth, `artifact-inscriptions`, is listed for the next release and no
+network has applied it yet. It carries **x/artifact v2**, for inscriptions and the end of artifact
+moderation
+([x-artifact-spec.md](x-artifact-spec.md) §3.17, §5.14, §7.28): x/artifact
+stores PNG and JPEG files on chain (`MsgInscribe`) as immutable records that
+classes, tokens and editions name with the uri `inscription:<id>`. The
+inscription stores are new prefixes in the artifact store and start empty.
+The migration sets the five inscription params (`inscription_min_trust_level`,
+`max_inscription_bytes`, `max_inscriptions_per_day`,
+`inscription_fee_per_byte`, `inscriptions_enabled`) to the build's defaults:
+they are new, so they decode as zero on a running network, where the zero
+size cap and fee would fail validation and block every later params update.
+Every other artifact param keeps the value the network holds. After the
+upgrade, check `sparkdreamd q artifact params` shows the five values, and
+inscribe one small image as the smoke test.
+
+The same entry takes moderation out of x/artifact
+([x-artifact-spec.md](x-artifact-spec.md) §7.11): nothing on chain hides,
+withholds or deletes a class, a token, an edition or an inscription.
+`MsgHideContent`, `MsgUnhideContent` and `MsgAppealHide` have no handler any
+more; their types stay registered, so a transaction in block history that
+carries one still decodes. The x/artifact v2 migration gives a sentinel back
+the DREAM reserved on a hide that is still open and deletes every hide
+record, index and queue. A class, token or edition that was hidden shows
+again; metadata that a standing hide had erased stays erased, and a listing
+or auction a hide cancelled stays cancelled. The four sentinel hide params
+are gone. **x/commons v7** takes the two hide messages out of every stored
+allowlist and gives every council and standing committee the messages to own
+an artifact class and inscribe an image (x-artifact-spec.md §7.14). An x/rep appeal of an artifact hide that is still open is closed
+by the artifact migration as OVERTURNED, with the appellant's whole bond
+refunded: the hide it contested is gone. After the upgrade, check that
+`sparkdreamd q artifact params` no longer lists `hide_expiry_blocks` and that
+a token hidden before the upgrade is returned by `q artifact token`. Node
+operators who must not serve a given inscribed file set
+`inscription-takedown-file` in `app.toml` (x-artifact-spec.md §7.28); that
+filters the body query only, so such a node also keeps its CometBFT RPC
+private or filtered.
+
+The third, `scanner-session-profile`, shipped with v1.1.3 and was applied by
+the devnet at block 508,000 and by the testnet at block 407,100. Its
+x/session change has no migration: x/session lets a session
 key that names only an approved storage scanner's `MsgFlagRemoved` and
 `MsgSubmitCheckpoint` live up to `narrow_session_max_expiration`, 30 days,
 instead of 7 (the second `NarrowSessionProfiles` entry). A node on the old

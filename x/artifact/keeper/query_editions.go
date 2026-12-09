@@ -14,12 +14,11 @@ func (q queryServer) Editions(ctx context.Context, req *types.QueryEditionsReque
 	if req == nil {
 		return nil, errInvalidRequest
 	}
-	c, err := q.k.Classes.Get(ctx, req.ClassId)
-	if err != nil {
+	if _, err := q.k.Classes.Get(ctx, req.ClassId); err != nil {
 		return nil, notFound(err, "class")
 	}
 	editions, page, err := query.CollectionPaginate(ctx, q.k.Editions, capPage(req.Pagination),
-		func(_ U64Pair, e types.Edition) (types.EditionView, error) { return EditionView(c.Status, e), nil },
+		func(_ U64Pair, e types.Edition) (types.EditionView, error) { return EditionView(e), nil },
 		query.WithCollectionPaginationPairPrefix[uint64, uint64](req.ClassId))
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

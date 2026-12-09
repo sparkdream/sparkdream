@@ -28,7 +28,7 @@ func (AppModule) GenerateGenesisState(simState *module.SimulationState) {
 		// The EDITIONS class starts with one empty edition.
 		artifactGenesis.Editions = []types.Edition{{
 			ClassId: 2, Id: 1, Creator: artifactGenesis.Classes[1].Owner, Metadata: types.TokenMetadata{Name: "aurora potion"},
-			Status: types.ContentStatus_CONTENT_STATUS_ACTIVE, RewardPerUnit: math.ZeroInt(), RewardsFunded: math.ZeroInt(),
+			RewardPerUnit: math.ZeroInt(), RewardsFunded: math.ZeroInt(),
 		}}
 	}
 	simState.GenState[types.ModuleName] = simState.Cdc.MustMarshalJSON(&artifactGenesis)
@@ -45,7 +45,6 @@ func simGenesisClasses(simState *module.SimulationState) []types.Class {
 			MintPolicy:        types.MintPolicy{Price: zero, PriceStep: math.ZeroInt(), FloorPrice: math.ZeroInt()},
 			PayoutAddress:     owner,
 			RoyaltyRecipients: types.SoleRoyaltyRecipient(owner),
-			Status:            types.ContentStatus_CONTENT_STATUS_ACTIVE,
 		}
 	}
 	unique := base(1, "Phoenix Studies", types.ClassFlags{Transferable: true, TokenMetadataMutable: true})
@@ -225,12 +224,15 @@ var simOps = []simOp{
 	{"op_weight_msg_artifact_cancel_auction", 3, func(am AppModule, s module.SimulationState) simtypes.Operation {
 		return artifactsimulation.SimulateMsgCancelAuction(am.authKeeper, am.bankKeeper, am.keeper, s.TxConfig)
 	}},
+	{"op_weight_msg_artifact_inscribe", 10, func(am AppModule, s module.SimulationState) simtypes.Operation {
+		return artifactsimulation.SimulateMsgInscribe(am.authKeeper, am.bankKeeper, am.keeper, s.TxConfig)
+	}},
 }
 
 // WeightedOperations returns the module operations with their respective
-// weights. Class-management, moderation and params messages are exercised
-// by unit and e2e tests instead (they need council or sentinel actors the
-// simulator does not create).
+// weights. Class-management and params messages are exercised by unit and
+// e2e tests instead (they need council actors the simulator does not
+// create).
 func (am AppModule) WeightedOperations(simState module.SimulationState) []simtypes.WeightedOperation {
 	operations := make([]simtypes.WeightedOperation, 0, len(simOps))
 	for _, o := range simOps {

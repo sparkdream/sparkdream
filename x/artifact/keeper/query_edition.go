@@ -16,9 +16,5 @@ func (q queryServer) Edition(ctx context.Context, req *types.QueryEditionRequest
 	if err != nil {
 		return nil, notFound(err, "edition")
 	}
-	c, err := q.k.Classes.Get(ctx, req.ClassId)
-	if err != nil {
-		return nil, notFound(err, "class")
-	}
-	return &types.QueryEditionResponse{Edition: EditionView(c.Status, e)}, nil
+	return &types.QueryEditionResponse{Edition: EditionView(e)}, nil
 }

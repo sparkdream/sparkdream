@@ -26,9 +26,6 @@ func (k msgServer) UpdateClass(ctx context.Context, msg *types.MsgUpdateClass) (
 	if err != nil {
 		return nil, err
 	}
-	if c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		return nil, types.ErrContentHidden
-	}
 	if len(msg.UpdateMask) == 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalidMetadata, "update_mask is empty")
 	}
@@ -64,6 +61,11 @@ func (k msgServer) UpdateClass(ctx context.Context, msg *types.MsgUpdateClass) (
 	}
 	if err := validateClassContent(c.Name, c.Symbol, c.Description, c.Uri, c.UriHash, c.TokenUriBase, p); err != nil {
 		return nil, err
+	}
+	if mask["uri"] || mask["uri_hash"] {
+		if err := k.checkInscriptionRef(ctx, c.Uri, c.UriHash); err != nil {
+			return nil, err
+		}
 	}
 	if mask["payout_address"] {
 		if _, err := k.validateRecipient("payout_address", msg.PayoutAddress); err != nil {

@@ -23,7 +23,7 @@ func SimulateMsgCreateEdition(ak types.AuthKeeper, bk types.BankKeeper, k keeper
 		var owner simtypes.Account
 		found := false
 		_ = k.Classes.Walk(ctx, nil, func(_ uint64, cl types.Class) (bool, error) {
-			if cl.IsEditions() && cl.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && !cl.MintingClosed &&
+			if cl.IsEditions() && !cl.MintingClosed &&
 				(cl.MaxSupply == 0 || cl.Supply < cl.MaxSupply) {
 				if acc, ok := findAccount(accs, cl.Owner); ok && r.Intn(2) == 0 {
 					c, owner, found = cl, acc, true

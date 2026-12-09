@@ -13,7 +13,7 @@ import (
 // Redeem marks tokens of a redeemable class as redeemed (docs/x-artifact-spec.md
 // §5.3.8). Signed by the class owner or a listed minter (the venue). It
 // never moves ownership; an active listing is cancelled so nobody buys a
-// spent ticket. Expired, hidden and pending-transfer tokens are refused.
+// spent ticket. Expired and pending-transfer tokens are refused.
 func (k msgServer) Redeem(ctx context.Context, msg *types.MsgRedeem) (*types.MsgRedeemResponse, error) {
 	if _, err := k.decodeAddr("signer", msg.Signer); err != nil {
 		return nil, err
@@ -43,9 +43,6 @@ func (k msgServer) Redeem(ctx context.Context, msg *types.MsgRedeem) (*types.Msg
 		t, err := k.getToken(ctx, c.Id, id)
 		if err != nil {
 			return nil, err
-		}
-		if isTargetHidden(c, t) {
-			return nil, types.ErrContentHidden
 		}
 		if t.RedeemedAt != 0 {
 			return nil, types.ErrAlreadyRedeemed

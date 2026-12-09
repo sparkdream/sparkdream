@@ -5,8 +5,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	commontypes "sparkdream/x/common/types"
-
 	"sparkdream/x/artifact/types"
 )
 
@@ -22,9 +20,6 @@ func populate(f *fixture) uint64 {
 	_, err = f.msg.List(f.ctx, &types.MsgList{Seller: f.alice.String(), ClassId: id, TokenId: 2, Price: spark(3), Duration: 600})
 	require.NoError(f.t, err)
 	_, err = f.msg.ProposeClassOwner(f.ctx, &types.MsgProposeClassOwner{Owner: f.alice.String(), ClassId: id, ProposedOwner: f.bob.String()})
-	require.NoError(f.t, err)
-	_, err = f.msg.HideContent(f.ctx, &types.MsgHideContent{Authority: f.sentinel.String(), TargetKind: types.HideTargetKind_HIDE_TARGET_KIND_TOKEN,
-		ClassId: id, TokenId: 3, Reason: commontypes.ModerationReason_MODERATION_REASON_SPAM})
 	require.NoError(f.t, err)
 	id2 := f.createClass(f.bob, func(m *types.MsgCreateClass) {
 		m.MintPolicy = types.MintPolicy{PublicMintEnabled: true, Price: spark(1)}
@@ -46,7 +41,6 @@ func TestGenesisRoundTrip(t *testing.T) {
 	require.Len(t, exported.PendingTransfers, 1)
 	require.Len(t, exported.Listings, 1)
 	require.Len(t, exported.PendingClassOwners, 1)
-	require.Len(t, exported.HideRecords, 1)
 	require.Len(t, exported.ReceivePolicies, 1)
 	require.Len(t, exported.PublicMintCounts, 1)
 
@@ -91,7 +85,6 @@ func TestGenesisValidate(t *testing.T) {
 		}},
 		{"unknown burn authorization", func(gs *types.GenesisState) { gs.Classes[0].Flags.BurnAuthorization = 9 }},
 		{"empty royalty split", func(gs *types.GenesisState) { gs.Classes[0].RoyaltyRecipients = nil }},
-		{"hide above seq", func(gs *types.GenesisState) { gs.HideSeq = 0 }},
 		{"unspecified policy", func(gs *types.GenesisState) { gs.ReceivePolicies[0].Policy = 0 }},
 		{"bad params", func(gs *types.GenesisState) { gs.Params.SaleFeeBps = 5000 }},
 	}

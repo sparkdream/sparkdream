@@ -96,6 +96,9 @@ const (
 	AccountAddressPrefix = "sprkdrm"
 	// ChainCoinType is the coin type of the chain.
 	ChainCoinType = 118
+	// FlagInscriptionTakedownFile is the app.toml key of this node's list
+	// of inscribed files it does not serve (x/artifact/keeper/takedown.go).
+	FlagInscriptionTakedownFile = "artifact.inscription-takedown-file"
 )
 
 // DefaultNodeHome default home directories for the application daemon
@@ -478,12 +481,17 @@ func New(
 	app.ArtifactKeeper.SetSessionKeeper(NewArtifactSessionAdapter(app.SessionKeeper, app.BankKeeper))
 	// Renderer state v2 reads the current season and its holder's standing.
 	app.ArtifactKeeper.SetSeasonKeeper(NewArtifactSeasonAdapter(&app.SeasonKeeper))
-	// Artifact hide appeals run through x/rep's moderation-appeal machinery
-	// (bond, jury, verdict, timeout); x/rep calls back into artifact for
-	// GOV_ACTION_TYPE_ARTIFACT_HIDE.
-	app.RepKeeper.RegisterModerationAppealTarget(repmoduletypes.GovActionType_GOV_ACTION_TYPE_ARTIFACT_HIDE,
-		artifactmodulekeeper.NewRepAppealTarget(app.ArtifactKeeper))
-	// Collect hide appeals use the same x/rep machinery.
+	// This node's own list of inscriptions it does not serve (app.toml
+	// [artifact] inscription-takedown-file). Node-local, never consensus.
+	if err := app.ArtifactKeeper.SetInscriptionTakedownFile(cast.ToString(appOpts.Get(FlagInscriptionTakedownFile))); err != nil {
+		panic(err)
+	}
+	// Collect hide appeals run through x/rep's moderation-appeal machinery
+	// (bond, jury, verdict, timeout); x/rep calls back into collect for
+	// GOV_ACTION_TYPE_COLLECT_HIDE. x/artifact has no moderation, so
+	// GOV_ACTION_TYPE_ARTIFACT_HIDE has no target: an appeal of that type
+	// left open by an older release was closed, bond refunded, by the
+	// x/artifact v2 migration.
 	app.RepKeeper.RegisterModerationAppealTarget(repmoduletypes.GovActionType_GOV_ACTION_TYPE_COLLECT_HIDE,
 		collectmodulekeeper.NewRepAppealTarget(app.CollectKeeper))
 

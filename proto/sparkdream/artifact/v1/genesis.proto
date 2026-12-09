@@ -19,7 +19,6 @@ message GenesisState {
     (amino.dont_omitempty) = true
   ];
   uint64 class_seq = 2;
-  uint64 hide_seq = 3;
   repeated Class classes = 4 [(gogoproto.nullable) = false];
   repeated Token tokens = 5 [(gogoproto.nullable) = false];
   repeated PublicMintCountEntry public_mint_counts = 6 [(gogoproto.nullable) = false];
@@ -28,10 +27,10 @@ message GenesisState {
   repeated PendingMint pending_mints = 9 [(gogoproto.nullable) = false];
   repeated Listing listings = 10 [(gogoproto.nullable) = false];
   repeated PendingClassOwner pending_class_owners = 11 [(gogoproto.nullable) = false];
-  repeated HideRecord hide_records = 12 [(gogoproto.nullable) = false];
-  repeated QueueCursor class_cancel_queue = 13 [(gogoproto.nullable) = false];
-  repeated QueueCursor class_scrub_queue = 14 [(gogoproto.nullable) = false];
-  repeated SentinelDailyHideEntry sentinel_daily_hides = 15 [(gogoproto.nullable) = false];
+  // 3, 12-15 were the hide records and the queues a hide filled; x/artifact
+  // has no moderation.
+  reserved 3, 12, 13, 14, 15;
+  reserved "hide_seq", "hide_records", "class_cancel_queue", "class_scrub_queue", "sentinel_daily_hides";
   repeated MediaProposal media_proposals = 16 [(gogoproto.nullable) = false];
   repeated QueueCursor class_release_queue = 17 [(gogoproto.nullable) = false];
   repeated Edition editions = 18 [(gogoproto.nullable) = false];
@@ -47,4 +46,9 @@ message GenesisState {
   repeated Offer offers = 28 [(gogoproto.nullable) = false];
   uint64 auction_seq = 29;
   repeated Auction auctions = 30 [(gogoproto.nullable) = false];
+  uint64 inscription_seq = 31;
+  repeated Inscription inscriptions = 32 [(gogoproto.nullable) = false];
+  // Bytes of every inscription.
+  repeated InscriptionBody inscription_bodies = 33 [(gogoproto.nullable) = false];
+  repeated InscriptionQuota inscription_quotas = 34 [(gogoproto.nullable) = false];
 }

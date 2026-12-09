@@ -24,9 +24,6 @@ func (k msgServer) AddCraftRecipe(ctx context.Context, msg *types.MsgAddCraftRec
 	if err != nil {
 		return nil, err
 	}
-	if c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		return nil, types.ErrContentHidden
-	}
 	if c.CraftingLocked {
 		return nil, types.ErrRecipesLocked
 	}

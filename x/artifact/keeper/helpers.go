@@ -12,7 +12,6 @@ import (
 
 	"sparkdream/x/artifact/types"
 	commontypes "sparkdream/x/common/types"
-	reptypes "sparkdream/x/rep/types"
 )
 
 // GetParams returns the current params (defaults if unset).
@@ -320,11 +319,6 @@ func (k Keeper) getToken(ctx context.Context, classID, tokenID uint64) (types.To
 	return t, err
 }
 
-// isTargetHidden reports whether a token or its class is hidden.
-func isTargetHidden(c types.Class, t types.Token) bool {
-	return c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN || t.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN
-}
-
 func checkBatch(n int, p types.Params) error {
 	if n == 0 {
 		return errorsmod.Wrap(types.ErrInvalidBatch, "batch is empty")
@@ -348,5 +342,3 @@ func checkNoDuplicateRefs(refs []U64Pair) error {
 	}
 	return nil
 }
-
-var sentinelRole = reptypes.RoleType_ROLE_TYPE_CONTENT_SENTINEL

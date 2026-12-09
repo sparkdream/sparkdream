@@ -21,10 +21,10 @@ func (k msgServer) UpdateToken(ctx context.Context, msg *types.MsgUpdateToken) (
 	if !c.Flags.TokenMetadataMutable || c.MetadataFrozen {
 		return nil, types.ErrMetadataFrozen
 	}
-	if c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		return nil, types.ErrContentHidden
-	}
 	if err := types.ValidateTokenMetadata(msg.Metadata, k.GetParams(ctx)); err != nil {
+		return nil, err
+	}
+	if err := k.checkInscriptionRef(ctx, msg.Metadata.Uri, msg.Metadata.UriHash); err != nil {
 		return nil, err
 	}
 	hash := types.MetadataHash(msg.Metadata)
@@ -37,9 +37,6 @@ func (k msgServer) UpdateToken(ctx context.Context, msg *types.MsgUpdateToken) (
 		}
 		if e.MetadataFrozen {
 			return nil, types.ErrMetadataFrozen
-		}
-		if e.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-			return nil, types.ErrContentHidden
 		}
 		e.Metadata = msg.Metadata
 		e.MediaFlags = types.LabelToken(e.Metadata)
@@ -68,9 +65,6 @@ func (k msgServer) UpdateToken(ctx context.Context, msg *types.MsgUpdateToken) (
 		}
 		if t.MetadataFrozen {
 			return nil, types.ErrMetadataFrozen
-		}
-		if t.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-			return nil, types.ErrContentHidden
 		}
 		if t.Unrevealed {
 			return nil, errorsmod.Wrap(types.ErrNotRevealed, "reveal the token with MsgReveal")

@@ -320,6 +320,7 @@ The module bootstraps the entire Three Pillars governance structure at genesis v
 5. Wires electoral delegations (child committees control parent council membership)
 6. Assigns funding weights and registers shares via `x/split`
 7. Sets up veto policies for cross-council checks
+8. Seeds each body's allowed messages. Every council and standing committee holds the x/artifact issuer messages (`ArtifactIssuerMsgs`: own a class, issue and revoke its tokens, inscribe an image); the x/commons v7 migration grants them on a running chain
 
 ## Shield-Aware Interface
 

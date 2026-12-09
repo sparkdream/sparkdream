@@ -288,6 +288,8 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.storage.v1.MsgRemoveScanner",
 			"/sparkdream.storage.v1.MsgVoidCompletion",
 			"/sparkdream.storage.v1.MsgUnflagRemoved",
+			// Inscribe an image the body's classes name (§7.28).
+			"/sparkdream.artifact.v1.MsgInscribe",
 		},
 		VetoPermissions: []string{
 			"/sparkdream.commons.v1.MsgDeleteGroup",
@@ -375,6 +377,28 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			// dissolve after a jury's verdict from the controller's parent,
 			// as it does from the Commons Council for its committee.
 			"/sparkdream.service.v1.MsgResolveReportByJury",
+			// x/artifact classes owned by the body (ArtifactIssuerMsgs,
+			// docs/x-artifact-spec.md §7.14): create and run a class, issue
+			// and revoke its tokens, inscribe an image. The body pays the
+			// fees and deposits from its own policy address.
+			"/sparkdream.artifact.v1.MsgCreateClass",
+			"/sparkdream.artifact.v1.MsgMint",
+			"/sparkdream.artifact.v1.MsgRevoke",
+			"/sparkdream.artifact.v1.MsgSetMinters",
+			"/sparkdream.artifact.v1.MsgCloseMinting",
+			"/sparkdream.artifact.v1.MsgCancelOutgoing",
+			"/sparkdream.artifact.v1.MsgIssue",
+			"/sparkdream.artifact.v1.MsgRedeem",
+			"/sparkdream.artifact.v1.MsgRenew",
+			"/sparkdream.artifact.v1.MsgLockRoyalty",
+			"/sparkdream.artifact.v1.MsgReveal",
+			"/sparkdream.artifact.v1.MsgRevealSeed",
+			"/sparkdream.artifact.v1.MsgProposeMedia",
+			"/sparkdream.artifact.v1.MsgCreateEdition",
+			"/sparkdream.artifact.v1.MsgMintUnits",
+			"/sparkdream.artifact.v1.MsgRevokeUnits",
+			"/sparkdream.artifact.v1.MsgFundEdition",
+			"/sparkdream.artifact.v1.MsgInscribe",
 		},
 		// The veto policy also holds the seat messages: it may cast the
 		// council's board seat on a pure veto (veto_seat.go).
@@ -449,6 +473,28 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.storage.v1.MsgRemoveOperator",
 			"/sparkdream.storage.v1.MsgVoidCompletion",
 			"/sparkdream.storage.v1.MsgUpdateOperationalParams",
+			// x/artifact classes owned by the body (ArtifactIssuerMsgs,
+			// docs/x-artifact-spec.md §7.14): create and run a class, issue
+			// and revoke its tokens, inscribe an image. The body pays the
+			// fees and deposits from its own policy address.
+			"/sparkdream.artifact.v1.MsgCreateClass",
+			"/sparkdream.artifact.v1.MsgMint",
+			"/sparkdream.artifact.v1.MsgRevoke",
+			"/sparkdream.artifact.v1.MsgSetMinters",
+			"/sparkdream.artifact.v1.MsgCloseMinting",
+			"/sparkdream.artifact.v1.MsgCancelOutgoing",
+			"/sparkdream.artifact.v1.MsgIssue",
+			"/sparkdream.artifact.v1.MsgRedeem",
+			"/sparkdream.artifact.v1.MsgRenew",
+			"/sparkdream.artifact.v1.MsgLockRoyalty",
+			"/sparkdream.artifact.v1.MsgReveal",
+			"/sparkdream.artifact.v1.MsgRevealSeed",
+			"/sparkdream.artifact.v1.MsgProposeMedia",
+			"/sparkdream.artifact.v1.MsgCreateEdition",
+			"/sparkdream.artifact.v1.MsgMintUnits",
+			"/sparkdream.artifact.v1.MsgRevokeUnits",
+			"/sparkdream.artifact.v1.MsgFundEdition",
+			"/sparkdream.artifact.v1.MsgInscribe",
 		},
 		MaxSpendPerEpoch: math.NewInt(10000000000),
 		UpdateCooldown:   int64(CommitteeUpdateCooldown.Seconds()),
@@ -467,13 +513,37 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 		StandardValue:        "0.5",
 		StandardWindow:       WindowGovernance,
 		StandardMinExecution: TechMembershipMinExecution,
-		StandardPermissions:  []string{"/sparkdream.commons.v1.MsgUpdateGroupMembers"},
-		MaxSpendPerEpoch:     math.NewInt(0),
-		UpdateCooldown:       int64(CommitteeUpdateCooldown.Seconds()),
-		FutarchyEnabled:      false,
-		MinMembers:           2,
-		MaxMembers:           5,
-		TermDuration:         TermDuration5Months,
+		StandardPermissions: []string{
+			"/sparkdream.commons.v1.MsgUpdateGroupMembers",
+			// x/artifact classes owned by the body (ArtifactIssuerMsgs,
+			// docs/x-artifact-spec.md §7.14): create and run a class, issue
+			// and revoke its tokens, inscribe an image. The body pays the
+			// fees and deposits from its own policy address.
+			"/sparkdream.artifact.v1.MsgCreateClass",
+			"/sparkdream.artifact.v1.MsgMint",
+			"/sparkdream.artifact.v1.MsgRevoke",
+			"/sparkdream.artifact.v1.MsgSetMinters",
+			"/sparkdream.artifact.v1.MsgCloseMinting",
+			"/sparkdream.artifact.v1.MsgCancelOutgoing",
+			"/sparkdream.artifact.v1.MsgIssue",
+			"/sparkdream.artifact.v1.MsgRedeem",
+			"/sparkdream.artifact.v1.MsgRenew",
+			"/sparkdream.artifact.v1.MsgLockRoyalty",
+			"/sparkdream.artifact.v1.MsgReveal",
+			"/sparkdream.artifact.v1.MsgRevealSeed",
+			"/sparkdream.artifact.v1.MsgProposeMedia",
+			"/sparkdream.artifact.v1.MsgCreateEdition",
+			"/sparkdream.artifact.v1.MsgMintUnits",
+			"/sparkdream.artifact.v1.MsgRevokeUnits",
+			"/sparkdream.artifact.v1.MsgFundEdition",
+			"/sparkdream.artifact.v1.MsgInscribe",
+		},
+		MaxSpendPerEpoch: math.NewInt(0),
+		UpdateCooldown:   int64(CommitteeUpdateCooldown.Seconds()),
+		FutarchyEnabled:  false,
+		MinMembers:       2,
+		MaxMembers:       5,
+		TermDuration:     TermDuration5Months,
 	}, founderMembers)
 
 	if err := k.SetElectoralDelegation(ctx, "Technical Council", techGovPolicy); err != nil {
@@ -545,6 +615,28 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			// dissolve after a jury's verdict from the controller's parent,
 			// as it does from the Commons Council for its committee.
 			"/sparkdream.service.v1.MsgResolveReportByJury",
+			// x/artifact classes owned by the body (ArtifactIssuerMsgs,
+			// docs/x-artifact-spec.md §7.14): create and run a class, issue
+			// and revoke its tokens, inscribe an image. The body pays the
+			// fees and deposits from its own policy address.
+			"/sparkdream.artifact.v1.MsgCreateClass",
+			"/sparkdream.artifact.v1.MsgMint",
+			"/sparkdream.artifact.v1.MsgRevoke",
+			"/sparkdream.artifact.v1.MsgSetMinters",
+			"/sparkdream.artifact.v1.MsgCloseMinting",
+			"/sparkdream.artifact.v1.MsgCancelOutgoing",
+			"/sparkdream.artifact.v1.MsgIssue",
+			"/sparkdream.artifact.v1.MsgRedeem",
+			"/sparkdream.artifact.v1.MsgRenew",
+			"/sparkdream.artifact.v1.MsgLockRoyalty",
+			"/sparkdream.artifact.v1.MsgReveal",
+			"/sparkdream.artifact.v1.MsgRevealSeed",
+			"/sparkdream.artifact.v1.MsgProposeMedia",
+			"/sparkdream.artifact.v1.MsgCreateEdition",
+			"/sparkdream.artifact.v1.MsgMintUnits",
+			"/sparkdream.artifact.v1.MsgRevokeUnits",
+			"/sparkdream.artifact.v1.MsgFundEdition",
+			"/sparkdream.artifact.v1.MsgInscribe",
 		},
 		// As on the Technical Council: the veto policy may cast the
 		// council's board seat on a pure veto (veto_seat.go).
@@ -601,6 +693,28 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			// needs, as on the Technical Operations Committee above.
 			"/sparkdream.service.v1.MsgResolveReport",
 			"/sparkdream.service.v1.MsgResolveReportByJury",
+			// x/artifact classes owned by the body (ArtifactIssuerMsgs,
+			// docs/x-artifact-spec.md §7.14): create and run a class, issue
+			// and revoke its tokens, inscribe an image. The body pays the
+			// fees and deposits from its own policy address.
+			"/sparkdream.artifact.v1.MsgCreateClass",
+			"/sparkdream.artifact.v1.MsgMint",
+			"/sparkdream.artifact.v1.MsgRevoke",
+			"/sparkdream.artifact.v1.MsgSetMinters",
+			"/sparkdream.artifact.v1.MsgCloseMinting",
+			"/sparkdream.artifact.v1.MsgCancelOutgoing",
+			"/sparkdream.artifact.v1.MsgIssue",
+			"/sparkdream.artifact.v1.MsgRedeem",
+			"/sparkdream.artifact.v1.MsgRenew",
+			"/sparkdream.artifact.v1.MsgLockRoyalty",
+			"/sparkdream.artifact.v1.MsgReveal",
+			"/sparkdream.artifact.v1.MsgRevealSeed",
+			"/sparkdream.artifact.v1.MsgProposeMedia",
+			"/sparkdream.artifact.v1.MsgCreateEdition",
+			"/sparkdream.artifact.v1.MsgMintUnits",
+			"/sparkdream.artifact.v1.MsgRevokeUnits",
+			"/sparkdream.artifact.v1.MsgFundEdition",
+			"/sparkdream.artifact.v1.MsgInscribe",
 		},
 		MaxSpendPerEpoch: math.NewInt(10000000000),
 		UpdateCooldown:   int64(CommitteeUpdateCooldown.Seconds()),
@@ -619,13 +733,37 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 		StandardValue:        "0.5",
 		StandardWindow:       WindowGovernance,
 		StandardMinExecution: EcoMembershipMinExecution,
-		StandardPermissions:  []string{"/sparkdream.commons.v1.MsgUpdateGroupMembers"},
-		MaxSpendPerEpoch:     math.NewInt(0),
-		UpdateCooldown:       int64(CommitteeUpdateCooldown.Seconds()),
-		FutarchyEnabled:      false,
-		MinMembers:           2,
-		MaxMembers:           5,
-		TermDuration:         TermDuration5Months,
+		StandardPermissions: []string{
+			"/sparkdream.commons.v1.MsgUpdateGroupMembers",
+			// x/artifact classes owned by the body (ArtifactIssuerMsgs,
+			// docs/x-artifact-spec.md §7.14): create and run a class, issue
+			// and revoke its tokens, inscribe an image. The body pays the
+			// fees and deposits from its own policy address.
+			"/sparkdream.artifact.v1.MsgCreateClass",
+			"/sparkdream.artifact.v1.MsgMint",
+			"/sparkdream.artifact.v1.MsgRevoke",
+			"/sparkdream.artifact.v1.MsgSetMinters",
+			"/sparkdream.artifact.v1.MsgCloseMinting",
+			"/sparkdream.artifact.v1.MsgCancelOutgoing",
+			"/sparkdream.artifact.v1.MsgIssue",
+			"/sparkdream.artifact.v1.MsgRedeem",
+			"/sparkdream.artifact.v1.MsgRenew",
+			"/sparkdream.artifact.v1.MsgLockRoyalty",
+			"/sparkdream.artifact.v1.MsgReveal",
+			"/sparkdream.artifact.v1.MsgRevealSeed",
+			"/sparkdream.artifact.v1.MsgProposeMedia",
+			"/sparkdream.artifact.v1.MsgCreateEdition",
+			"/sparkdream.artifact.v1.MsgMintUnits",
+			"/sparkdream.artifact.v1.MsgRevokeUnits",
+			"/sparkdream.artifact.v1.MsgFundEdition",
+			"/sparkdream.artifact.v1.MsgInscribe",
+		},
+		MaxSpendPerEpoch: math.NewInt(0),
+		UpdateCooldown:   int64(CommitteeUpdateCooldown.Seconds()),
+		FutarchyEnabled:  false,
+		MinMembers:       2,
+		MaxMembers:       5,
+		TermDuration:     TermDuration5Months,
 	}, founderMembers)
 
 	if err := k.SetElectoralDelegation(ctx, "Ecosystem Council", ecoGovPolicy); err != nil {
@@ -831,10 +969,9 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.collect.v1.MsgResolveCurationChallenge",
 			// x/artifact: badge issuance as a class owner or a minter of a
 			// council class (docs/x-artifact-spec.md §7.14), plus the
-			// council-path moderation and operational params the artifact
-			// keeper authorizes via IsCouncilAuthorized(commons, operations).
-			// Hide appeals resolve through x/rep MsgResolveGovActionAppeal
-			// (listed above).
+			// operational params the artifact keeper authorizes via
+			// IsCouncilAuthorized(commons, operations). x/artifact has no
+			// moderation: nothing hides a class, a token or an edition.
 			// The keeper check alone is not enough -- a committee proposal
 			// must also clear this AllowedMessages gate.
 			"/sparkdream.artifact.v1.MsgCreateClass",
@@ -854,8 +991,6 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.artifact.v1.MsgMintUnits",
 			"/sparkdream.artifact.v1.MsgRevokeUnits",
 			"/sparkdream.artifact.v1.MsgFundEdition",
-			"/sparkdream.artifact.v1.MsgHideContent",
-			"/sparkdream.artifact.v1.MsgUnhideContent",
 			"/sparkdream.artifact.v1.MsgUpdateOperationalParams",
 			// x/storage (docs/x-storage-spec.md): a body that holds these
 			// can hire storage operators and scanners, void the completions
@@ -866,6 +1001,8 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.storage.v1.MsgRemoveScanner",
 			"/sparkdream.storage.v1.MsgVoidCompletion",
 			"/sparkdream.storage.v1.MsgUnflagRemoved",
+			// Inscribe an image the body's classes name (§7.28).
+			"/sparkdream.artifact.v1.MsgInscribe",
 		},
 		MaxSpendPerEpoch: math.NewInt(10000000000),
 		UpdateCooldown:   int64(CommitteeUpdateCooldown.Seconds()),
@@ -898,6 +1035,28 @@ func (k Keeper) BootstrapGovernance(ctx context.Context, founders []types.Foundi
 			"/sparkdream.commons.v1.MsgUpdateGroupMembers",
 			"/sparkdream.rep.v1.MsgForceMigration",
 			"/sparkdream.rep.v1.MsgCancelMigration",
+			// x/artifact classes owned by the body (ArtifactIssuerMsgs,
+			// docs/x-artifact-spec.md §7.14): create and run a class, issue
+			// and revoke its tokens, inscribe an image. The body pays the
+			// fees and deposits from its own policy address.
+			"/sparkdream.artifact.v1.MsgCreateClass",
+			"/sparkdream.artifact.v1.MsgMint",
+			"/sparkdream.artifact.v1.MsgRevoke",
+			"/sparkdream.artifact.v1.MsgSetMinters",
+			"/sparkdream.artifact.v1.MsgCloseMinting",
+			"/sparkdream.artifact.v1.MsgCancelOutgoing",
+			"/sparkdream.artifact.v1.MsgIssue",
+			"/sparkdream.artifact.v1.MsgRedeem",
+			"/sparkdream.artifact.v1.MsgRenew",
+			"/sparkdream.artifact.v1.MsgLockRoyalty",
+			"/sparkdream.artifact.v1.MsgReveal",
+			"/sparkdream.artifact.v1.MsgRevealSeed",
+			"/sparkdream.artifact.v1.MsgProposeMedia",
+			"/sparkdream.artifact.v1.MsgCreateEdition",
+			"/sparkdream.artifact.v1.MsgMintUnits",
+			"/sparkdream.artifact.v1.MsgRevokeUnits",
+			"/sparkdream.artifact.v1.MsgFundEdition",
+			"/sparkdream.artifact.v1.MsgInscribe",
 		},
 		MaxSpendPerEpoch: math.NewInt(0),
 		UpdateCooldown:   int64(CommitteeUpdateCooldown.Seconds()),

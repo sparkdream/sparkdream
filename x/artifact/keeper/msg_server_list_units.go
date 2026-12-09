@@ -32,9 +32,6 @@ func (k msgServer) ListUnits(ctx context.Context, msg *types.MsgListUnits) (*typ
 	if err != nil {
 		return nil, err
 	}
-	if isEditionHidden(c, e) {
-		return nil, types.ErrContentHidden
-	}
 	if msg.Quantity == 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalidBatch, "quantity must be positive")
 	}

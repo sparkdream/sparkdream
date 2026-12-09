@@ -14,15 +14,16 @@ Uses on this chain:
 - **Collection items.** `x/collect` can reference a local NFT and show its live owner instead of an unverified external pointer.
 - **Game items, tickets and editions.** Semi-fungible editions hold N identical units as balances; items can be crafted from other items, rented out, and nested (a character holding its equipment).
 - **Impact certificates.** Share-divisible records of completed work (optionally an x/rep initiative) that retroactive funders reward in SPARK.
+- **On-chain images.** A member inscribes a small PNG or JPEG on chain, and a class, token or edition names it instead of an off-chain file (§3.17), so an avatar or a piece of pixel art needs no host.
 - **Shared assets.** Harberger classes keep tokens in circulation: the holder names a price, anyone may buy at it, and the holder pays a tax on it to the community pool.
 
 ### 1.1. Design Goals
 
-1. **Minimal, auditable core.** Mint, transfer and burn are small and hard to get wrong. Trading, royalties and moderation are separate layers on top of that core.
+1. **Minimal, auditable core.** Mint, transfer and burn are small and hard to get wrong. Trading and royalties are separate layers on top of that core.
 2. **Holders' property is protected from issuers.** Every power an issuer keeps over issued tokens (editing metadata, revoking, minting more) is visible on the class, fixed or reducible only, and never extensible after the fact.
 3. **No blanket approvals.** There is no "operator for all my tokens" approval, the primitive behind most NFT wallet drains elsewhere. Delegation goes through `x/session` (scoped, expiring, revocable, one registry), and the value-moving messages stay outside its ceiling.
 4. **Spam costs the spammer.** Every live token is backed by a SPARK storage deposit, refunded to whoever burns it. Unsolicited tokens from unaccountable senders wait in a capped inbox, and each inbox item burns a small non-refundable fee.
-5. **Consistent with the chain's commitments.** CC0 content, SPARK-only pricing (DREAM is never tradeable), human moderation, no oracles, no cross-chain tokens.
+5. **Consistent with the chain's commitments.** CC0 content, SPARK-only pricing (DREAM is never tradeable), no oracles, no cross-chain tokens.
 
 ### 1.2. Non-Goals (v1)
 
@@ -31,7 +32,7 @@ Uses on this chain:
 - **No smart-contract or transfer hooks.** Classes run no code on transfer.
 - **No fractionalization, NFT-collateralized lending or token-bound accounts.** A token never holds fungible value beyond its own storage deposit. Renting out usage rights (§7.22) and holding other tokens (§7.23) are separate matters: neither puts fungible value inside a token. Editions (§7.20) are distinct token ids of identical units, not fractions of one token.
 - **No anonymous ownership via x/shield.** Addresses are already pseudonymous, and shielded custody would need a note-based design of its own (§16).
-- **No auctions or escrowed bids.** Fixed-price listings only (§16).
+- **No approval primitive and no on-chain moderation.** Delegation goes through x/session only (§7.13); nothing hides or deletes a class, token, edition or inscription (§7.11).
 
 ### 1.3. Clean-Room Provenance
 
@@ -51,10 +52,10 @@ This module is a **clean-room implementation**, the same posture as `x/session` 
 | `x/auth` | Address codec, module account (`artifact`, `Burner` permission only, for fee burns) |
 | `x/bank` | Storage deposits (escrow + refund), creation/inbox fee burns, sale settlement, blocked-address check |
 | `x/identity` | `BondDenom(ctx)` (the only accepted denom for prices, fees and deposits) and `DreamDenom(ctx)` (explicitly rejected) |
-| `x/rep` | Membership and trust-level gates; content-sentinel `BondedRole`; jury for hide appeals; `RoleActivity` reporting |
+| `x/rep` | Membership and trust-level gates; `GetInitiative` for impact certificates; the member-migration alias contract |
 | `x/commons` | Operational-params authority; council-body policy check (trusted senders, council-owned classes) |
 | `x/distribution` | Sale fee routed to the community pool with `FundCommunityPool`, where x/split distributes it. Wired through a distribution adapter (§11.5) |
-| `x/common` (package) | `MediaFlag` bits, `ContainsDataURI`, `ModerationReason`, content-license constants |
+| `x/common` (package) | `MediaFlag` bits, `ContainsDataURI`, content-license constants |
 
 **Dependents:** `x/collect`, optionally (§11.4). Nothing else depends on `x/artifact`. Cross-module keepers are late-wired in `app.go`, never added as optional depinject inputs (CLAUDE.md, depinject cycles).
 
@@ -62,7 +63,7 @@ This module is a **clean-room implementation**, the same posture as `x/session` 
 
 ## 3. State Objects
 
-All amounts are `cosmossdk.io/math.Int` in the bond denom's base unit (`uspark` on the main network). User-facing windows (mint windows, listings, inbox expiry, class handover) use **block time in unix seconds**. Moderation deadlines use **block heights**, matching `x/collect` (§7.11).
+All amounts are `cosmossdk.io/math.Int` in the bond denom's base unit (`uspark` on the main network). User-facing windows (mint windows, listings, inbox expiry, class handover) use **block time in unix seconds**.
 
 ### 3.1. Class
 
@@ -90,7 +91,6 @@ message Class {
   string payout_address = 20;            // Receives public-mint proceeds; defaults to creator
   uint32 royalty_bps = 21;               // ≤ max_royalty_bps; may only be lowered (§7.8)
   repeated RoyaltyShare royalty_recipients = 22; // How the royalty divides; weights sum to 10000; defaults to the creator alone
-  ContentStatus status = 23;             // ACTIVE | HIDDEN (§7.11)
   uint32 media_flags = 24;               // sparkdream.common.v1.MediaFlag bits (§7.9)
   uint32 media_rules_version = 25;
   int64 created_at = 26;
@@ -168,7 +168,6 @@ message Token {
   TokenLock lock = 7;                     // NONE | LISTED | PENDING_TRANSFER (§7.2)
   uint64 listing_seq = 8;                 // Monotonic per token; bumped on every MsgList / MsgUpdateListing (§7.7)
   string deposit = 9;                     // math.Int in the bond denom; held in the module account; refunded on burn/revoke
-  ContentStatus status = 10;              // ACTIVE | HIDDEN (own hide only; class hide is checked separately)
   uint32 media_flags = 11;
   uint32 media_rules_version = 12;
   int64 minted_at = 13;
@@ -197,13 +196,9 @@ enum TokenLock {                          // One exclusive lock at a time; futur
   TOKEN_LOCK_LISTED = 1;
   TOKEN_LOCK_PENDING_TRANSFER = 2;
 }
-
-enum ContentStatus {
-  CONTENT_STATUS_UNSPECIFIED = 0;
-  CONTENT_STATUS_ACTIVE = 1;
-  CONTENT_STATUS_HIDDEN = 2;
-}
 ```
+
+`Class` tag 23 and `Token` tag 10 held a moderation status. They are reserved and never reused (§7.11).
 
 **Metadata hash.** `metadata_hash(m) = SHA-256(deterministic proto encoding of TokenMetadata m)`, lowercase hex. Queries return it with every token and pending mint. `MsgAcceptIncoming` and `MsgBuy` can pin it (§12.2).
 
@@ -290,45 +285,9 @@ message PendingClassOwner {
 }
 ```
 
-### 3.10. HideRecord
+### 3.10. Retired: moderation records
 
-The moderation record. Its lifecycle follows `x/collect`'s `HideRecord` ([x-collect-spec.md](x-collect-spec.md) §3.21); the shape is artifact-specific.
-
-```protobuf
-enum HideTargetKind {
-  HIDE_TARGET_KIND_UNSPECIFIED = 0;
-  HIDE_TARGET_KIND_CLASS = 1;
-  HIDE_TARGET_KIND_TOKEN = 2;
-}
-
-message HideRecord {
-  uint64 id = 1;
-  HideTargetKind target_kind = 2;
-  uint64 class_id = 3;
-  uint64 token_id = 4;                    // 0 for CLASS
-  string sentinel = 5;                    // "" for a council hide (gov-hide marker, as in collect)
-  string committed_amount = 6;            // DREAM locked from the sentinel bond (math.Int); 0 for council
-  sparkdream.common.v1.ModerationReason reason = 7;
-  string reason_text = 8;
-  int64 hidden_at = 9;                    // Block height
-  int64 appeal_deadline = 10;             // Block height of the hide expiry (unappealed hides)
-  string appellant = 11;                  // Set on appeal
-  bool appealed = 12;
-  uint64 appeal_id = 13;                  // x/rep GovActionAppeal id (ARTIFACT_HIDE) once appealed
-  HideOutcome outcome = 14;
-}
-
-enum HideOutcome {
-  HIDE_OUTCOME_UNSPECIFIED = 0;
-  HIDE_OUTCOME_PENDING = 1;          // Hidden; awaiting self-correct, appeal or expiry
-  HIDE_OUTCOME_UNHIDDEN = 2;         // Sentinel self-correct or council unhide
-  HIDE_OUTCOME_OVERTURNED = 3;       // x/rep verdict OVERTURNED; content restored
-  HIDE_OUTCOME_UPHELD = 4;           // x/rep verdict UPHELD; metadata scrubbed
-  HIDE_OUTCOME_EXPIRED = 5;          // No appeal by hide_expiry_blocks; metadata scrubbed
-  HIDE_OUTCOME_APPEAL_TIMEOUT = 6;   // x/rep appeal timed out without a verdict; restored
-  HIDE_OUTCOME_TARGET_BURNED = 7;    // Holder burned the token before resolution
-}
-```
+`x/artifact` has no moderation (§7.11). `HideRecord`, `HideTargetKind` (`CLASS`, `TOKEN`, `EDITION`) and `HideOutcome` are still defined in `types.proto`, for two uses only: the retired messages of §5.5, which must still decode from block history, and the x/artifact v2 migration, which reads the old hide records once and deletes them. No state holds a `HideRecord` after that migration, no query returns one, and genesis does not carry them. The `ContentStatus` enum is deleted.
 
 ### 3.11. Params
 
@@ -368,19 +327,14 @@ message Params {
   uint32 max_expirations_per_block = 23;               // EndBlocker cap per pass; default 200
   bool market_enabled = 24;                            // Circuit breaker for MsgList/MsgUpdateListing/MsgBuy; default true
   bool public_mint_enabled = 25;                       // Circuit breaker for MsgPublicMint; default true
-
-  // --- Moderation (OPERATIONAL; block heights, mirroring x/collect names) ---
-  uint32 max_hides_per_sentinel_per_day = 26;          // default 50
-  int64 sentinel_unhide_window_blocks = 27;            // Sentinel self-correct window; default ~24h
-  int64 hide_expiry_blocks = 28;                       // Unappealed hide → metadata scrub; default ~7 days
-  string sentinel_hide_commit_dream = 29;              // DREAM locked per hide; default 100
 }
-// Appeal bond and deadline are x/rep's (DefaultAppealBondAmount, DefaultAppealDeadline).
 ```
+
+Tags 26–29 held the four moderation params. They are reserved and never reused; later params start at 30 (§3.14–§3.17).
 
 ### 3.12. ArtifactOperationalParams
 
-Fields 16–29 of `Params`, in the same order. They are applied by `MsgUpdateOperationalParams`, which **replaces all of them at once**, so clients must send every field (see the `OperationalParams` full-replacement convention in other modules). Gates, size limits, URI schemes and market bounds stay governance-only.
+Fields 16–25 of `Params` in the same order (tags 1–10), plus `renderers_enabled` (15), `inscription_fee_per_byte` (16) and `inscriptions_enabled` (17). Tags 11–14 held the moderation params and are reserved. They are applied by `MsgUpdateOperationalParams`, which **replaces all of them at once**, so clients must send every field (see the `OperationalParams` full-replacement convention in other modules). Gates, size limits, URI schemes and market bounds stay governance-only.
 
 ### 3.13. Hard Bounds
 
@@ -399,8 +353,6 @@ Compiled constants, checked by both `Params.Validate()` and `ArtifactOperational
 | `max_inbox_per_recipient` | 10 | 1000 |
 | `max_expirations_per_block` | 10 | 1000 |
 | `max_batch_size` | 1 | 100 |
-| `max_hides_per_sentinel_per_day` | 1 | 500 |
-| `hide_expiry_blocks` | ~1 day | ~90 days |
 
 `max_royalty_bps + sale_fee_bps ≤ 10000` holds by construction. `allowed_uri_schemes` must be non-empty and must never contain `data`, `javascript`, `file`, `blob` or `http`.
 
@@ -477,7 +429,6 @@ enum TokenModel {                         // Class.token_model; fixed at creatio
 }
 enum TokenLock   { ...; TOKEN_LOCK_RENTED = 3; TOKEN_LOCK_NESTED = 4; }
 enum InboxKind   { ...; INBOX_KIND_UNIT_TRANSFER = 3; INBOX_KIND_UNIT_MINT = 4; }
-enum HideTargetKind { ...; HIDE_TARGET_KIND_EDITION = 3; }   // token_id = edition id
 
 message Class {                           // additions
   TokenModel token_model = 33;
@@ -502,7 +453,7 @@ message Edition {
   TokenMetadata metadata = 4; bool metadata_frozen = 5;
   uint64 max_supply = 6;                  // Units ever issued (supply + burned + reserved); 0 = unlimited; lower-only
   uint64 supply = 7; uint64 burned = 8; uint64 reserved = 9;   // Live / burned / pending-mint units
-  ContentStatus status = 10; uint32 media_flags = 11; uint32 media_rules_version = 12; int64 created_at = 13;
+  uint32 media_flags = 11; uint32 media_rules_version = 12; int64 created_at = 13;   // 10 reserved (was the moderation status)
   ImpactClaim claim = 14;                 // Set = impact certificate (§7.21)
   string reward_per_unit = 15;            // Retro-funding accumulator, scaled by RewardScale = 10^18
   string rewards_funded = 16;             // Lifetime SPARK paid to holders
@@ -576,7 +527,7 @@ New params (governance): `max_nest_depth` (default 3), `max_nested_tokens` (desc
 
 Class shape rules (`MsgCreateClass`, `ErrInvalidFlags`):
 
-- **EDITIONS** classes take no mutual, redeemable, expiry, commit-reveal, renderer, Harberger or public mint; flags, royalties and moderation work as for tokens.
+- **EDITIONS** classes take no mutual, redeemable, expiry, commit-reveal, renderer, Harberger or public mint; flags and royalties work as for tokens.
 - **Harberger** classes are UNIQUE, transferable and holder-burnable (`HOLDER`), with no mutual, redeemable, expiry or commit-reveal.
 - **NEITHER** refuses `EXPIRY_MODE_BURN` and commit-reveal (both need a burn), and Harberger.
 
@@ -610,7 +561,39 @@ message Auction {
 
 New params (governance): `max_offers_per_bidder` (default 50, range [1, 500] = `HardMaxOffersPerBidder`), `auction_extension` (anti-sniping window, default 600 s; build-tagged bounds 60 s to 24 h, 1 s minimum and a 5 s default under `testparams`).
 
+### 3.17. Inscriptions
+
+An inscription is an image file stored on chain (§5.14, §7.28). It is a standalone, immutable record: it belongs to no class, has no owner powers, and nobody can change, hide or delete it: not its inscriber, not a council. Classes, tokens, editions and media versions name it with the uri `inscription:<id>`.
+
+```protobuf
+message Inscription {
+  uint64 id = 1;                 // Starts at 1
+  string inscriber = 2;
+  string content_type = 3;       // "image/png" or "image/jpeg"
+  string hash = 4;               // Lowercase hex SHA-256 of the bytes; unique
+  uint64 byte_size = 5;
+  string fee = 6;                // SPARK burned
+  int64 created_at = 7;
+  uint32 width = 8; uint32 height = 9;   // Read from the file header
+}
+message InscriptionQuota { string address = 1; int64 day = 2; uint32 count = 3; }   // One per inscriber
+```
+
+The bytes are not part of the record. They sit in their own store entry and only `Query/InscriptionBody` returns them, so no list or token query ever carries image data.
+
+Params: `inscription_min_trust_level` (governance, default `PROVISIONAL`), `max_inscription_bytes` (governance, default 64 KiB, range [1 KiB, 256 KiB] = `HardMaxInscriptionBytes`), `max_inscriptions_per_day` (governance, default 10, range [1, 1000]), `inscription_fee_per_byte` (ops, default 100 uspark, range [10, 100000]) and `inscriptions_enabled` (ops, default true). `MaxInscriptionDimension` (2048 pixels a side) is compiled.
+
 ## 4. Storage Schema
+
+Inscriptions (prefixes 62–67):
+
+| Collection | Key | Value | Purpose |
+|------------|-----|-------|---------|
+| `InscriptionSeq`, `Inscriptions` | `inscription_id` | `Inscription` | |
+| `InscriptionData` | `inscription_id` | bytes | One per inscription, for good |
+| `InscriptionByHash` | `hash` | `inscription_id` | One inscription per file |
+| `InscriptionsByInscriber` | `(inscriber, id)` | — | |
+| `InscriptionQuotas` | `address` | `InscriptionQuota` | `max_inscriptions_per_day` |
 
 Wave 1–2 collections: `TokenExpiry` (prefix 30, `(expires_at, class, token)` for `EXPIRY_MODE_BURN` tokens), `MediaProposals` (31, `(class, token, proposal_id) → MediaProposal`), `ClassReleaseQueue` (32, `class_id → cursor`, drains escrowed payments after a seed reveal).
 
@@ -663,17 +646,12 @@ Cosmos SDK `collections`:
 | `Listings` | `(class_id, token_id)` | `Listing` | Class-prefix iterable |
 | `ListingsBySeller` | `(seller, class_id, token_id)` | — | |
 | `ListingExpiry` | `(expires_at, class_id, token_id)` | — | EndBlocker |
-| `ClassCancelQueue` | `class_id` | `uint64` (cursor token id) | Listing drain after a class hide (§7.11) |
-| `ClassScrubQueue` | `class_id` | `uint64` (cursor token id) | Token-metadata scrub after a class hide expires (§7.11) |
 | `PendingClassOwners` | `class_id` | `PendingClassOwner` | |
 | `PendingOwnerExpiry` | `(expires_at, class_id)` | — | EndBlocker |
-| `HideSeq` | — | `uint64` | |
-| `HideRecords` | `hide_id` | `HideRecord` | |
-| `HideByTarget` | `(class_id, token_id)` | `hide_id` | Active record per target (token_id 0 = class) |
-| `HideExpiry` | `(height, hide_id)` | — | EndBlocker |
-| `SentinelDailyHides` | `(sentinel, day)` | `uint32` | Rate limit |
 
 Indexes are updated in the same function that writes the primary record. `PendingPairCount` and `InboxCount` are derived counters and are rebuilt at genesis import (§14).
+
+The hide collections (`HideSeq`, `HideRecords`, `HideByTarget`, `HidesByTargetAll`, `HideExpiry`, `SentinelDailyHides`) and the two class queues a hide filled (`ClassCancelQueue`, `ClassScrubQueue`) are gone: the x/artifact v2 migration deletes their entries (§7.11) and their prefixes are never reused.
 
 ---
 
@@ -727,12 +705,11 @@ message MsgCreateClass {
 
 #### 5.1.2. MsgUpdateClass
 
-Owner only. Updates `name`, `description`, `uri`, `uri_hash`, `token_uri_base`, `payout_address`, `royalty_recipients` and `royalty_bps`. Fields absent from the message are left unchanged; the update mask lists them.
+Owner only. Updates `name`, `description`, `uri`, `uri_hash`, `token_uri_base`, `payout_address`, `royalty_recipients` and `royalty_bps`. Only the fields named in `update_mask` are changed (`name`, `description`, `uri`, `uri_hash`, `token_uri_base`, `payout_address`, `royalty_recipients`, `royalty_bps`); every other field of the message is ignored. An empty mask or an unknown name is refused (`ErrInvalidMetadata`).
 
 - Rejected when `metadata_frozen` and any of `name`, `description`, `uri`, `uri_hash` or `token_uri_base` changes (`ErrMetadataFrozen`). `payout_address` and `royalty_recipients` stay editable after a freeze, because they are payment routing, not content.
 - `royalty_bps` may only **decrease** (`ErrRoyaltyIncrease`).
 - `symbol` and `flags` never change.
-- Rejected while the class is HIDDEN (`ErrContentHidden`), so a hide cannot be dodged by editing.
 - Media flags are recomputed. Emits `artifact_class_updated` with the changed field names.
 
 #### 5.1.3. MsgFreezeClassMetadata
@@ -741,7 +718,7 @@ Owner only. Sets `metadata_frozen = true`, which freezes `token_uri_base` and **
 
 #### 5.1.4. MsgSetMintPolicy
 
-Owner only. Replaces `mint_policy`. Rejected when `minting_closed`, when the class is HIDDEN, or for a non-transferable class with a non-zero price. A price change takes effect immediately; buyers are protected by `max_price` in `MsgPublicMint`. Emits `artifact_mint_policy_set`.
+Owner only. Replaces `mint_policy`. Rejected when `minting_closed` or for a non-transferable class with a non-zero price. A price change takes effect immediately; buyers are protected by `max_price` in `MsgPublicMint`. Emits `artifact_mint_policy_set`.
 
 #### 5.1.5. MsgSetMinters
 
@@ -775,7 +752,7 @@ The new owner needs no membership: the creator's membership gated the class's cr
 
 #### 5.1.9. MsgDeleteClass
 
-Owner only. Requires `supply == 0`, `reserved_supply == 0` and no PENDING hide record on the class (`ErrClassNotEmpty` / `ErrContentHidden`). Deletes the class (including its inline minters and mint policy), its `ClassesByOwner` entry, its `PublicMintCount` entries, any `PendingClassOwner` and its expiry entry, any `ClassCancelQueue`/`ClassScrubQueue`/`ClassReleaseQueue` entry, and the class's own `CraftRecipes`. Recipes of other classes that take the deleted class as an input stay until their owner removes them (`MsgRemoveCraftRecipe`); `MsgCraft` refuses them because the input class no longer exists. Decrements `ClassCountByCreator[creator]`. The class id is never reused, and the creation fee stays burned.
+Owner only. Requires `supply == 0` and `reserved_supply == 0` (`ErrClassNotEmpty`). Deletes the class (including its inline minters and mint policy), its `ClassesByOwner` entry, its `PublicMintCount` entries, any `PendingClassOwner` and its expiry entry, any `ClassReleaseQueue` entry, and the class's own `CraftRecipes`. Recipes of other classes that take the deleted class as an input stay until their owner removes them (`MsgRemoveCraftRecipe`); `MsgCraft` refuses them because the input class no longer exists. Decrements `ClassCountByCreator[creator]`. The class id is never reused, and the creation fee stays burned.
 
 #### 5.1.12. MsgLockRoyalty
 
@@ -868,8 +845,6 @@ message TransferEntry {
    - **Inbox:** check both inbox caps with origin = sender. Burn `inbox_fee` from the sender. Write a `PendingTransfer` and set `lock = PENDING_TRANSFER`.
 4. Emit `artifact_transferred` or `artifact_transfer_pending`.
 
-HIDDEN tokens, and tokens of HIDDEN classes, can still be transferred. Moderation governs what clients display, not who owns what (§7.11).
-
 #### 5.3.2. MsgAcceptIncoming / MsgRejectIncoming
 
 ```protobuf
@@ -878,8 +853,9 @@ message MsgAcceptIncoming {
   repeated AcceptEntry entries = 2;        // 1..max_batch_size
 }
 message AcceptEntry {
-  TokenRef ref = 1;
-  string expected_metadata_hash = 2;       // Optional; if set, must equal the current metadata_hash (§3.4)
+  uint64 class_id = 1;
+  uint64 token_id = 2;
+  string expected_metadata_hash = 3;       // Optional; if set, must equal the current metadata_hash (§3.4)
 }
 message MsgRejectIncoming {
   string recipient = 1;
@@ -890,7 +866,7 @@ message MsgRejectIncoming {
 Each ref must be in the signer's inbox (`ErrPendingNotFound`). **Expiry is checked at use:** an item with `expires_at ≤ now` is not accepted (`ErrPendingExpired`); it is resolved as expired on the spot, or by the EndBlocker. Rejecting an expired item succeeds and resolves it as expired.
 
 - **Accept a transfer:** clear the lock and move ownership from `from` to the recipient (§7.1). The class must still be transferable, which is always true because flags are immutable.
-- **Accept a mint:** create the `Token` from the `PendingMint`. `reserved_supply--`, `supply++`. Acceptance works even if minting has since closed or the class has been hidden, because the id was reserved first. A hidden class's token arrives hidden in queries, as any token of that class would. The escrowed deposit becomes the token's deposit.
+- **Accept a mint:** create the `Token` from the `PendingMint`. `reserved_supply--`, `supply++`. Acceptance works even if minting has since closed, because the id was reserved first. The escrowed deposit becomes the token's deposit.
 - **Reject or expire a transfer:** clear the lock. The token stays with the sender.
 - **Reject or expire a mint:** `reserved_supply--` (no `burned++`). Refund the deposit to the minter. The id stays consumed. The `inbox_fee` is never refunded.
 
@@ -910,12 +886,11 @@ All resolutions delete the pending record and its indexes, and decrement `Pendin
 
 - A `LISTED` token is delisted first. This is allowed and implicit.
 - A `PENDING_TRANSFER` token must be cancelled first (`ErrTokenLocked`), so a recipient never sees an inbox item vanish without a resolution event.
-- Soulbound, HIDDEN and hidden-class tokens can all be burned: **a holder can always get rid of a token**, except under `burn_authorization = ISSUER` (`ErrHolderBurnNotAllowed`). Those tokens only ever reach a holder who accepted them from the inbox, or who minted them to themselves (§3.2).
+- Soulbound tokens can be burned too: **a holder can always get rid of a token**, except under `burn_authorization = ISSUER` (`ErrHolderBurnNotAllowed`). Those tokens only ever reach a holder who accepted them from the inbox, or who minted them to themselves (§3.2).
 
 Effects:
 - Delete the token and its owner index. `supply--`, `burned++`.
 - Refund `token.deposit` **to the burner**, or to `token.deposit_payer` when a session key paid it (§7.13).
-- If the token has a PENDING hide record, resolve it as `TARGET_BURNED` (§7.11).
 - Emit `artifact_burned`.
 
 The refund goes to the holder, not the original minter, so a sender of unwanted tokens pays the recipient to clean them up (§12.3). The one exception is a deposit paid through a delegated session key (§7.13): it always returns to the granter, whoever burns, revokes or expires the token.
@@ -929,7 +904,6 @@ The refund goes to the holder, not the original minter, so a sender of unwanted 
 `MsgUpdateToken{owner (class owner), class_id, token_id, metadata}` replaces a token's `TokenMetadata` wholesale and recomputes media flags. It requires:
 - `flags.token_metadata_mutable`
 - `!class.metadata_frozen` and `!token.metadata_frozen` (`ErrMetadataFrozen`)
-- neither the token nor its class is HIDDEN (`ErrContentHidden`)
 
 It also works on a pending mint, by updating `PendingMint.metadata`. The recipient can pin `expected_metadata_hash` at acceptance, so a swap in the meantime makes the acceptance fail instead of delivering something else (§12.2).
 
@@ -937,11 +911,11 @@ It also works on a pending mint, by updating `PendingMint.metadata`. The recipie
 
 #### 5.3.7. MsgRenew
 
-`MsgRenew{signer, class_id, token_id, max_price}` extends an expiring token by the class `term` from `max(now, expires_at)`. The holder pays `expiry.renewal_price` to the class (`sale_fee_bps` to the community pool, the rest to `payout_address`) and is protected by `max_price` (`ErrPriceExceeded`); the class owner or a listed minter renews for free. An expired `MARK` token, or a `BURN` token the EndBlocker has not reached yet, can still be renewed. Hidden tokens and non-expiring classes are refused.
+`MsgRenew{signer, class_id, token_id, max_price}` extends an expiring token by the class `term` from `max(now, expires_at)`. The holder pays `expiry.renewal_price` to the class (`sale_fee_bps` to the community pool, the rest to `payout_address`) and is protected by `max_price` (`ErrPriceExceeded`); the class owner or a listed minter renews for free. An expired `MARK` token, or a `BURN` token the EndBlocker has not reached yet, can still be renewed. Non-expiring classes are refused.
 
 #### 5.3.8. MsgRedeem
 
-`MsgRedeem{signer, class_id, token_ids}` by the class owner or a listed minter (the venue) sets `redeemed_at` (one-way). Ownership never moves. An active listing is cancelled so nobody buys a spent ticket; expired, hidden, already-redeemed and pending-transfer tokens are refused. A token under auction (a running sale with escrowed bids) or nested inside another token (it travels with that tree) is refused too (`ErrTokenLocked`): settle or cancel the auction, or detach the token, first. A rented token can be redeemed (a decided behaviour: the renter may be the one using it); the rental runs on unchanged. A token that would not be sellable on its own (hidden, expired, or a spent non-transferable ticket) cannot be nested, and every sale path (list, buy, accept offer, start auction, bid, auction settlement) checks the whole nested tree, so such a token never rides along with a sellable root. Unless the class has `redeemed_transferable`, a redeemed token can no longer be transferred or listed (`ErrRedeemedNotTransferable`); it can always be burned for its deposit.
+`MsgRedeem{signer, class_id, token_ids}` by the class owner or a listed minter (the venue) sets `redeemed_at` (one-way). Ownership never moves. An active listing is cancelled so nobody buys a spent ticket; expired, already-redeemed and pending-transfer tokens are refused. A token under auction (a running sale with escrowed bids) or nested inside another token (it travels with that tree) is refused too (`ErrTokenLocked`): settle or cancel the auction, or detach the token, first. A rented token can be redeemed (a decided behaviour: the renter may be the one using it); the rental runs on unchanged. A token that would not be sellable on its own (expired, or a spent non-transferable ticket) cannot be nested, and every sale path (list, buy, accept offer, start auction, bid, auction settlement) checks the whole nested tree, so such a token never rides along with a sellable root. Unless the class has `redeemed_transferable`, a redeemed token can no longer be transferred or listed (`ErrRedeemedNotTransferable`); it can always be burned for its deposit.
 
 ### 5.4. Market
 
@@ -952,7 +926,7 @@ The market is a convenience layer for trustless sales. It holds no funds. Royalt
 `{seller, class_id, token_id, price, duration}`.
 
 1. `params.market_enabled` (`ErrMarketDisabled`).
-2. The class is `transferable`, and neither the token nor its class is HIDDEN.
+2. The class is `transferable`.
 3. `owner == seller` and `lock == NONE`.
 4. `price.denom == BondDenom` and `price.amount > 0`.
 5. `0 < duration ≤ max_listing_duration`.
@@ -961,11 +935,11 @@ Effects: `token.listing_seq++`. Write the `Listing` with `nonce = listing_seq` a
 
 #### 5.4.2. MsgUpdateListing
 
-`{seller, class_id, token_id, price, duration}`. It runs the same checks as `MsgList`, including the hidden check and the circuit breaker. It changes the price, resets `expires_at = now + duration`, sets `token.listing_seq++`, and sets `nonce = listing_seq`. Emits `artifact_listing_updated`.
+`{seller, class_id, token_id, price, duration}`. It runs the same checks as `MsgList`, including the circuit breaker. It changes the price, resets `expires_at = now + duration`, sets `token.listing_seq++`, and sets `nonce = listing_seq`. Emits `artifact_listing_updated`.
 
 #### 5.4.3. MsgDelist
 
-`{seller, class_id, token_id}`. Deletes the listing and its indexes and clears the lock. Emits `artifact_delisted`. Always allowed, even when the market is disabled or the token is hidden, so a seller can always get their token back.
+`{seller, class_id, token_id}`. Deletes the listing and its indexes and clears the lock. Emits `artifact_delisted`. Always allowed, even when the market is disabled, so a seller can always get their token back.
 
 #### 5.4.4. MsgBuy
 
@@ -981,7 +955,7 @@ message MsgBuy {
 ```
 
 **Logic:**
-1. `params.market_enabled`. The listing exists, `expires_at > now` (`ErrListingExpired`), and neither the token nor its class is HIDDEN.
+1. `params.market_enabled`. The listing exists, `expires_at > now` (`ErrListingExpired`).
 2. The buyer is not the seller and passes the recipient rule.
 3. `expected_price == listing.price` and `expected_nonce == listing.nonce` (`ErrListingChanged`). If `expected_metadata_hash` is set, it must match (`ErrMetadataChanged`).
 4. Settlement (§7.7): pay the fee, royalty and proceeds directly from the buyer.
@@ -990,32 +964,9 @@ message MsgBuy {
 
 All of this runs in one message, under the SDK's transactional state. A failure at any step reverts everything.
 
-### 5.5. Moderation
+### 5.5. Retired messages
 
-```protobuf
-message MsgHideContent {
-  string authority = 1;                    // Sentinel address, or council policy / gov
-  HideTargetKind target_kind = 2;
-  uint64 class_id = 3;
-  uint64 token_id = 4;
-  sparkdream.common.v1.ModerationReason reason = 5;
-  string reason_text = 6;
-}
-message MsgUnhideContent     { string authority = 1; uint64 hide_id = 2; }
-message MsgAppealHide { string appellant = 1; uint64 hide_id = 2; string reason = 3; }  // response: x/rep appeal_id
-```
-
-The authority paths match `x/collect` §5.25:
-- **Sentinel path.** The signer passes `x/rep` `EligibleForRole(ROLE_TYPE_CONTENT_SENTINEL)`. It is checked against the shared overturn cooldown and the per-day hide cap, and reserves `sentinel_hide_commit_dream` on the sentinel bond.
-- **Council path.** Otherwise the signer must be the Commons Operations authority, `IsCouncilAuthorized(ctx, authority, "commons", "operations")`: gov, the council or committee policy, or an Ops Committee member, the same check collect uses. Council hides have `sentinel = ""` and commit nothing.
-
-`MsgUnhideContent` (before any appeal) is either:
-- the hiding sentinel within `sentinel_unhide_window_blocks` (self-correct, no verdict recorded), or
-- the Commons Operations authority at any time (an overturn, recorded with `RecordRoleOutcome(..., false)`).
-
-Both release the sentinel's committed bond.
-
-The appellant is the **token holder** for a token hide and the **class owner** for a class hide, both resolved at appeal time. `MsgAppealHide` opens the appeal in x/rep (`GOV_ACTION_TYPE_ARTIFACT_HIDE`), the same machinery forum and collect use. x/rep charges its standard appeal bond, seats a jury and owns the deadline. The case is resolved by the jury, by the Commons Operations Committee through `x/rep` `MsgResolveGovActionAppeal`, or by timeout. §7.11 describes the effects.
+`MsgHideContent`, `MsgUnhideContent` and `MsgAppealHide` are retired. They are not in the Msg service and have no handler, so a new transaction carrying one is refused as an unrecognized message. The three types stay defined in `tx.proto` and registered in the interface registry for one reason: transactions already in block history must still decode. They never get a handler again and their names are never reused. §7.11 says why the module has no moderation.
 
 ### 5.6. Administration
 
@@ -1028,7 +979,7 @@ The appellant is the **token holder** for a token hide and the **class owner** f
 
 - `MsgReveal{signer, class_id, token_id, metadata, salt, proof}` (class owner or listed minter): sets a blind-minted token's metadata when `RevealLeaf(class, token, salt, metadata)` proves into the class commitment (§7.15). Works on pending (inbox) mints too. Releases the token's escrowed price to the class. Errors: `ErrInvalidReveal`, `ErrAlreadyRevealed`, `ErrNotMinter`.
 - `MsgRevealSeed{owner, class_id, seed}`: `SHA-256(seed)` must equal the commitment; sets `revealed_at` and `seed`, and queues the class in `ClassReleaseQueue` so the EndBlocker pays out escrowed prices capped per block.
-- `MsgProposeMedia{owner, class_id, token_id, metadata}` (class owner): offers the holder a media version; validated like metadata; at most `max_media_proposals_per_token` open; refused on unrevealed or hidden tokens.
+- `MsgProposeMedia{owner, class_id, token_id, metadata}` (class owner): offers the holder a media version; validated like metadata; at most `max_media_proposals_per_token` open; refused on unrevealed tokens.
 - `MsgAcceptMedia{owner, class_id, token_id, proposal_id, display}` (holder): appends the version (cap `max_media_versions_per_token`) and optionally displays it. `MsgRejectMedia{signer, ...}` (holder or class owner) drops a proposal. `MsgSetDisplayedMedia{owner, class_id, token_id, version}` (holder) picks `0` (stored/schedule) or `n`.
 
 ### 5.8. Editions and Impact Certificates
@@ -1040,7 +991,7 @@ Messages on an EDITIONS class. The unique-token messages (`MsgMint`, `MsgIssue`,
 - `MsgTransferUnits{sender, entries[{class_id, edition_id, recipient, amount}]}`: free units only; the class must be transferable. Direct delivery debits the sender and credits the recipient (the sender pays the deposit of a new record and gets their own back if the transfer empties it). Inbox delivery locks the units in the sender's balance.
 - Inbox items use the **reserved class 0 namespace**: their ref is `(0, pending_id)`, so the existing `MsgAcceptIncoming`, `MsgRejectIncoming`, `MsgCancelOutgoing`, the `Inbox`/`Outbox` queries, the inbox caps and the pending-expiry pass all handle them unchanged. Accepting credits the recipient (the escrowed deposit funds a new record, or goes back to the sender); rejecting, cancelling or expiring returns the units and the escrow.
 - `MsgBurnUnits{owner, class_id, edition_id, amount}` (holder; `HolderMayBurn`) and `MsgRevokeUnits{owner, class_id, edition_id, holder, amount, reason}` (class owner; `IssuerMayBurn`) destroy free units: `supply -= amount`, `burned += amount`. `holder` may name either a migrated member's current or earlier address: the balance is resolved through the alias contract, like every other unit handler. A unit handler signed by a tombstoned address resolves to no balance at all, not even the one keyed by that address (`ErrNotAuthorized`). Revocation touches free units only; a revocable class is never transferable, so its units can never be listed or pending a transfer.
-- `MsgListUnits{seller, class_id, edition_id, quantity, unit_price, duration}` locks `quantity` units under a new listing id. `MsgBuyUnits{buyer, listing_id, quantity, expected_unit_price, expected_metadata_hash}` buys part or all of it, settled like `MsgBuy` on `unit_price × quantity` (§7.7, class royalty applies). `MsgUpdateUnitListing{seller, listing_id, quantity, unit_price, duration}` reprices a listing in place, resizes it (locking more free units or unlocking the difference) and resets `expires_at = now + duration`; it needs the market enabled and a visible edition, like `MsgListUnits`, and refuses a listing already past `expires_at` (`ErrListingNotFound`, as does `MsgUpdateListing`): an expired listing the EndBlocker has not pruned yet cannot be revived in place, only relisted. `MsgDelistUnits{seller, listing_id}` is always allowed. Hidden editions and classes cannot be listed or bought; their listings stay locked until they expire or are delisted.
+- `MsgListUnits{seller, class_id, edition_id, quantity, unit_price, duration}` locks `quantity` units under a new listing id. `MsgBuyUnits{buyer, listing_id, quantity, expected_unit_price, expected_metadata_hash}` buys part or all of it, settled like `MsgBuy` on `unit_price × quantity` (§7.7, class royalty applies). `MsgUpdateUnitListing{seller, listing_id, quantity, unit_price, duration}` reprices a listing in place, resizes it (locking more free units or unlocking the difference) and resets `expires_at = now + duration`; it needs the market enabled, like `MsgListUnits`, and refuses a listing already past `expires_at` (`ErrListingNotFound`, as does `MsgUpdateListing`): an expired listing the EndBlocker has not pruned yet cannot be revived in place, only relisted. `MsgDelistUnits{seller, listing_id}` is always allowed.
 - `MsgFundEdition{funder, class_id, edition_id, amount}` pays SPARK to every current holder, pro rata to the units they hold (`ErrNoCirculatingUnits` with none). `MsgClaimEditionRewards{holder, refs}` pays out what accrued.
 - `MsgUpdateToken`, `MsgFreezeTokenMetadata` and `MsgSetMaxSupply` (with `edition_id`) work on editions: `token_id` names the edition. Only the class owner may freeze an edition.
 
@@ -1051,18 +1002,18 @@ Messages on an EDITIONS class. The unique-token messages (`MsgMint`, `MsgIssue`,
 
 ### 5.10. Rentals
 
-- `MsgOfferRental{owner, class_id, token_id, user, price, duration, owner_may_end, offer_duration}`: transferable, non-Harberger, visible, not-nested tokens; `duration ≤ max_rental_duration`; `user = ""` lets anyone accept. Nothing is locked. The nonce is the token's `listing_seq`, bumped, so a signed acceptance never matches a later offer. A new offer replaces the old one; a transfer, sale or nesting of the token drops it. The offer records the token's stored owner, not the signer, so a migrated member's successor can rent out a token still stored under the old address.
-- `MsgAcceptRental{renter, class_id, token_id, expected_price, expected_nonce, expected_metadata_hash, expected_contents_hash}`: the token is still owned by the offerer and unlocked, not hidden or expired, and the rental ends no later than the earliest `expires_at` of the token and every token nested in it, so nothing the renter pinned expires mid-rental. The price is settled like a sale (circuit breaker included); the token becomes `RENTED`. A token holding nested tokens needs the contents pin (fail closed).
+- `MsgOfferRental{owner, class_id, token_id, user, price, duration, owner_may_end, offer_duration}`: transferable, non-Harberger, not-nested tokens; `duration ≤ max_rental_duration`; `user = ""` lets anyone accept. Nothing is locked. The nonce is the token's `listing_seq`, bumped, so a signed acceptance never matches a later offer. A new offer replaces the old one; a transfer, sale or nesting of the token drops it. The offer records the token's stored owner, not the signer, so a migrated member's successor can rent out a token still stored under the old address.
+- `MsgAcceptRental{renter, class_id, token_id, expected_price, expected_nonce, expected_metadata_hash, expected_contents_hash}`: the token is still owned by the offerer and unlocked, not expired, and the rental ends no later than the earliest `expires_at` of the token and every token nested in it, so nothing the renter pinned expires mid-rental. The price is settled like a sale (circuit breaker included); the token becomes `RENTED`. A token holding nested tokens needs the contents pin (fail closed).
 - `MsgEndRental{signer, class_id, token_id}`: the renter at any time; the owner when `owner_may_end` or once expired (`ErrRentalActive` otherwise). The EndBlocker ends expired rentals.
 
 ### 5.11. Harberger Tokens
 
 - `MsgSetHarbergerPrice{owner, class_id, token_id, price, grant_id}`: a positive price names an x/session RecurringPull from the holder to the artifact module address that pays at least `TaxPerPeriod(price)` every `tax_period`, whose first pull falls within one `tax_period` of now (`ErrInvalidHarbergerGrant`); it also cures a foreclosure. The time between what the holder has paid through and the grant's first pull is charged up front from the signer to the community pool (§7.24). A zero price takes no grant and abandons the token.
-- `MsgForceBuy{buyer, class_id, token_id, max_price, expected_metadata_hash}`: buys at the current price (§7.24) whatever the holder wants, settled like a sale; a pending transfer is cancelled first. Refused for hidden tokens and classes and while the market is disabled. `MsgList`, rentals and nesting are refused on Harberger classes: the token is always for sale.
+- `MsgForceBuy{buyer, class_id, token_id, max_price, expected_metadata_hash}`: buys at the current price (§7.24) whatever the holder wants, settled like a sale; a pending transfer is cancelled first. Refused while the market is disabled. `MsgList`, rentals and nesting are refused on Harberger classes: the token is always for sale.
 
 ### 5.12. Crafting
 
-- `MsgAddCraftRecipe{owner, class_id, inputs, output_metadata, output_edition_id, output_quantity, accepted_content_license}`: class owner, class not hidden, not `crafting_locked`, at most `max_craft_recipes_per_class`; 1..8 distinct inputs of existing classes whose holders may burn, at most `max_batch_size` unique tokens in total; the output is metadata (UNIQUE target, not commit-reveal) or an existing edition and a positive quantity (EDITIONS target).
+- `MsgAddCraftRecipe{owner, class_id, inputs, output_metadata, output_edition_id, output_quantity, accepted_content_license}`: class owner, not `crafting_locked`, at most `max_craft_recipes_per_class`; 1..8 distinct inputs of existing classes whose holders may burn, at most `max_batch_size` unique tokens in total; the output is metadata (UNIQUE target, not commit-reveal) or an existing edition and a positive quantity (EDITIONS target).
 - `MsgRemoveCraftRecipe{owner, class_id, recipe_id}`: at any time.
 - `MsgCraft{crafter, class_id, recipe_id, input_tokens}`: the target class is mintable; `input_tokens` match the recipe's UNIQUE inputs exactly; each is owned by the crafter and unlocked. Inputs are burned (deposits to the crafter), edition inputs debited, and the output minted to the crafter directly (deposit, class cap and edition cap apply). The first craft sets `crafting_locked`.
 
@@ -1070,17 +1021,33 @@ Messages on an EDITIONS class. The unique-token messages (`MsgMint`, `MsgIssue`,
 
 Both work on transferable UNIQUE, non-Harberger classes (`marketable`: edition units trade through unit listings, Harberger tokens are always for sale at their own price), need `market_enabled` except to cancel, and settle like a sale (§7.7, fee, royalty and circuit breaker included) with the module account as the payer.
 
-- `MsgMakeOffer{bidder, class_id, token_id, price, duration, expected_metadata_hash, expected_contents_hash}`: `token_id = 0` makes a **collection offer** on any token of the class (no pins allowed). The bidder passes the recipient rule, does not already hold the token, and has fewer than `max_offers_per_bidder` open offers (`ErrTooManyOffers`); the class and token are not hidden; `0 < duration ≤ max_listing_duration`. The price is collected into escrow at once. Several bidders may hold offers on one token; one bidder may hold several.
+- `MsgMakeOffer{bidder, class_id, token_id, price, duration, expected_metadata_hash, expected_contents_hash}`: `token_id = 0` makes a **collection offer** on any token of the class (no pins allowed). The bidder passes the recipient rule, does not already hold the token, and has fewer than `max_offers_per_bidder` open offers (`ErrTooManyOffers`); `0 < duration ≤ max_listing_duration`. The price is collected into escrow at once. Several bidders may hold offers on one token; one bidder may hold several.
 - `MsgCancelOffer{bidder, offer_id}`: always allowed; the escrow comes back.
-- `MsgAcceptOffer{seller, offer_id, token_id, expected_price}`: the holder sells. `expected_price` must equal the offer (`ErrListingChanged`); a collection offer takes the `token_id` being sold, a token offer refuses any other. The offer is unexpired (`ErrOfferNotFound`), the token sellable (visible, unexpired, not a spent non-transferable ticket), the offer's metadata and contents pins hold, and the token is unlocked or `LISTED` (the listing is dropped). The buyer asked for the token, so no receive policy applies. Other offers on the token stay open: they are the bidders' money, and they expire or are cancelled on their own.
+- `MsgAcceptOffer{seller, offer_id, token_id, expected_price}`: the holder sells. `expected_price` must equal the offer (`ErrListingChanged`); a collection offer takes the `token_id` being sold, a token offer refuses any other. The offer is unexpired (`ErrOfferNotFound`), the token sellable (unexpired, not a spent non-transferable ticket), the offer's metadata and contents pins hold, and the token is unlocked or `LISTED` (the listing is dropped). The buyer asked for the token, so no receive policy applies. Other offers on the token stay open: they are the bidders' money, and they expire or are cancelled on their own.
 - `MsgStartAuction{seller, class_id, token_id, reserve_price, min_increment_bps, duration}`: the holder of an unlocked, sellable token; `min_increment_bps ≤ 10000`; `0 < duration ≤ max_listing_duration`, ending at least `auction_extension` seconds before the earliest `expires_at` of the token and every token nested in it (`ErrTokenExpired`; renew first). Any rental offer is dropped and the token is `AUCTION`-locked.
 - `MsgBid{bidder, auction_id, amount, expected_metadata_hash, expected_contents_hash}`: before `ends_at` (`ErrAuctionEnded`), not the seller, passing the recipient rule, on a still-sellable token with the pins holding; `amount ≥ MinNextBid` (`ErrBidTooLow`). The bid is escrowed and the previous high bid refunded in the same message. A bid inside the last `auction_extension` seconds moves `ends_at` to `now + auction_extension`, capped at `expires_at − auction_extension` of the tree (§7.27).
 - `MsgSettleAuction{signer, auction_id}`: anyone, once `ends_at` has passed (`ErrAuctionActive` before). The EndBlocker settles ended auctions too. The winning bid's pins are stored on the `Auction` (`high_bid_metadata_hash`, `high_bid_contents_hash`) and re-checked at settlement: if the token's metadata or its nested contents changed after the bid (for example through `MsgUpdateToken` on a mutable class), the bid is refunded and the token unlocks unsold (reason `pin_mismatch`), so the winner never pays for something it did not bid on. A sale that cannot settle for any other reason ends the auction unsold too (reason `settlement_failed`, bid refunded), both in `MsgSettleAuction` and in the EndBlocker, so a high bid is never stranded.
 - `MsgCancelAuction{seller, auction_id}`: only before the first bid (`ErrAuctionActive` after); the token unlocks.
 
+### 5.14. Inscriptions
+
+`MsgInscribe{creator, content_type, data, accepted_content_license}` stores one image file and returns its `id`, `hash` and the `fee` burned.
+
+1. `inscriptions_enabled` must be true (`ErrInscriptionsDisabled`).
+2. `accepted_content_license` must be `"CC0-1.0"` (`ErrContentLicenseNotAccepted`, §7.10).
+3. The signer is a council body or an active member at `inscription_min_trust_level` (`ErrInsufficientTrust`). Every council and standing committee holds `MsgInscribe` in its x/commons allowlist (§7.14), so a body inscribes by proposal and pays the fee from its own policy address; the record then names the body as inscriber. A body can also name an image a member inscribed, since an inscription is ownerless.
+4. `content_type` is `image/png` or `image/jpeg`; `data` is not empty, at most `max_inscription_bytes` long and at most 2048 pixels a side (`ErrInscriptionTooLarge`), and inside the storage file profile for its type (`ErrInvalidInscription`, §7.28).
+5. No inscription has the same SHA-256 (`ErrInscriptionExists`).
+6. The signer has made fewer than `max_inscriptions_per_day` inscriptions in the current day (`ErrInscriptionQuota`). The count is the member's: it is summed over the signer's recent addresses (`RecentAddressesOf`), so a key migration does not start a new allowance.
+7. `inscription_fee_per_byte × len(data)` is burned from the signer (`ErrInsufficientFunds`).
+
+Emits `artifact_inscribed`. There is no message that edits, transfers, hides or deletes an inscription. The message pays a burned fee, so it is never session-delegable (§7.13), and it is not shield-compatible: an inscription always has a named inscriber.
+
+`sparkdreamd tx artifact inscribe [file] [accepted-content-license]` reads the file, takes the content type from its extension (or `--content-type`) and refuses a file outside the rules before anything is sent. The license is an argument the sender types (`CC0-1.0`), as in every other command that publishes content; nothing is filled in for them.
+
 ## 6. Queries
 
-All list queries are paginated (`cosmos.base.query.v1beta1.PageRequest`) with a server-side page limit of 100. Every class and token response includes `withheld` (bool, §7.11). Every token and pending-mint response includes `metadata_hash`.
+All list queries are paginated (`cosmos.base.query.v1beta1.PageRequest`) with a server-side page limit of 100. No class, token, edition or inbox response blanks or withholds content: the chain returns what is stored (§7.11). Every token and pending-mint response includes `metadata_hash`.
 
 | Query | Request | Response |
 |-------|---------|----------|
@@ -1088,7 +1055,7 @@ All list queries are paginated (`cosmos.base.query.v1beta1.PageRequest`) with a 
 | `Class` | `class_id` | `Class` |
 | `Classes` | pagination | `[]Class` |
 | `ClassesByOwner` | `owner` | `[]Class` |
-| `Token` | `class_id, token_id` | `Token` + `listing` if LISTED + `class_status` |
+| `Token` | `class_id, token_id` | `Token` + `listing` if LISTED |
 | `Tokens` | `class_id` | `[]Token` |
 | `TokensByOwner` | `owner`, optional `class_id` | `[]Token` |
 | `Owner` | `class_id, token_id` | `owner` (cheap lookup for clients and other modules) |
@@ -1100,10 +1067,9 @@ All list queries are paginated (`cosmos.base.query.v1beta1.PageRequest`) with a 
 | `Outbox` | `address` | same |
 | `ReceivePolicy` | `address` | effective policy + `is_default` |
 | `PendingClassOwner` | `class_id` | `PendingClassOwner`, or not-found when expired |
-| `HideRecord` / `HideRecordsByTarget` | id / `(class_id, token_id)` | `HideRecord` |
 | `PublicMintQuote` | `class_id, buyer, quantity` | total price under the curve, `unit_price`, `max_unit_price` (what `max_price` must cover), fee, deposit, remaining per-address allowance, mint-window state |
 | `MediaProposals` | `class_id, token_id` | `[]MediaProposal` |
-| `Edition` / `Editions` | `class_id, edition_id` / `class_id` | `EditionView` (`withheld` blanks metadata and claim scope) |
+| `Edition` / `Editions` | `class_id, edition_id` / `class_id` | `EditionView` |
 | `Balance` | `class_id, edition_id, owner` | `BalanceView` with `claimable` retro funding |
 | `BalancesByOwner` / `EditionHolders` | `owner` / `class_id, edition_id` | `[]BalanceView` |
 | `UnitListing` / `UnitListings` | `listing_id` / `class_id, edition_id` | `UnitListing` (expired listings filtered) |
@@ -1115,9 +1081,12 @@ All list queries are paginated (`cosmos.base.query.v1beta1.PageRequest`) with a 
 | `Offer` / `Offers` / `OffersByBidder` | `offer_id` / `class_id, token_id` (0 = collection offers) / `bidder` | `Offer` (expired offers filtered) |
 | `Auction` / `Auctions` | `auction_id` / optional `class_id` | `Auction` with `min_next_bid` |
 | `AuctionsBySeller` | `seller` | the seller's unsettled `[]Auction`, ended-but-unsettled ones included (alias-aware) |
+| `Inscription` / `InscriptionByHash` | `id` / `hash` | `Inscription` (the record, never the bytes) |
+| `InscriptionBody` | `id` | `data`, `content_type`, `hash`, `withheld`; `data` is empty and `withheld` true when the answering node's operator does not serve the file (§7.28); the chain itself never withholds one |
+| `Inscriptions` / `InscriptionsByInscriber` | pagination / `inscriber` | `[]Inscription` (alias-aware for the inscriber) |
 | `NextClassId` | — | the id the next `MsgCreateClass` assigns (pass it as `expected_class_id` when the id is bound into data, e.g. a blind-mint commitment) |
 
-Every `TokenView` also carries `displayed_metadata` and `display_source` (`stored` / `schedule` / `media_version` / `renderer` / `unrevealed`), `render_error` when a renderer fell back, `expired`, and `seed` for revealed generative classes (§7.17). Only the single-token `Token` query evaluates renderers, and only it fills `contents_hash` (tokens holding nested tokens), `user` (rented tokens; empty once the rental's term is over, even before the EndBlocker ends it) and `harberger_price`; the `Token` response also carries the token's `auction` while it is auctioned. A token nested in a hidden token is withheld in every query. `InboxItem` gains `unit_class_id`, `edition_id` and `amount` for unit items, whose `class_id` is 0 and `token_id` the pending id.
+Every `TokenView` also carries `displayed_metadata` and `display_source` (`stored` / `schedule` / `media_version` / `renderer` / `unrevealed`), `render_error` when a renderer fell back, `expired`, and `seed` for revealed generative classes (§7.17). Only the single-token `Token` query evaluates renderers, and only it fills `contents_hash` (tokens holding nested tokens), `user` (rented tokens; empty once the rental's term is over, even before the EndBlocker ends it) and `harberger_price`; the `Token` response also carries the token's `auction` while it is auctioned. `InboxItem` gains `unit_class_id`, `edition_id` and `amount` for unit items, whose `class_id` is 0 and `token_id` the pending id.
 
 Queries never write state. Expired records the EndBlocker has not yet drained (pending items, listings, unit listings, offers, rental offers and rentals) are filtered from query responses. Auctions are the exception: an auction past `ends_at` is still returned until it settles, because anyone may settle it (`MsgSettleAuction`) and clients need it to do so; compare `ends_at` with block time to tell it apart.
 
@@ -1135,11 +1104,11 @@ A token holds **at most one** lock:
 
 | Lock | Set by | Cleared by | While set, rejects |
 |------|--------|-----------|---------------------|
-| `LISTED` | `MsgList` | `MsgDelist`, `MsgBuy`, listing expiry, burn (implicit delist), a hide of the token or its class | `MsgTransfer`, `MsgList` |
+| `LISTED` | `MsgList` | `MsgDelist`, `MsgBuy`, listing expiry, burn (implicit delist) | `MsgTransfer`, `MsgList` |
 | `PENDING_TRANSFER` | `MsgTransfer` to an inbox | accept, reject, cancel, expiry | `MsgTransfer`, `MsgList`, `MsgBurn` |
 | `RENTED` | `MsgAcceptRental` | `MsgEndRental`, rental expiry, revocation or expiry burn (implicit) | `MsgTransfer`, `MsgList`, `MsgBurn`, `MsgNest`, a second rental, `MsgDetach` of anything in its tree |
 | `NESTED` | `MsgNest` | `MsgDetach`, destruction of the parent, revocation or expiry burn of the child (implicit) | `MsgTransfer`, `MsgList`, `MsgBurn`, rentals |
-| `AUCTION` | `MsgStartAuction` | settlement (`MsgSettleAuction` or the EndBlocker), `MsgCancelAuction` before the first bid, a hide of the token, burn, revocation or expiry burn (implicit, refunding the high bid). Under a class hide the auction runs on but takes no bids, and settles unsold if the class is still hidden at the end | `MsgTransfer`, `MsgList`, `MsgBurn`, `MsgAcceptOffer`, rentals, `MsgNest` |
+| `AUCTION` | `MsgStartAuction` | settlement (`MsgSettleAuction` or the EndBlocker), `MsgCancelAuction` before the first bid, burn, revocation or expiry burn (implicit, refunding the high bid) | `MsgTransfer`, `MsgList`, `MsgBurn`, `MsgAcceptOffer`, rentals, `MsgNest` |
 
 Metadata edits and freezes do not depend on lock state. Buyers pin `expected_metadata_hash` instead (§12.2). Every lock has its record (`Listing` / `PendingTransfer` / `Rental` / `Token.parent` with its `Children` entry / `Auction`), and the reverse holds too (§13). A nested tree's root carries the tree's lock: while the root is listed or pending, nothing in the tree can be detached, and while it is rented nothing can be detached but more can be nested.
 
@@ -1219,19 +1188,19 @@ A royalty is collected only when a token is sold through `MsgBuy`. A `MsgTransfe
 
 ### 7.9. Metadata Rules and Media Labels
 
-Every metadata string (class `name`, `symbol`, `description`, `uri`, `uri_hash`, `token_uri_base`; every `TokenMetadata` field; attribute keys and values; the revoke `reason`; hide `reason_text`):
+Every metadata string (class `name`, `symbol`, `description`, `uri`, `uri_hash`, `token_uri_base`; every `TokenMetadata` field; attribute keys and values; the revoke `reason`):
 
 1. Valid UTF-8 within its length limit, with no control characters except `\n` and `\t` in descriptions.
-2. **No data URIs anywhere.** `x/common` `ContainsDataURI` (the rule in [content-scanning.md](content-scanning.md) §3.2) rejects them at validation (`ErrInlineData`), as `x/collect` does. Media is always referenced, never embedded.
-3. `uri` and `token_uri_base` must be absolute URIs whose scheme is in `allowed_uri_schemes` (default `ipfs`, `ar`, `https`). Also refused: userinfo (`user@host`), non-ASCII or IP-literal hosts (so no homoglyph or internal-network hosts), and whitespace.
+2. **No data URIs anywhere.** `x/common` `ContainsDataURI` (the rule in [content-scanning.md](content-scanning.md) §3.2) rejects them at validation (`ErrInlineData`), as `x/collect` does. Media is always referenced, never embedded in a metadata field. The one way to put an image on chain is an inscription (§7.28), which a `uri` then references like any other file.
+3. `uri` and `token_uri_base` must be absolute URIs whose scheme is in `allowed_uri_schemes` (default `ipfs`, `ar`, `https`). A `uri` may instead be exactly `inscription:<id>` (§7.28); that scheme is compiled, cannot be listed in the param, and is refused in `token_uri_base`. Also refused: userinfo (`user@host`), non-ASCII or IP-literal hosts (so no homoglyph or internal-network hosts), and whitespace.
 4. `uri_hash`, when set, is exactly 64 lowercase hex characters. Clients that fetch `uri` should verify it and warn on mismatch. Content-addressed schemes (`ipfs`, `ar`) are self-verifying.
 5. Attribute keys match `[a-z0-9_]{1,max_attribute_key_length}` and are unique within a token.
 
-**Media labels.** Class, token and edition carry `media_flags` and `media_rules_version`, computed on every write and recomputed for every imported record in `InitGenesis` (the file's labels are never trusted). `MEDIA_FLAG_EXTERNAL_URI` is set when `uri` is set, or, for a class, when `token_uri_base` is set. `INLINE_DATA` can never occur, because data URIs are rejected.
+**Media labels.** Class, token and edition carry `media_flags` and `media_rules_version`, computed on every write and recomputed for every imported record in `InitGenesis` (the file's labels are never trusted). `MEDIA_FLAG_EXTERNAL_URI` is set when `uri` is set, or, for a class, when `token_uri_base` is set. `INLINE_DATA` can never occur, because data URIs are rejected. An `inscription:<id>` uri sets `EXTERNAL_URI` like any other: the flag says a structured uri field is set, and clients tell the two apart by the scheme.
 - The labelling helpers are **new code**: `LabelNftClass` / `LabelNftToken`. Put them in `x/common/types/media_labels.go` beside `LabelBody`, or keep them in `x/artifact/keeper/media_labels.go` as collect keeps its private `applyItemMediaLabels`.
 - NFT records belong in the **URI-only, not-withheld** category of [content-scanning.md](content-scanning.md) §3, like collect items. On-chain text is always returned; clients follow §6 (fetch media only after a clean scanner verdict).
 - The reference scanner lists these addresses itself (`cmd/contentscan/artifacts.go`, content-scanning §5.1). A client may also treat an `ar://` address as cleared when it is the permanent copy x/storage records for the file `uri_hash` names: a copy is made only of a scanned file. A held or removed verdict for the address still wins.
-- Do **not** add NFT kinds to `sparkdream.common.v1.ContentType`. That enum describes body *encodings* (TEXT, GZIP, IPFS…), not record kinds. Scanners identify NFT records by module and `HideTargetKind`.
+- Do **not** add NFT kinds to `sparkdream.common.v1.ContentType`. That enum describes body *encodings* (TEXT, GZIP, IPFS…), not record kinds. Scanners identify NFT records by module and record id.
 
 ### 7.10. Content License
 
@@ -1242,35 +1211,31 @@ Spark Dream content is CC0 ([content-license.md](content-license.md)), and an NF
 - **A token is not a copyright.** Holding `7/42` means holding the token: its provenance, its place in the class, its resale value, and whatever off-chain perks an issuer attaches. Anyone may copy, print or remix the image. Clients state this on every token page.
 - No field selects a license. New content surfaces must not introduce license choices (CLAUDE.md). The `ContentLicense` query covers this module unchanged.
 
-Content minted without the right to dedicate it is a moderation matter (§7.11), as in every other module.
+The chain cannot remove content minted without the right to dedicate it (§7.11). The member who minted it answers for it through x/rep member reports.
 
 ### 7.11. Moderation
 
-The hide authority, sentinel bond commitment, daily rate limit, pre-appeal self-correct window, x/rep appeal and `RoleActivity` reporting follow `x/collect` ([x-collect-spec.md](x-collect-spec.md) §3.21, §5.24–5.26). Because tokens are property, the effects differ:
+`x/artifact` has no on-chain moderation. No message, council, committee or bonded role hides, withholds, scrubs or deletes a class, a token, an edition or an inscription. Queries return what is stored, and no handler checks a moderation status, because none exists.
 
-| Aspect | `x/collect` | `x/artifact` |
-|--------|-------------|---------|
-| Effect of hiding a token | HIDDEN | `token.status = HIDDEN`; its listing is cancelled immediately |
-| Effect of hiding a class | HIDDEN | `class.status = HIDDEN`; minting, mint-policy changes, listing and buying blocked for the class; its listings drained via `ClassCancelQueue` |
-| Ownership | n/a | **Unchanged.** Transfer and burn stay possible |
-| Queries while hidden | content withheld | Content fields blanked (class `name`, `description`, `uri`, `uri_hash`, `token_uri_base`; token `metadata`), with `withheld = true`. **A class hide withholds every token of the class too.** Ids, owner, flags, supply and status stay visible |
-| Unappealed after `hide_expiry_blocks` | target **deleted**, deposits refunded | Metadata **scrubbed**: content fields set to empty in state and frozen. For a class, every token's metadata is also scrubbed via `ClassScrubQueue`. Nothing is deleted; owners keep their tokens and deposits. Status stays HIDDEN |
-| x/rep verdict OVERTURNED (appellant wins) | restored | Status ACTIVE; record `OVERTURNED`. x/rep refunds the appeal bond and slashes the sentinel by the committed amount. Scrubbing happens only after an unappealed expiry, so nothing needs restoring |
-| x/rep verdict UPHELD (hide stands) | deleted | Scrub immediately; record `UPHELD`. x/rep splits the appeal bond (half burned, half to the sentinel reward pool) and releases the sentinel's bond |
-| x/rep appeal times out (no verdict) | restored | Restored; record `APPEAL_TIMEOUT`. x/rep refunds half the bond; artifact releases the sentinel bond without slash |
-| Target burned while PENDING | (n/a) | `TARGET_BURNED`. The sentinel bond is released without slash or vindication, and the hide does not count toward accuracy in `RoleActivity`. An appeal in flight still settles its bond in x/rep, but every artifact callback becomes a no-op and reports no sentinel, so nothing moves twice |
-| Author penalty | author bond slash + per-tag rep penalty | None by default. Repeat abuse goes through `x/rep` member reports |
+**Why.** A token is worth holding only if nobody, a moderator included, can take its content away afterwards. A hide that blanks a token's metadata, or a scrub that erases it, is a power over every holder's property. Deleting content from state would not remove it either: the transaction that carried it stays in block history, and any archive node can replay it.
 
-**Class-hide drain.** Hiding a class writes `ClassCancelQueue[class_id] = 0`. Each block, the EndBlocker walks the `Listings` class prefix from the cursor, cancels up to `max_expirations_per_block` listings, and saves the cursor. When the walk reaches the end, the queue entry is deleted. `MsgBuy` and `MsgList` check the class status directly, so nothing can be sold or newly listed while the drain is running. **Unhiding the class deletes its queue entry.** Listings that were already cancelled stay cancelled; the sellers relist. `ClassScrubQueue` works the same way over the `Tokens` class prefix.
+**What stands in its place.**
 
-**Appeal resolution.** Hide appeals run through x/rep's moderation-appeal machinery, the same path as forum post hides and x/collect hides:
-- `MsgAppealHide` marks the hide `appealed` (with the appellant) **before** it calls `x/rep` `CreateGovActionAppeal(GOV_ACTION_TYPE_ARTIFACT_HIDE, "<hide_id>", appellant, reason)`, because x/rep reads the hiding sentinel through `GetActionSentinel`, which reports only an appealed record, to keep the sentinel off its own jury (COL-102); it then stores the returned `appeal_id`. It removes the hide from artifact's own expiry index, since x/rep now owns the deadline.
-- x/rep calls back into artifact through `RepAppealTarget` ([x/artifact/keeper/appeal_target.go](../x/artifact/keeper/appeal_target.go)), registered in `app.go` with `RepKeeper.RegisterModerationAppealTarget`:
-  - `GetActionSentinel` / `GetActionCommittedAmount`: the hiding sentinel and the reserved bond, so x/rep can release or slash it, exclude the sentinel from the jury, and record the `RoleActivity` verdict.
-  - `ReverseSentinelAction` restores the content on OVERTURNED.
-  - `OnAppealOutcome` scrubs on UPHELD, and restores plus releases the sentinel bond on TIMEOUT.
-- x/rep's `MsgAppealGovAction` rejects `ARTIFACT_HIDE` and `COLLECT_HIDE`. The owning module must file these appeals, because only it can check who may appeal and mark its own record.
-- `RoleActivity` action kinds `artifact_hide` and `artifact_appeal_filed` live in [x/rep/types/role_activity_kinds.go](../x/rep/types/role_activity_kinds.go). They count toward the sentinel activity gate, the appeal-rate gate, the score weights and the overturn cooldown, exactly like `collect_hide`.
+- **Entry gates.** Creating a class needs a trust level and burns a fee (§5.1.1). Every live token holds a SPARK deposit. A token from a sender the recipient does not trust waits in a capped inbox that burns a fee per item (§7.6); the default receive policy is `MEMBERS`. Inscribing needs a trust level, is capped in size and count per day and burns a per-byte fee (§7.28).
+- **Scanner verdicts.** `content-scanner` operators judge artifact media (class, token and edition `uri`, and inscriptions) and publish signed verdicts ([content-scanning.md](content-scanning.md)). Clients show media only after a clean verdict. On-chain text (names, descriptions, attributes) is always returned; a client may filter what it displays.
+- **A node's own takedown list.** An operator may stop their node serving the bytes of listed inscriptions (§7.28). This is node-local and never consensus.
+- **Accountability of the person.** Issuers and inscribers are named members. Abuse and impersonation are handled by x/rep member reports, which act on the member's position, not on the content. Bad content and impersonating classes cannot be removed from the chain.
+
+**What the upgrade did with old hides.** Earlier releases let content sentinels and the Commons Operations Committee hide classes, tokens and editions, with appeals to an x/rep jury. The x/artifact v1 → v2 migration (`MigrateRemoveModeration`, in the `artifact-inscriptions` upgrade) removed that state:
+
+- DREAM a sentinel had reserved on a hide that was still open (`PENDING`) went back to their bond, best effort. That hide counts neither as upheld nor as overturned in the sentinel's record.
+- Every hide record, its indexes, the daily hide counters and the two class queues a hide filled were deleted.
+- A class, token or edition that was hidden shows again. The stored status is no longer read and leaves the store the next time the record is written.
+- Metadata that a standing hide had already scrubbed stays erased: the chain no longer has it.
+- A listing or auction that a hide cancelled stays cancelled. The holder lists again.
+- An x/rep appeal of a hide that was still open was closed as `OVERTURNED` and the appellant got the whole appeal bond back (x/rep `OverturnOpenAppeals`): the hide it contested was gone. Left open, it could still have been upheld or have timed out, and burned half of that bond. No sentinel was slashed and no outcome was recorded for one. A jury already seated on such an appeal finds it closed when it tallies; its jurors are paid as usual.
+
+In the same upgrade, x/commons v6 → v7 removed `MsgHideContent` and `MsgUnhideContent` from every stored group allowlist. The same migration gives every council and committee the artifact issuer messages (§7.14). x/rep keeps `GOV_ACTION_TYPE_ARTIFACT_HIDE` and the `RoleActivity` kinds `artifact_hide` and `artifact_appeal_filed` for existing records and counters, with no target registered. x/rep's `MsgAppealGovAction` still refuses the type. The retired messages and record types are in §5.5 and §3.10.
 
 ### 7.12. EndBlocker
 
@@ -1278,22 +1243,19 @@ Ordered passes, each capped at `max_expirations_per_block` and walking an ordere
 
 1. **Pending expiry.** For `PendingExpiry` entries with `expires_at ≤ now`, resolve as expired (§5.3.2).
 2. **Listing expiry.** For `ListingExpiry` entries with `expires_at ≤ now`, delete the listing and clear the lock.
-3. **Class-hide listing drain.** Advance `ClassCancelQueue` cursors (§7.11).
-4. **Pending owner expiry.** For `PendingOwnerExpiry` entries with `expires_at ≤ now`, delete the proposal.
-5. **Hide expiry.** For PENDING, unappealed hide records past `hide_expiry_blocks`, scrub per §7.11. Appealed records are not in this index; x/rep owns their deadline.
-6. **Class scrub drain.** Advance `ClassScrubQueue` cursors (tokens, pending mints and editions share the id space).
-7. **Rental expiry**, **rental offer expiry** and **unit listing expiry** (rentals end before token expiry runs, so an expiring rented token is free first).
-8. **Token expiry** (§7.19) and the **release queue** (§7.15).
-9. **Harberger tax** (§7.24): take each due RecurringPull pull in its own cached context; a failure forecloses the token, a pull session defers (its per-day ceiling) is re-queued for the next UTC day.
-10. **Offer expiry** (refund the escrow) and **auction settlement** (§7.27) for auctions whose `ends_at` has passed.
+3. **Pending owner expiry.** For `PendingOwnerExpiry` entries with `expires_at ≤ now`, delete the proposal.
+4. **Rental expiry**, **rental offer expiry** and **unit listing expiry** (rentals end before token expiry runs, so an expiring rented token is free first).
+5. **Token expiry** (§7.19) and the **release queue** (§7.15).
+6. **Harberger tax** (§7.24): take each due RecurringPull pull in its own cached context; a failure forecloses the token, a pull session defers (its per-day ceiling) is re-queued for the next UTC day.
+7. **Offer expiry** (refund the escrow) and **auction settlement** (§7.27) for auctions whose `ends_at` has passed.
 
 Pending unit items expire through pass 1.
 
-No pass is needed for safety. Every message checks expiry and hidden status at use, so a backlog only delays the release of locks, deposits and records. The owner of an expired item can always resolve it directly (`MsgDelist`, `MsgCancelOutgoing`, `MsgRejectIncoming`).
+No pass is needed for safety. Every message checks expiry at use, so a backlog only delays the release of locks, deposits and records. The owner of an expired item can always resolve it directly (`MsgDelist`, `MsgCancelOutgoing`, `MsgRejectIncoming`).
 
 Each record is processed in a cached context. A failure is logged, emits `artifact_expiry_error`, and skips that record by moving its index entry to a `FailedExpiry` set for manual inspection, so it never blocks the queue. The EndBlocker never halts the chain. Two passes recover instead of only dropping the entry, in a second cached context: a failed auction settlement ends the auction unsold (the high bid is refunded and the token unlocked, reason `settlement_failed`), and a failed Harberger pass (a store error, not a failed pull, which forecloses) re-queues the token one `tax_period` later, so tax and foreclosure never stop for good. Only if that fallback fails too is the entry dropped.
 
-The class queues (`ClassReleaseQueue`, `ClassCancelQueue`, `ClassScrubQueue`) never drop their cursor on a failure, and each pass reads at most `max_expirations_per_block` queued classes, so its cost stays O(cap) however many classes are queued. A failed write of a queue cursor is logged, recorded in `FailedExpiry` as `(queue, "class/<id>")` and emitted as `artifact_expiry_error`. Each token visit runs in its own cached context, so a failure rolls back only that token. The first failure of a token records `(queue, "class/token")` in `FailedExpiry` and holds the cursor at it, so the next block retries; a token that fails again on that retry is skipped (its record stays) so a permanent fault cannot stall the rest of the class, and a retry that succeeds clears the record. A skipped generative-mint escrow stays on the token's `paid` (still counted by the escrow invariant) and is released when the token is burned. Every pass reads its due index through one helper that logs an iterator or key-decode failure (`artifact endblock: due index ...`) instead of silently skipping the pass.
+The class queue (`ClassReleaseQueue`) never drops its cursor on a failure, and the pass reads at most `max_expirations_per_block` queued classes, so its cost stays O(cap) however many classes are queued. A failed write of a queue cursor is logged, recorded in `FailedExpiry` as `(queue, "class/<id>")` and emitted as `artifact_expiry_error`. Each token visit runs in its own cached context, so a failure rolls back only that token. The first failure of a token records `(queue, "class/token")` in `FailedExpiry` and holds the cursor at it, so the next block retries; a token that fails again on that retry is skipped (its record stays) so a permanent fault cannot stall the rest of the class, and a retry that succeeds clears the record. A skipped generative-mint escrow stays on the token's `paid` (still counted by the escrow invariant) and is released when the token is burned. Every pass reads its due index through one helper that logs an iterator or key-decode failure (`artifact endblock: due index ...`) instead of silently skipping the pass.
 
 ### 7.13. Delegation (x/session)
 
@@ -1314,14 +1276,21 @@ For bulk issuance, a class owner adds a dedicated **minter key** to the class (`
 
 ### 7.14. Council-Owned Classes
 
-A council policy can own a class: for example, the Commons Council issuing "Season 3 Initiative Contributor" badges, created by a council proposal (§5.1.1). A proposal can only execute messages in its policy's `PolicyPermissions.allowed_messages`. Genesis bootstrap ([x/commons/keeper/genesis_bootstrap.go](../x/commons/keeper/genesis_bootstrap.go)) grants:
+A council or committee policy can own a class: for example, the Commons Council issuing "Season 3 Initiative Contributor" badges, or a committee marking a milestone, created by a proposal of that body (§5.1.1). A proposal can only execute messages in its policy's `PolicyPermissions.allowed_messages`. All nine bodies x/artifact accepts as a council body (`IsCouncilBodyPolicy`: the Commons, Technical and Ecosystem Councils and each one's Operations and Governance Committee) hold the same set, `ArtifactIssuerMsgs` in [x/commons/keeper/migrations.go](../x/commons/keeper/migrations.go):
 
-| Policy | Artifact messages |
-|--------|-------------------|
-| Commons Council | `MsgCreateClass`, `MsgMint`, `MsgRevoke`, `MsgSetMinters`, `MsgCloseMinting`, `MsgCancelOutgoing`, the wave 1–2 issuer messages (`MsgIssue`, `MsgRedeem`, `MsgRenew`, `MsgLockRoyalty`, `MsgReveal`, `MsgRevealSeed`, `MsgProposeMedia`), and the edition issuer and retro-funding messages `MsgCreateEdition`, `MsgMintUnits`, `MsgRevokeUnits`, `MsgFundEdition` |
-| Commons Operations Committee | the same, plus `MsgHideContent`, `MsgUnhideContent`, `MsgUpdateOperationalParams` (appeals are resolved through `x/rep` `MsgResolveGovActionAppeal`) |
+| Messages | Use |
+|----------|-----|
+| `MsgCreateClass`, `MsgSetMinters`, `MsgCloseMinting`, `MsgLockRoyalty` | Create and run a class |
+| `MsgMint`, `MsgIssue`, `MsgRevoke`, `MsgCancelOutgoing`, `MsgRedeem`, `MsgRenew` | Issue, revoke, redeem and renew its tokens |
+| `MsgReveal`, `MsgRevealSeed`, `MsgProposeMedia` | Blind and generative reveals, media versions |
+| `MsgCreateEdition`, `MsgMintUnits`, `MsgRevokeUnits`, `MsgFundEdition` | Editions and retroactive funding of impact certificates |
+| `MsgInscribe` | Inscribe an image for the class (§7.28) |
 
-`TestCouncilsCanRunArtifactBadges` pins both lists. Other councils can be granted the same set with `MsgUpdatePolicyPermissions`.
+The Commons Operations Committee also holds `MsgUpdateOperationalParams`. The Commons Supervisory Board holds none of these and is not a council body.
+
+The genesis bootstrap ([x/commons/keeper/genesis_bootstrap.go](../x/commons/keeper/genesis_bootstrap.go)) seeds the set on a new chain. On a running chain only the two Commons bodies held it, without `MsgInscribe`; the x/commons v6 → v7 migration grants the rest to all nine. `TestCouncilsCanRunArtifactBadges` pins the bootstrap lists against `ArtifactIssuerMsgs` and `TestMigrateV6ToV7GrantsArtifactIssuerMsgs` the migration. The e2e `test/artifact/council_inscribe_test.sh` runs it on a chain.
+
+**The body pays.** The class creation fee, token deposits, inbox fees and the inscription fee are taken from the body's own policy address. They are burned or held by x/artifact directly, not spent through x/commons, so they do not count against `MaxSpendPerEpoch`. A body with no treasury share (the three Governance Committees have a funding weight of 0) can use the grant only after SPARK is sent to its policy address.
 
 Routine issuance without a proposal per badge: the owning council passes **one** proposal executing `MsgSetMinters` to add a bot minter key, or the Operations Committee policy, and later removes it the same way. Beyond minting as a listed minter, the Operations Committee has no power over a class it does not own. In particular, only the class owner can revoke.
 
@@ -1345,13 +1314,13 @@ A class may name a Gno package that `x/gnovm` evaluates **at query time** (never
 2. `func Render(classID uint64, tokenID uint64, seed string, blockTime int64, height int64) string` exported;
 3. `source_hash == RendererSourceHash(files)`: SHA-256 over the `.gno` files sorted by name (`name || 0 || body || 0`). Module files are excluded because `x/gnovm` rewrites them on deploy. `cmd/artifactcommit source-hash <dir>` computes it.
 
-Gno refuses to redeploy a public package path, so the code a collector read at purchase is the code that runs. The `Token` query calls `Render(class, token, seed, blockTime, height)` through the narrow `GnoVMKeeper` adapter (late-wired in `app.go`; without it renderer classes cannot be created, `ErrRendererUnavailable`), with panics recovered. Each evaluation runs under a renderer gas budget of 10M (`renderMaxGas` in `app/gnovm_adapter.go`, sent as the gnovm `Query/Eval` `max_gas`) instead of the VM's 3B query cap; the VM charges one gas per byte of peak allocation, so the budget also bounds memory to about 10 MB. A renderer that runs out falls back to stored metadata with `render_error`. The adapter further bounds what a public RPC can be made to spend: at most two renders run at once (a query that finds them busy falls back the same way), and every result, a failure included, is cached for the block height it was computed at, so repeating a `Token` query costs one evaluation per block. The output must be `TokenMetadata` JSON under `MaxRenderOutputBytes` and pass §7.9; otherwise the view falls back to stored metadata and reports `render_error`. Hidden tokens are withheld before rendering; the operational `renderers_enabled` switch turns evaluation off chain-wide. A renderer declared with `state_version = 1` exports `func RenderState(classID uint64, tokenID uint64, seed string, blockTime int64, height int64, state string) string` instead and receives the token's own state as a versioned JSON document: `{"v":1, owner, minter, minted_at, expires_at, redeemed_at, lock, user, parent, descendants, displayed_version, class_supply, class_burned, owner_member, owner_trust_level}` (the last two read from x/rep). `state_version = 2` passes v1's fields in v1's order followed by `season_number`, `season_status` (the current x/season season), `owner_season_level`, `owner_season_xp` (the owner's season profile; zero without one), `children` (direct children as `"class/token"`) and `contents_hash` (§7.23; empty for a token holding nothing). x/season is read through a late-wired `SeasonKeeper` adapter (`app/artifact_season_adapter.go`). Each version's field set is frozen once shipped, so a renderer reads exactly what it declared at creation; new state ships as a new version, and `MsgCreateClass` refuses a version above `MaxRenderStateVersion`. Passing state as an argument needs no gnovm release.
+Gno refuses to redeploy a public package path, so the code a collector read at purchase is the code that runs. The `Token` query calls `Render(class, token, seed, blockTime, height)` through the narrow `GnoVMKeeper` adapter (late-wired in `app.go`; without it renderer classes cannot be created, `ErrRendererUnavailable`), with panics recovered. Each evaluation runs under a renderer gas budget of 10M (`renderMaxGas` in `app/gnovm_adapter.go`, sent as the gnovm `Query/Eval` `max_gas`) instead of the VM's 3B query cap; the VM charges one gas per byte of peak allocation, so the budget also bounds memory to about 10 MB. A renderer that runs out falls back to stored metadata with `render_error`. The adapter further bounds what a public RPC can be made to spend: at most two renders run at once (a query that finds them busy falls back the same way), and every result, a failure included, is cached for the block height it was computed at, so repeating a `Token` query costs one evaluation per block. The output must be `TokenMetadata` JSON under `MaxRenderOutputBytes` and pass §7.9; otherwise the view falls back to stored metadata and reports `render_error`. The operational `renderers_enabled` switch turns evaluation off chain-wide. A renderer declared with `state_version = 1` exports `func RenderState(classID uint64, tokenID uint64, seed string, blockTime int64, height int64, state string) string` instead and receives the token's own state as a versioned JSON document: `{"v":1, owner, minter, minted_at, expires_at, redeemed_at, lock, user, parent, descendants, displayed_version, class_supply, class_burned, owner_member, owner_trust_level}` (the last two read from x/rep). `state_version = 2` passes v1's fields in v1's order followed by `season_number`, `season_status` (the current x/season season), `owner_season_level`, `owner_season_xp` (the owner's season profile; zero without one), `children` (direct children as `"class/token"`) and `contents_hash` (§7.23; empty for a token holding nothing). x/season is read through a late-wired `SeasonKeeper` adapter (`app/artifact_season_adapter.go`). Each version's field set is frozen once shipped, so a renderer reads exactly what it declared at creation; new state ships as a new version, and `MsgCreateClass` refuses a version above `MaxRenderStateVersion`. Passing state as an argument needs no gnovm release.
 
 The adapter evaluates through the x/gnovm module's `Query/Eval` handler on the app's query router, not through a second keeper copy: Gno keeps preprocessed package nodes only in the memory of the VM that loaded them (rebuilt at VM initialisation, never persisted), so a second VM could not evaluate a renderer deployed after it started.
 
 ### 7.17. Query-Time Display
 
-Stored state never changes for a schedule or a media choice. `TokenView.displayed_metadata` is chosen, in order: the holder's `displayed_version` (`media_version`), the renderer (`Token` query only), the schedule stage with the largest `from_time <= block time` (`schedule`), else the stored metadata (`stored`). Unrevealed tokens show nothing (`unrevealed`). `metadata_hash` still pins the stored metadata only, so `MsgBuy`/`MsgAcceptIncoming` pins are unaffected; clients show the schedule, the renderer path and hash beside the token. `media_flags` is the OR over stored metadata, every stage and every accepted version, and moderation scrubs all of them plus open proposals.
+Stored state never changes for a schedule or a media choice. `TokenView.displayed_metadata` is chosen, in order: the holder's `displayed_version` (`media_version`), the renderer (`Token` query only), the schedule stage with the largest `from_time <= block time` (`schedule`), else the stored metadata (`stored`). Unrevealed tokens show nothing (`unrevealed`). `metadata_hash` still pins the stored metadata only, so `MsgBuy`/`MsgAcceptIncoming` pins are unaffected; clients show the schedule, the renderer path and hash beside the token. `media_flags` is the OR over stored metadata, every stage and every accepted version.
 
 ### 7.18. Price Curves
 
@@ -1369,7 +1338,6 @@ An edition is one semi-fungible token id whose identical units are held as balan
 - **Deposits.** Every balance record holds `token_deposit`, paid by whoever created it (minter, sender, buyer, crafter) and refunded to whoever empties it. An emptied record is deleted, with its deposit and unclaimed rewards paid to its holder. The edition record itself burns `token_deposit` as a fee. N units cost one record and one deposit per holder, not N.
 - **Locks.** Units in listings and pending transfers move from `amount` to `locked`; they keep earning rewards for the holder.
 - **Flags.** Soulbound EDITIONS classes cannot transfer or list units; `ISSUER`/`HOLDER_OR_ISSUER` allow `MsgRevokeUnits`; `ISSUER`/`NEITHER` force the inbox for every mint and transfer to someone else.
-- **Moderation.** `HIDE_TARGET_KIND_EDITION` withholds an edition's metadata and claim scope; a class hide withholds every edition. Unappealed expiry or an upheld appeal scrubs them (the class scrub queue walks editions too). The appellant is the class owner.
 
 ### 7.21. Impact Certificates and Retro Funding
 
@@ -1381,7 +1349,7 @@ An edition with a claim is an impact certificate: a share-divisible record of a 
 
 ### 7.22. Rentals
 
-A rental is a time-limited user right on one token without moving ownership, the right an off-chain app checks ("may this address play this item"). It rides the single-lock model as `TOKEN_LOCK_RENTED`: while set the token cannot be transferred, listed, burned, nested or re-rented, and the owner cannot end it early unless the offer said so, so a renter always gets what they paid for. Rentals sit in `Rentals` with `RentalsByUser` and an expiry index; the EndBlocker ends them. A rental never outlasts an expiring token or anything nested in it, and an expiry burn, revocation or hide never needs to wait for it: `destroyToken` ends the rental first. Payments settle like sales (fee, royalty, owner proceeds).
+A rental is a time-limited user right on one token without moving ownership, the right an off-chain app checks ("may this address play this item"). It rides the single-lock model as `TOKEN_LOCK_RENTED`: while set the token cannot be transferred, listed, burned, nested or re-rented, and the owner cannot end it early unless the offer said so, so a renter always gets what they paid for. Rentals sit in `Rentals` with `RentalsByUser` and an expiry index; the EndBlocker ends them. A rental never outlasts an expiring token or anything nested in it, and an expiry burn or revocation never needs to wait for it: `destroyToken` ends the rental first. Payments settle like sales (fee, royalty, owner proceeds).
 
 ### 7.23. Nesting
 
@@ -1391,7 +1359,6 @@ A token can own other tokens: a game character holding its equipment. The whole 
 - **Sales pin contents.** `ContentsHash` is SHA-256 over every descendant `class/token<parent:metadata_hash` line, sorted by (class, token), and `""` for an empty token. `MsgBuy` and `MsgAcceptRental` carry `expected_contents_hash`; a token holding anything refuses an empty or stale pin (`ErrContentsChanged`), and a listed tree cannot be detached from.
 - **Burn and revoke.** Destroying a parent detaches its direct children to the holder as roots (grandchildren stay in their own parents); a nested token that is revoked or expiry-burned is detached first. Child deposits stay with the child.
 - **Rented trees.** A child (or a tree) that would expire before the root's rental ends cannot be nested into a RENTED tree (`ErrNestNotAllowed`): the renter pinned what they rented and must not watch a later addition burn away mid-rental.
-- **Moderation.** A hidden ancestor (or ancestor class) withholds the whole tree in queries.
 - **Soulbound.** A soulbound child can sit only inside non-transferable tokens, at every level, so nesting never makes it movable.
 
 ### 7.24. Harberger Tokens
@@ -1405,7 +1372,7 @@ Partial common ownership: the holder self-assesses a price, anyone may buy the t
   Nothing is held for less than the tax on it: a holder can lower the price for free, but never make time already paid for cheaper to hold at a higher one. Curing a foreclosure costs one period up front. The grace period is paid at the arrival price, so the first assessment of a minted token (which arrives at price 0) pays the rest of its grace at the assessed price, and a forced buyer's grace is free only at the price they paid.
 - **Foreclosure.** A failed pull (revoked, paused, expired or underfunded grant) forecloses the token from its due time; so does the end of the grace period (one `tax_period` after the token arrived) for a priced token without a grant. The current price then falls linearly from the assessed price to zero over `foreclosure_duration`. A new grant cures it. An unpriced token inside its grace period is not for sale (`ErrNotForSale`). A pull x/session **defers** (its per-UTC-day `max_per_epoch` ceiling, `ErrTaxPullDeferred`) is not a failed pull: the token is re-queued for the first second of the next UTC day (`artifact_harberger_tax_deferred`) and never foreclosed for it. To keep that case rare the grant's `max_per_epoch` must cover two pulls (`≥ 2 × amount_per_period`), so a pull delayed into the day of the next one still goes through.
 - **Arrivals.** A paid move (forced buy, accepted offer, settled auction) restarts the state for the buyer: priced at what was paid, no grant, one period of grace assessed at that price. A gift or accepted transfer settles nothing, so it hands the obligation on: the assessed price, `paid_price` and any foreclosure carry over, and the new holder's grace ends where the previous holder's tax was paid through (never more than one `tax_period` from now). Passing a token back and forth therefore never restarts the grace period. Public mints start at the mint price. Residual: two colluding holders can still restart grace with forced buys of each other at the assessed price; each one pays the sale fee and royalty on that price, and while the price is low anyone may buy the token.
-- **Exclusions.** Soulbound, issuer-burnable, NEITHER, expiring, commit-reveal and EDITIONS classes cannot be Harberger classes; Harberger tokens cannot be listed, rented or nested; hidden tokens are never force-sold; `market_enabled` stops forced buys.
+- **Exclusions.** Soulbound, issuer-burnable, NEITHER, expiring, commit-reveal and EDITIONS classes cannot be Harberger classes; Harberger tokens cannot be listed, rented or nested; `market_enabled` stops forced buys.
 
 ### 7.25. Crafting
 
@@ -1422,8 +1389,21 @@ Burn a set of tokens to mint one new token (or units), under a recipe fixed on t
 - **Minimum bid.** `MinNextBid` is the reserve before the first bid, then `ceil(high_bid × (10000 + min_increment_bps) / 10000)`, and always at least `high_bid + 1`.
 - **Anti-sniping.** A bid that lands within `auction_extension` of the end pushes the end to `now + auction_extension`, so the last bidder always leaves the others a window to answer.
 - **Expiring tokens.** An auction always ends at least `auction_extension` seconds before the earliest `expires_at` in the auctioned tree: `MsgStartAuction` refuses a later end, and the anti-sniping extension is capped at `expires_at − auction_extension` (it may be partial or nothing). The margin is the settling window: any block in it settles the auction while the token is live, so a late bid cannot turn the sale into an unsold settlement (`MARK`) or an expiry burn (`BURN`). Only if no block lands in that window does the expiry win, and then the high bid is refunded. A renewal during the auction moves the cap out.
-- **Settlement.** At or after `ends_at`, a high bid buys the token if it is still sellable and the market is enabled; otherwise the bid is refunded and the token unlocks (`artifact_auction_settled` with `sold = false`, `reason` `no_bids` / `unsellable`). A token hide, burn, revocation or expiry burn aborts the auction and refunds the high bid first; a class hide only stops bids until it is lifted.
+- **Settlement.** At or after `ends_at`, a high bid buys the token if it is still sellable and the market is enabled; otherwise the bid is refunded and the token unlocks (`artifact_auction_settled` with `sold = false`, `reason` `no_bids` / `unsellable`). A burn, revocation or expiry burn aborts the auction and refunds the high bid first.
 - **Not on Harberger or edition classes.** Harberger tokens are already permanently for sale (§7.24); edition units have unit listings (§5.8).
+
+### 7.28. Inscriptions
+
+- **What may be inscribed.** One still image inside the file profile x/storage already uses ([x-storage-spec.md](x-storage-spec.md), "The file profile"; `tools/fileprofile`): a PNG with 8-bit grey, RGB or palette pixels, no transparency, no interlace and no ancillary chunks but `sRGB`, or a baseline or progressive JPEG with 8-bit samples and nothing but a plain JFIF header. No metadata, no colour management, nothing after the end of the image. The pixels a scanner's model sees are the pixels a viewer sees, and nothing scriptable (SVG, HTML) can ever be inscribed. Clients re-encode an image into the profile before sending it.
+- **Bounded checking.** Width and height are read from the header and capped at 2048 before the profile check runs, because that check inflates a PNG's pixel data; the handler refuses a file past `max_inscription_bytes` first, then charges gas for the check before it runs: one per byte, plus one per 16 pixels for a PNG. A JPEG's pixels are never decoded (its segments are walked), so its dimensions add no gas. A panic in the checker is a refusal.
+- **Immutable, ownerless.** An inscription is CC0 like everything on the chain. Anyone may name anyone's inscription, and the inscriber keeps no power over it. This is what makes a token that names one safe to buy: the issuer can still change the token's `uri` while the metadata is unfrozen (§7.5), but nobody can change the image behind `inscription:<id>`.
+- **Naming one.** `uri = "inscription:<id>"` is accepted wherever a `uri` is (class, token, edition, media version, schedule stage, recipe output, renderer output), in that one spelling: a positive decimal id without leading zeros. Where a signer chooses the uri now (`MsgCreateClass`, `MsgUpdateClass` when it changes the uri, `MsgMint` for the token's metadata and every stage of its schedule, `MsgIssue`, `MsgUpdateToken` when it changes the uri or its hash, `MsgProposeMedia`, `MsgCreateEdition`, `MsgAddCraftRecipe`) the inscription must exist (`ErrInscriptionNotFound`), and a `uri_hash` given with it must be the inscription's hash. Reveals and renderer output are checked for the spelling only, and a schedule stage is not checked again when it comes into view: their content was fixed earlier.
+- **One per file.** The SHA-256 is unique for good.
+- **Cost.** The fee is per byte and burned, with a compiled floor, so on-chain bytes are never free; the daily count per address bounds how fast one member can add state. There is no deposit: an inscription is never deleted, so there is nothing to refund.
+- **Serving.** Records are returned by every inscription query; bytes only by `Query/InscriptionBody`. Clients fetch the body after a clean scanner verdict, as for off-chain media ([content-scanning.md](content-scanning.md) §6), verify it against `hash`, and display it as an image of the recorded `content_type`, never as a document.
+- **No moderation on chain.** No message hides, withholds or deletes an inscription. The reason is what an inscription is for: a token that names one is worth buying only because nobody, a moderator included, can take the image away afterwards. Deleting the bytes from state would not remove them either, since the transaction that carried them stays in block history. What keeps bad files out is at the door: inscribing needs a trust level, is capped in size and count, burns a fee, is never anonymous, and always has a named inscriber who answers for it as a member (x/rep member reports).
+- **Scanner verdicts.** Content scanners judge every inscription and publish signed verdicts ([content-scanning.md](content-scanning.md)). A client fetches a body only after a clean verdict, so a file the scanners removed is not shown by any client that follows them, without the chain changing.
+- **A node's own takedown list.** An operator decides what their node serves. `app.toml` `[artifact] inscription-takedown-file` names a file of SHA-256 hashes: a scanner's `takedown-hashes.json`, or plain lines of 64 hex characters (a `#` line is a comment). For a listed file that node's `Query/InscriptionBody` answers `withheld = true` with no data. This is not chain state and no part of consensus: no transaction reads the list, the record and every token that names the inscription are unchanged, the node still holds the bytes in its state like every other node, and another node may serve them. It filters this one query only. The same node still returns the bytes through its CometBFT RPC, inside the block and the `MsgInscribe` transaction that carried them, and through a raw store query (`abci_query` on the module's store), so an operator who must not serve a file also keeps that node's RPC private or filters those routes at the proxy in front of it. The file is read again when it changes (checked at most every 10 seconds); if it becomes unreadable the last list that loaded stays in force and the node logs the error, and a node whose configured file cannot be read at start does not start. A client that gets `withheld` may ask another node.
 
 ## 8. Default Parameters
 
@@ -1449,10 +1429,6 @@ Burn a set of tokens to mint one new token (or units), under a recipe fixed on t
 | `max_pending_per_pair` / `max_inbox_per_recipient` | 5 / 100 | ops |
 | `max_expirations_per_block` | 200 | ops |
 | `market_enabled` / `public_mint_enabled` | true / true | ops |
-| `max_hides_per_sentinel_per_day` | 50 | ops |
-| `sentinel_unhide_window_blocks` | ~24 h | ops |
-| `hide_expiry_blocks` | ~7 days | ops |
-| `sentinel_hide_commit_dream` | 100 DREAM | ops |
 | `max_issue_batch_size` / `max_schedule_stages` | 200 / 8 | gov |
 | `max_media_proposals_per_token` / `max_media_versions_per_token` | 5 / 8 | gov |
 | `renderers_enabled` | true | ops |
@@ -1461,6 +1437,11 @@ Burn a set of tokens to mint one new token (or units), under a recipe fixed on t
 | `max_craft_recipes_per_class` | 10 | gov |
 | `max_offers_per_bidder` | 50 | gov |
 | `auction_extension` | 10 min | gov |
+| `inscription_min_trust_level` | `PROVISIONAL` | gov |
+| `max_inscription_bytes` | 65536 (64 KiB) | gov |
+| `max_inscriptions_per_day` | 10 | gov |
+| `inscription_fee_per_byte` | 100 uspark (burned; about 6.5 SPARK for 64 KiB) | ops |
+| `inscriptions_enabled` | true | ops |
 
 Block-height defaults use the chain's block-time constant, as collect does. Per the config.yml pin policy, networks pin these only when they differ from the code defaults.
 
@@ -1470,7 +1451,7 @@ Block-height defaults use the chain's block-time constant, as collect does. Per 
 
 ## 9. Error Codes
 
-Codespace `artifact`. Codes start at 1100 (1100 is the scaffolded `ErrInvalidSigner`); the names below are authoritative, the numbers are assigned in [x/artifact/types/errors.go](../x/artifact/types/errors.go).
+Codespace `artifact`. Codes start at 1100 (1100 is the scaffolded `ErrInvalidSigner`); the names below are authoritative, the numbers are assigned in [x/artifact/types/errors.go](../x/artifact/types/errors.go). The gaps in the table (35, 41–45, 48–50; registered codes 1134, 1140–1144, 1147–1149) are the retired moderation errors. Their codes are not reused.
 
 | Code | Name | Meaning |
 |------|------|---------|
@@ -1507,22 +1488,13 @@ Codespace `artifact`. Codes start at 1100 (1100 is the scaffolded `ErrInvalidSig
 | 32 | `ErrInvalidMetadata` | Length, charset, scheme, host, hash format, duplicate attribute |
 | 33 | `ErrInlineData` | Data URI in any field |
 | 34 | `ErrContentLicenseNotAccepted` | |
-| 35 | `ErrContentHidden` | Action not allowed on a hidden class or token |
 | 36 | `ErrClassNotEmpty` | |
 | 37 | `ErrNotRevocable` | `burn_authorization` does not allow the issuer |
 | 38 | `ErrInvalidBatch` | Empty, too large, or duplicate entries |
 | 39 | `ErrPendingOwnerNotFound` | Missing or expired |
-| 40 | `ErrNotAuthorized` | Wrong authority for params or moderation |
-| 41 | `ErrHideNotFound` | |
-| 42 | `ErrAlreadyHidden` | |
-| 43 | `ErrSentinelRateLimit` | |
-| 44 | `ErrNotAppellant` | Not the token holder (token hide) or class owner (class hide) |
-| 45 | `ErrAppealWindowClosed` | Already appealed, past the deadline, or already resolved |
+| 40 | `ErrNotAuthorized` | Wrong authority for operational params, or a signer who is not a party to the item |
 | 46 | `ErrInvalidParams` | Includes hard-bound violations (§3.13) |
 | 47 | `ErrInsufficientFunds` | |
-| 48 | `ErrSentinelCooldown` | |
-| 49 | `ErrInsufficientBond` | |
-| 50 | `ErrInvalidReason` | Unknown moderation reason |
 | 51 | `ErrHolderBurnNotAllowed` | `burn_authorization = ISSUER` |
 | 52 | `ErrInvalidRoyaltySplit` | Empty, more than 10 recipients, duplicate, zero weight, or weights not summing to 10000 |
 | 53 | `ErrRoyaltyLocked` | |
@@ -1578,6 +1550,12 @@ Codespace `artifact`. Codes start at 1100 (1100 is the scaffolded `ErrInvalidSig
 | 103 | `ErrTaxPullFailed` | A Harberger tax pull moved nothing (the RecurringPull paused for lack of funds, or its window closed); the token forecloses |
 | 104 | `ErrClassIdMismatch` | `MsgCreateClass.expected_class_id` is not the id the class would get |
 | 105 | `ErrTaxPullDeferred` | x/session deferred a Harberger tax pull (its per-day `max_per_epoch` ceiling); the token is re-queued for the next UTC day, not foreclosed |
+| 106 | `ErrInscriptionsDisabled` | `MsgInscribe` while `inscriptions_enabled` is false |
+| 107 | `ErrInscriptionNotFound` | Unknown inscription, in a query or a uri |
+| 108 | `ErrInscriptionExists` | A file with this SHA-256 is already inscribed |
+| 109 | `ErrInvalidInscription` | Unlisted content type, empty data, an image of zero width or height, or a file outside the file profile |
+| 110 | `ErrInscriptionTooLarge` | Above `max_inscription_bytes` or 2048 pixels a side |
+| 111 | `ErrInscriptionQuota` | `max_inscriptions_per_day` reached |
 
 ---
 
@@ -1607,17 +1585,10 @@ Every state change emits an event. Attributes always include `class_id`, plus `t
 | `artifact_revoked` | `holder`, `reason`, `refund`, `refund_to` |
 | `artifact_token_updated` / `artifact_token_metadata_frozen` | `by`, `metadata_hash` |
 | `artifact_listed` / `artifact_listing_updated` | `seller`, `price`, `expires_at`, `nonce` |
-| `artifact_delisted` | `seller`, `reason` (`seller` / `expired` / `burned` / `hidden` / `sold`) |
+| `artifact_delisted` | `seller`, `reason` (`seller` / `expired` / `burned` / `sold`) |
 | `artifact_sold` | `seller`, `buyer`, `price`, `fee`, `royalty`, `royalty_recipients` (`addr=amount,...`, paid shares only, after redirects), `royalty_redirected` |
-| `artifact_hidden` | `hide_id`, `target_kind`, `authority`, `reason` |
-| `artifact_unhidden` | `hide_id`, `authority` |
-| `artifact_hide_appealed` | `hide_id`, `appellant`, `appeal_id` |
-| `artifact_hide_resolved` | `hide_id`, `outcome` |
-| `artifact_metadata_scrubbed` | `hide_id`, `target_kind` |
-| `artifact_class_drain_progress` | `queue` (`cancel` / `scrub` / `release`), `cursor`, `done` |
+| `artifact_class_drain_progress` | `queue` (`release`), `cursor`, `done` |
 | `artifact_expiry_error` | `pass`, `key`, `error` |
-| `artifact_bond_release_failed` | `hide_id`, `sentinel`, `amount`, `error` (x/rep `ReleaseBond` failed while closing a hide; the hide still closes) |
-| `artifact_sentinel_outcome_failed` | `hide_id`, `sentinel`, `upheld`, `error` (x/rep `RecordRoleOutcome` failed; best effort) |
 | `artifact_issued` | `minter`, `count`, `live`, `metadata_hash` |
 | `artifact_renewed` | `by`, `expires_at`, `paid` |
 | `artifact_redeemed` | `by`, `holder` |
@@ -1641,7 +1612,8 @@ Every state change emits an event. Attributes always include `class_id`, plus `t
 | `artifact_units_listing_updated` | `edition_id`, `listing_id`, `quantity`, `unit_price`, `expires_at` |
 | `artifact_offer_made` / `artifact_offer_closed` | `offer_id`, `bidder`, plus `price`/`expires_at`, `reason` (`cancelled` / `expired` / `accepted`)/`refund` |
 | `artifact_auction_started` / `artifact_bid_placed` | `auction_id`, `seller`/`reserve_price`/`ends_at`, `bidder`/`amount`/`ends_at` |
-| `artifact_auction_settled` | `auction_id`, `sold`, plus `reason` (`no_bids` / `unsellable` / `cancelled` / `hidden` / ...) or `seller`/`buyer`/`price`/`fee`/`royalty`/`royalty_recipients`/`royalty_redirected` |
+| `artifact_auction_settled` | `auction_id`, `sold`, plus `reason` (`no_bids` / `unsellable` / `cancelled` / `settlement_failed` / ...) or `seller`/`buyer`/`price`/`fee`/`royalty`/`royalty_recipients`/`royalty_redirected` |
+| `artifact_inscribed` | `inscription_id`, `inscriber`, `content_type`, `hash`, `byte_size`, `fee` |
 
 An accepted offer also emits `artifact_sold` with `offer_id`. `artifact_class_created` also carries `mutual`, `redeemable`, `expiry_mode`, `reveal_kind`, `renderer`, `token_model`, `harberger`; `artifact_public_minted` carries `escrowed`; `artifact_burned` carries `reveal_overdue` (and `via = craft` for crafting inputs); `refund_to` on `artifact_burned`, `artifact_revoked` and `artifact_token_expired` is who the deposit went to (the `deposit_payer` granter when a session key paid it, §7.13); `artifact_pending_resolved` carries `pending_id` with kind `unit_transfer` / `unit_mint`.
 
@@ -1664,12 +1636,15 @@ No `"uspark"` or `"dream"` literals anywhere in the module.
 k.repKeeper.IsActiveMember(ctx, addr)              // trusted sender, class creation
 k.repKeeper.GetTrustLevel(ctx, addr)               // class creation gate; renderer state v1
 k.repKeeper.GetInitiative(ctx, id)                 // impact certificates (read-only, §7.21)
-// moderation: BondedRole(ROLE_TYPE_CONTENT_SENTINEL) bond commit/release/slash,
-// RoleActivity reporting (new kinds artifact_hide, artifact_appeal_filed),
-// CreateGovActionAppeal(ARTIFACT_HIDE, ...) to open an appeal; x/rep calls back via RepAppealTarget
+k.repKeeper.CanActAs(ctx, signer, stored)          // member key migration alias contract, with SameMember,
+                                                   // RecentAddressesOf and AllAddressesOf
+k.repKeeper.OverturnOpenAppeals(ctx, ARTIFACT_HIDE, resolver, reason) // v2 migration only: closes open hide appeals, bond refunded
+k.repKeeper.ReleaseBond(ctx, role, addr, amount)   // v2 migration only: returns DREAM a sentinel had reserved on an open hide (§7.11)
 ```
 
-Zeroing a member does **not** touch their NFTs or classes. Tokens are property, and "punish position, not person" applies. A zeroed creator's classes keep working; spam through them is handled by hiding the class. Zeroing does take away trusted-sender status, so a zeroed member's transfers to `MEMBERS` recipients go to the inbox.
+`x/artifact` does not use the content sentinel bonded role, reports nothing to `RoleActivity` and opens no appeal. x/rep never calls into `x/artifact`.
+
+Zeroing a member does **not** touch their NFTs or classes. Tokens are property, and "punish position, not person" applies. A zeroed creator's classes keep working; the chain does not remove them (§7.11). Zeroing does take away trusted-sender status, so a zeroed member's transfers to `MEMBERS` recipients go to the inbox.
 
 Season resets do not touch NFTs.
 
@@ -1678,7 +1653,6 @@ Season resets do not touch NFTs.
 ```go
 k.commonsKeeper.IsCouncilBodyPolicy(ctx, addr)                                   // NEW helper (§7.6)
 k.commonsKeeper.IsCouncilAuthorized(ctx, authority, "commons", "operations")     // MsgUpdateOperationalParams
-k.commonsKeeper.IsCouncilPolicyOrGov(ctx, authority, "commons")                  // council hide path
 ```
 
 The council-owned class permissions are in §7.14.
@@ -1704,7 +1678,7 @@ type ArtifactKeeper interface {
 }
 ```
 
-The only write entry point is `RepAppealTarget`, which x/rep calls with appeal verdicts (§7.11).
+No other module writes `x/artifact` state: there is no inbound callback from x/rep or x/collect.
 
 ### 11.5. x/distribution
 
@@ -1720,7 +1694,7 @@ None in v1. NFTs are neither federated content nor bridged. Each federated chain
 
 ### 11.8. x/season
 
-`artifact/certificate/{class_id}/{edition_id}` nominates an impact certificate for retroactive rewards (x/season checks it through `ArtifactKeeper.ImpactCertificateInfo`, which also returns the creator). The DREAM reward goes to the certificate's creator, who is the author of the nominated content, never to the certificate's holders (§7.21). Renderer state v2 (§7.16) reads the current season and the owner's season level and XP through the late-wired `SeasonKeeper` adapter (`CurrentSeason`, `MemberSeason`). A member's season profile can name a token as their avatar (x-season-spec.md "Profile pointers"): x/season asks `AvatarToken(class_id, token_id)`, which returns the owner of a visible token of a visible `TOKEN_MODEL_UNIQUE` class, and checks it on every profile read, so a sold, transferred, burned or hidden token stops being an avatar at once. An edition is never an avatar. x/artifact stores nothing for this and the token is not locked.
+`artifact/certificate/{class_id}/{edition_id}` nominates an impact certificate for retroactive rewards (x/season checks it through `ArtifactKeeper.ImpactCertificateInfo`, which also returns the creator). The DREAM reward goes to the certificate's creator, who is the author of the nominated content, never to the certificate's holders (§7.21). Renderer state v2 (§7.16) reads the current season and the owner's season level and XP through the late-wired `SeasonKeeper` adapter (`CurrentSeason`, `MemberSeason`). A member's season profile can name a token as their avatar (x-season-spec.md "Profile pointers"): x/season asks `AvatarToken(class_id, token_id)`, which returns the owner of a token of a `TOKEN_MODEL_UNIQUE` class, and checks it on every profile read, so a sold, transferred or burned token stops being an avatar at once. An edition is never an avatar. x/artifact stores nothing for this and the token is not locked.
 
 ---
 
@@ -1750,7 +1724,7 @@ Unsolicited tokens carrying scam URIs ("claim your reward at…") are a common p
   - Delivered tokens carry a deposit the recipient can **burn and keep**, so direct spam pays its victims.
   - Inbox spam is never refunded its fee, and minters cannot be rotated to get around the per-pair cap (§3.7).
 - **Bounded issuers.** Only members at `min_trust_level_create_class`, or council bodies, can create classes, and every class burns a fee.
-- **No inline media.** Data URIs are rejected; media is external and passes through the scanner verdict feed before clients fetch it.
+- **No inline media in metadata.** Data URIs are rejected; media is external, or an inscription (§7.28), and either way passes through the scanner verdict feed before clients fetch it. Inscription bytes never ride along in a token or class response: a client has to ask for them by id.
 - **Client rules.** Clients should not render URIs from inbox items, or from classes without a clean verdict, as clickable links.
 
 ### 12.4. Issuer Rug-Pulls
@@ -1765,7 +1739,7 @@ Metadata swaps ("your NFT is now a blank image"), surprise extra mints and revoc
 
 - Every live token and pending mint is backed by a refundable deposit, and every inbox item by a burned fee. Classes cost a burned fee and are capped per creator.
 - Strings, batches and pages are capped.
-- Expiry work is index-ordered and capped per block. It is never needed for safety, since every message checks expiry and hidden status at use.
+- Expiry work is index-ordered and capped per block. It is never needed for safety, since every message checks expiry at use.
 - Hiding a class with thousands of listings or tokens is drained by cursor over subsequent blocks (§7.11), never in one block.
 - Ops-tunable fields are clamped by hard bounds (§3.13). A single Operations Committee member, who can sign operational updates, cannot zero the deposit or fee, or lift the caps without limit.
 
@@ -1773,7 +1747,7 @@ Metadata swaps ("your NFT is now a blank image"), surprise extra mints and revoc
 
 Names and symbols are neither unique nor reserved, so anyone can name a class "Commons Council Badge". Mitigations:
 - Clients identify a class by **id + owner**. They show the owner's `x/name` handle and, for council-body policies, the council name. A matching display name proves nothing.
-- Sentinels hide impersonating classes; repeat impersonators face `x/rep` member reports.
+- The chain cannot remove an impersonating class (§7.11). Impersonators face `x/rep` member reports, and clients follow scanner verdicts for the media.
 - Councils publish their class ids (for example in a pinned forum post), and clients may ship a list of verified class ids.
 - URI host rules (§7.9) rule out homoglyph and userinfo tricks in on-chain links.
 
@@ -1787,7 +1761,7 @@ Names and symbols are neither unique nor reserved, so anyone can name a class "C
 
 ### 12.8. DREAM Isolation
 
-DREAM is never a price, fee, deposit or payout in this module. Every `Coin` field is checked against `BondDenom`, and DREAM gets its own error so a misconfigured client fails loudly. The only DREAM involved is sentinel moderation bonds, and those live in `x/rep`.
+DREAM is never a price, fee, deposit or payout in this module. Every `Coin` field is checked against `BondDenom`, and DREAM gets its own error so a misconfigured client fails loudly.
 
 ### 12.9. Stranded Tokens and Funds
 
@@ -1799,11 +1773,11 @@ DREAM is never a price, fee, deposit or payout in this module. Every `Coin` fiel
 
 ### 12.10. Re-entrancy and Hooks
 
-The module calls out only to bank (sends and burns), distribution (`FundCommunityPool`) and read-only rep/commons queries. None of them calls back into `x/artifact`. The only inbound write is the `x/rep` jury callback, which touches nothing but hide state. There are no transfer hooks, so a token move cannot trigger code. If hooks are ever added (§16), state must be fully written before they run, as in federation's `MsgRegisterBridge`.
+The module calls out only to bank (sends and burns), distribution (`FundCommunityPool`) and read-only rep/commons queries. None of them calls back into `x/artifact`, and no other module writes its state. There are no transfer hooks, so a token move cannot trigger code. If hooks are ever added (§16), state must be fully written before they run, as in federation's `MsgRegisterBridge`.
 
-### 12.11. Hidden-Content Persistence
+### 12.11. Content is permanent
 
-Scrubbing removes abusive URIs and text from the *current* state that nodes serve over queries. Committed blocks still contain the original transactions, and archive nodes can replay them. This matches every other content module, and it is why clients must apply the scanner verdict feed rather than rely on hide status alone.
+Nothing on chain scrubs or deletes the content of a class, a token, an edition or an inscription (§7.11). A scrub would not remove it anyway: committed blocks contain the original transactions, and archive nodes can replay them. Clients therefore decide what to display from the scanner verdict feed ([content-scanning.md](content-scanning.md)), never from chain state.
 
 ---
 
@@ -1824,15 +1798,15 @@ Registered via `RegisterInvariants`. The chain does not wire `x/crisis`; registe
 6. **Flags:** no issuer-burnable class is `transferable`, and every class has a valid royalty split (§5.1.1 step 6). No non-transferable class has a listing, a pending transfer, a non-zero royalty or a non-zero mint price.
 7. **Inbox counters:** `PendingPairCount` and `InboxCount` equal the counts derived from the pending stores.
 8. **No DREAM:** no listing, mint-policy price or deposit is in `DreamDenom`.
-9. **Hide consistency:** every HIDDEN class or token has a hide record that is not `UNHIDDEN`/`OVERTURNED`. Every `HideByTarget` entry points at a PENDING record.
-10. **Escrowed payments:** item 5 counts Σ `Token.paid` as well; `paid > 0` and `unrevealed` appear only on commit-reveal classes.
-11. **Token expiry index:** every `EXPIRY_MODE_BURN` token with an expiry has its `TokenExpiry` entry, every entry points at a live token with that expiry, and every token of an expiring class has `expires_at`.
-12. **Policies:** every class's expiry, pricing and reveal fields are well-formed (revealed seeds match their commitment); `displayed_version ≤ len(media_versions)`; redeemed tokens sit on redeemable classes; every media proposal has its token.
-13. **Editions:** an EDITIONS class's `supply` equals its edition count; every edition's `supply`, `holders` and `reserved` equal its balances' units, its balance records and its pending unit mints; caps hold; no empty balance; every balance's `locked` equals its open unit listings plus outgoing pending unit transfers; item 5 counts balance deposits, pending-unit escrows and every balance's claimable rewards.
-14. **Trees and rentals:** `RENTED ⇔` a rental naming the token's owner; `NESTED ⇔` a parent with its `Children` entry and the same owner; every `descendants` equals its tree; no tree is deeper than the hard cap; rental offers and the renter index point at tokens and rentals.
-15. **Harberger:** state exists exactly on Harberger classes' tokens, `grant_id = 0 ⇔ next_due = 0`, and `HarbergerDue` holds exactly the due dates.
-16. **Inbox counters** (item 7) include pending unit items.
-17. **Offers and auctions:** `AUCTION ⇔` an auction of the token by its owner; every offer and auction index points at its record; no high bid sits below the reserve; item 5 counts every offer's price and every high bid.
+9. **Escrowed payments:** item 5 counts Σ `Token.paid` as well; `paid > 0` and `unrevealed` appear only on commit-reveal classes.
+10. **Token expiry index:** every `EXPIRY_MODE_BURN` token with an expiry has its `TokenExpiry` entry, every entry points at a live token with that expiry, and every token of an expiring class has `expires_at`.
+11. **Policies:** every class's expiry, pricing and reveal fields are well-formed (revealed seeds match their commitment); `displayed_version ≤ len(media_versions)`; redeemed tokens sit on redeemable classes; every media proposal has its token.
+12. **Editions:** an EDITIONS class's `supply` equals its edition count; every edition's `supply`, `holders` and `reserved` equal its balances' units, its balance records and its pending unit mints; caps hold; no empty balance; every balance's `locked` equals its open unit listings plus outgoing pending unit transfers; item 5 counts balance deposits, pending-unit escrows and every balance's claimable rewards.
+13. **Trees and rentals:** `RENTED ⇔` a rental naming the token's owner; `NESTED ⇔` a parent with its `Children` entry and the same owner; every `descendants` equals its tree; no tree is deeper than the hard cap; rental offers and the renter index point at tokens and rentals.
+14. **Harberger:** state exists exactly on Harberger classes' tokens, `grant_id = 0 ⇔ next_due = 0`, and `HarbergerDue` holds exactly the due dates.
+15. **Inbox counters** (item 7) include pending unit items.
+16. **Offers and auctions:** `AUCTION ⇔` an auction of the token by its owner; every offer and auction index points at its record; no high bid sits below the reserve; item 5 counts every offer's price and every high bid.
+17. **Inscriptions:** every inscription has its hash and inscriber index entries and no entry is orphaned; its bytes are stored at the recorded size and hash.
 
 ---
 
@@ -1843,7 +1817,7 @@ Registered via `RegisterInvariants`. The chain does not wire `x/crisis`; registe
 | Field | Notes |
 |-------|-------|
 | `params` | Validated, including hard bounds |
-| `class_seq`, `hide_seq` | Must exceed every stored id |
+| `class_seq` | Must exceed every stored id |
 | `classes` | With inline minters and mint policy |
 | `class_count_by_creator` | Recomputed and checked against `classes` |
 | `tokens` | Owner index rebuilt on import |
@@ -1852,15 +1826,16 @@ Registered via `RegisterInvariants`. The chain does not wire `x/crisis`; registe
 | `pending_transfers`, `pending_mints` | Inbox/outbox/expiry indexes and both counters rebuilt on import |
 | `listings` | Seller and expiry indexes rebuilt |
 | `pending_class_owners` | Expiry index rebuilt |
-| `hide_records` | `HideByTarget`/`HideExpiry` rebuilt |
-| `class_cancel_queue`, `class_scrub_queue` | Cursors |
+| `media_proposals` | Open media versions offered to holders (§5.7) |
+| `class_release_queue` | Cursors |
 | `editions`, `balances` | `BalancesByOwner` and `CertificatesByInitiative` rebuilt |
 | `pending_unit_seq`, `pending_units` | Inbox/outbox/expiry entries and both inbox counters rebuilt |
 | `unit_listing_seq`, `unit_listings` | Edition, seller and expiry indexes rebuilt |
 | `craft_recipes`, `rentals`, `rental_offers` | Renter and expiry indexes rebuilt; `Children` and `HarbergerDue` rebuilt from `tokens` |
+| `inscription_seq`, `inscriptions`, `inscription_bodies`, `inscription_quotas` | Hash and inscriber indexes rebuilt; each body must match its record's size and hash and pass the file profile; every record has one |
 | `offer_seq`, `offers`, `auction_seq`, `auctions` | Token, bidder, seller, expiry and end indexes rebuilt; an auction's token must be `AUCTION`-locked by its seller |
 
-Derived indexes are not exported. `ValidateGenesis` rejects duplicates of every keyed record (pending mints and transfers, listings, pending class owners, class queues, pending units, unit listings, craft recipes, rentals, rental offers, offers, auctions), so an import can never bump a counter twice for one record; auctions need a valid positive `reserve_price` coin, `min_increment_bps ≤ 10000` and a non-negative `high_bid` (zero without a bidder), offers a valid positive price coin. It checks every §13 invariant except escrow (balances live in bank genesis; the invariant runs after the first block). Default genesis is empty except for params. Nothing is seeded, and no config.yml pins are needed unless a network departs from the defaults.
+Derived indexes are not exported. `ValidateGenesis` rejects duplicates of every keyed record (pending mints and transfers, listings, pending class owners, the class release queue, pending units, unit listings, craft recipes, rentals, rental offers, offers, auctions), so an import can never bump a counter twice for one record; auctions need a valid positive `reserve_price` coin, `min_increment_bps ≤ 10000` and a non-negative `high_bid` (zero without a bidder), offers a valid positive price coin. It checks every §13 invariant except escrow (balances live in bank genesis; the invariant runs after the first block). Default genesis is empty except for params. Nothing is seeded, and no config.yml pins are needed unless a network departs from the defaults.
 
 ---
 
@@ -1877,16 +1852,18 @@ Derived indexes are not exported. `ValidateGenesis` rejects duplicates of every 
   - Burn authorization: each mode × `MsgBurn`/`MsgRevoke`; an `ISSUER` mint always lands in the inbox, even from a council body.
 - **Invariants:** run every §13 invariant after each unit-test mutation helper.
 - **Params:** every hard bound rejected at both the gov and ops entry points; ops full replacement rejects zeroed fields.
-- **Genesis:** export → import round-trip, including pending items, listings, queues, sequences and hide records. `ValidateGenesis` rejects every invariant violation.
+- **Genesis:** export → import round-trip, including pending items, listings, queues and sequences. `ValidateGenesis` rejects every invariant violation.
 - **Amino:** the service-walking `amino_name_test.go` covers every `Msg` type.
-- **Simulation:** random mint, transfer, list, buy, burn, hide and expiry operations, with invariants checked every block.
+- **Simulation:** random mint, transfer, list, buy, burn and expiry operations, with invariants checked every block.
 - **E2E (`test/artifact/`):**
   - A member creates an edition, and a non-member receives it through the inbox.
   - A public mint with a mid-flight price change fails with `ErrPriceExceeded`.
   - A relist between sign and broadcast fails with `ErrListingChanged`.
   - A metadata swap before acceptance fails with `ErrMetadataChanged`.
-  - A soulbound badge is issued by a council proposal and then revoked.
-  - A class hide drains listings, the class owner appeals, the jury verdict lands, and the class is restored.
+  - A soulbound badge is issued by a member and then revoked by its issuer (`public_mint_soulbound_test.sh`), and by a committee through proposals (`council_inscribe_test.sh`).
+  - `council_inscribe_test.sh`: all nine councils and committees hold `MsgInscribe` and `MsgCreateClass` and the Supervisory Board holds no artifact message; the Technical Governance Committee, which has no treasury, cannot pay the inscription fee until it is sent SPARK, then inscribes an image by proposal (the record names its policy as inscriber), creates a revocable badge class that names it, mints a badge to a member and revokes it, every fee and the token deposit taken from its own address and the deposit refunded to the holder.
+  - `no_moderation_test.sh`: the three retired messages are refused, the CLI has no hide commands or queries, the params have no hide fields and the views have no `withheld`.
+  - `inscription_test.sh`: a JPEG inscribed by a member and read back by hash, the per-byte fee burned, a non-member and a duplicate refused, a class, a token and a schedule stage naming `inscription:<id>` (unknown id, other spelling and wrong `uri_hash` refused), the body still served after the token naming it is edited, and the Operations Committee switching inscriptions off and on.
   - Expiry passes, polled against block time rather than wall-clock sleeps.
   - `attestation_lifecycle_test.sh`: batch issuance, a mutual attestation signed by both sides and withdrawn, a MARK pass expiring and renewed by holder and issuer, a BURN pass burned by the EndBlocker, a ticket redeemed by the venue, a locked royalty split.
   - `mint_pricing_reveal_test.sh`: linear and Dutch curves with the lock after opening, a blind mint revealed with a Merkle proof and refunded after the deadline, a generative seed reveal draining the escrow.
@@ -1916,9 +1893,9 @@ Candidate extensions, grouped by what they change. Every one must keep the §1.1
 
 **Ownership**
 
-- **Semi-fungible tokens.** A token id held as a per-address balance instead of by a single owner, for tickets, game items and large editions where minting N identical tokens costs N records and N deposits. It needs its own ownership model, and decisions on how deposits, the inbox, listings (partial quantities), the soulbound/revocable flags and moderation apply to balances.
+- **Semi-fungible tokens.** A token id held as a per-address balance instead of by a single owner, for tickets, game items and large editions where minting N identical tokens costs N records and N deposits. It needs its own ownership model, and decisions on how deposits, the inbox, listings (partial quantities) and the soulbound/revocable flags apply to balances.
 - **Rentals (a separate user role).** The owner grants an address a time-limited `user` right on one token (play the item, attend the event) without moving ownership. The right expires through an EndBlocker queue. While it runs the token is locked against transfer and listing, and the owner cannot revoke it early unless the grant says so; otherwise the owner could end a rental by moving the token to another address, and a renter would have no guarantee. Close in spirit to an `x/session` grant scoped to one token.
-- **Nested tokens.** A token owns other tokens, e.g. a game character holding its equipment, and the whole set moves as one. Children hold no fungible value, so the §1.2 rule is untouched. Rules: a child is locked while nested (no transfer, listing or burn on its own) and the parent's holder can detach it; a sale pins the full contents (a hash over the tree in `MsgBuy`), so a seller cannot strip children before settlement; depth and children per parent are capped by params; a hide of the parent withholds the tree, and a burn or revocation of the parent detaches children to its holder instead of burning them; a soulbound child can nest only in a non-transferable parent, so nesting never makes it transferable; child deposits stay with the child.
+- **Nested tokens.** A token owns other tokens, e.g. a game character holding its equipment, and the whole set moves as one. Children hold no fungible value, so the §1.2 rule is untouched. Rules: a child is locked while nested (no transfer, listing or burn on its own) and the parent's holder can detach it; a sale pins the full contents (a hash over the tree in `MsgBuy`), so a seller cannot strip children before settlement; depth and children per parent are capped by params; a burn or revocation of the parent detaches children to its holder instead of burning them; a soulbound child can nest only in a non-transferable parent, so nesting never makes it transferable; child deposits stay with the child.
 
 **Lifecycle**
 
@@ -1929,10 +1906,10 @@ Candidate extensions, grouped by what they change. Every one must keep the §1.1
 
 **Presentation**
 
-- **Multi-asset tokens.** The issuer proposes additional media versions for a token. The holder accepts or rejects each one and picks which accepted version is displayed. The issuer can add options but never changes what the holder shows, which makes this the holder-safe form of a changing token. Proposals go through the same media validation and moderation as metadata (§7.9, §7.11), and pending proposals are capped per token.
+- **Multi-asset tokens.** The issuer proposes additional media versions for a token. The holder accepts or rejects each one and picks which accepted version is displayed. The issuer can add options but never changes what the holder shows, which makes this the holder-safe form of a changing token. Proposals go through the same media validation as metadata (§7.9), and pending proposals are capped per token.
 - **Dynamic tokens.** Tokens whose displayed metadata depends on time or chain state, with no write path and no hooks:
   - *Schedules.* The minter commits a list of `(from_time, metadata)` stages at mint, and queries return the stage in effect at block time. The token's whole future is visible at purchase.
-  - *Renderers.* The class names a Gno package that `x/gnovm` evaluates at query time to produce the displayed metadata. Stored state never changes. Rules: the renderer is a pure `p/` package (no persistent state, cannot import realms; `private` packages are refused); its path and source hash are fixed at class creation; its chain-state inputs are read-only native bindings added to the gnovm module (`github.com/sparkdream/gnovm`), versioned and append-only; rendered output passes the metadata rules and moderation like stored metadata; and a render that panics or runs out of gas falls back to stored metadata. Gno refuses to redeploy a public package path, so the rule a collector reads at purchase is the rule that runs. `expected_metadata_hash` still pins stored metadata only, so clients show the renderer path and hash beside the token.
+  - *Renderers.* The class names a Gno package that `x/gnovm` evaluates at query time to produce the displayed metadata. Stored state never changes. Rules: the renderer is a pure `p/` package (no persistent state, cannot import realms; `private` packages are refused); its path and source hash are fixed at class creation; its chain-state inputs are read-only native bindings added to the gnovm module (`github.com/sparkdream/gnovm`), versioned and append-only; rendered output passes the metadata rules like stored metadata; and a render that panics or runs out of gas falls back to stored metadata. Gno refuses to redeploy a public package path, so the rule a collector reads at purchase is the rule that runs. `expected_metadata_hash` still pins stored metadata only, so clients show the renderer path and hash beside the token.
 - **Blind mints with reveal.** Metadata is committed by hash at mint and revealed later, so early minters cannot pick rare items. The reveal must match the commitment, and an unrevealed token past a deadline becomes burnable by the holder with a full refund of what they paid.
 - **Generative tokens.** Art derived from a seed fixed at mint. A seed from block data can be predicted or ground by minters and validators, so a fair seed needs commit-reveal; there is no oracle randomness (no oracles).
 
@@ -1940,7 +1917,7 @@ Candidate extensions, grouped by what they change. Every one must keep the §1.1
 
 - **Locked royalty splits.** Royalty splits ship at launch (§3.2, §7.7), but the class owner can re-split at any time, so a collaborator's share is only as safe as the owner's word. A one-way class flag could freeze the split, the same way `metadata_frozen` freezes content.
 - **Curve and declining-price mints.** `MintPolicy` pricing that follows a bonding curve over supply, or a Dutch auction over time. The curve is fixed when public mint opens.
-- **Partial common ownership (Harberger tokens).** The holder sets a public price, anyone may buy at that price at any time, and the holder pays a periodic tax on it to the community pool, collected through an `x/session` RecurringPull. Missing a payment opens the token to purchase at a falling price. It discourages hoarding of shared assets and funds the commons. Needs care around forced sales of soulbound or hidden tokens (both excluded) and around the market circuit breaker.
+- **Partial common ownership (Harberger tokens).** The holder sets a public price, anyone may buy at that price at any time, and the holder pays a periodic tax on it to the community pool, collected through an `x/session` RecurringPull. Missing a payment opens the token to purchase at a falling price. It discourages hoarding of shared assets and funds the commons. Needs care around forced sales of soulbound tokens (excluded) and around the market circuit breaker.
 
 **Attestation and impact**
 
@@ -1973,6 +1950,7 @@ None of §16.1 has to ship at launch. Each item can arrive in its own chain upgr
 | 4. Locks and market — **shipped** (§5.9–5.11, §7.22–7.24) | Rentals → nesting; Harberger tokens | `RENTED` and `NESTED` locks, a contents-hash pin on `MsgBuy` and `MsgAcceptRental`, x/session RecurringPull, forced sales |
 | Any time — **shipped** (§7.26, §7.16) | `NEITHER` burn mode; renderer chain-state bindings | `NEITHER` burns the deposit as a fee. Renderer state v1 passes the token's own fields and its owner's x/rep standing as a versioned `RenderState` argument; v2 adds the current x/season season, the owner's season standing and the token's nested contents, so no native gnovm binding was needed |
 | Market follow-ups — **shipped** (§3.16, §5.8, §5.13, §7.27) | Escrowed offers (token and collection) and English auctions; `MsgUpdateUnitListing` | An `AUCTION` lock, module-held escrow settled through §7.7 |
+| Inscriptions — **shipped** (§3.17, §5.14, §7.28) | On-chain PNG and JPEG files named by `inscription:<id>` | New store prefixes and one message; the x/artifact v2 migration sets the five new params. No existing class or token changes: a uri names an inscription only when its owner writes one |
 
 Fixed dependencies: blind mints before generative tokens, schedules before renderers, semi-fungible tokens before impact certificates, rentals before nesting.
 
@@ -1982,16 +1960,20 @@ Fixed dependencies: blind mints before generative tokens, schedules before rende
 
 | Path | Contents |
 |------|----------|
-| `proto/sparkdream/artifact/v1/{class,token,market,moderation,params,genesis,tx,query}.proto` | State, messages, queries |
+| `proto/sparkdream/artifact/v1/{types,params,genesis,tx,query}.proto` | State, messages, queries |
 | `x/artifact/keeper/move.go` | `moveToken` / `createToken` (§7.1) |
 | `x/artifact/keeper/settlement.go` | §7.7 |
 | `x/artifact/keeper/receive_policy.go` | §7.6 |
-| `x/artifact/keeper/moderation.go` | Hide lifecycle, drain queues, jury callback (§7.11) |
+| `x/artifact/keeper/migrations.go` | v1 → v2: inscription params, `MigrateRemoveModeration` (§7.11) |
+| `x/artifact/keeper/inscriptions.go`, `msg_server_inscribe.go`, `types/inscription.go`, `invariants_inscriptions.go` | Inscriptions: validation, fee, quota, `checkInscriptionRef`, invariant (§7.28, §13 item 17) |
+| `x/artifact/keeper/takedown.go` | A node's own inscription takedown list, read only by `Query/InscriptionBody` (§7.28) |
+| `x/artifact/client/cli/tx.go` | Hand-written `tx artifact inscribe [file]` |
+| `x/artifact/types/retired_msgs_test.go` | Guard: the retired moderation messages have no Msg service method and stay registered (§5.5) |
 | `x/artifact/keeper/endblock.go` | §7.12, plus `expireTokens` (§7.19) and `drainReleaseQueues` (§7.15) |
 | `x/artifact/keeper/mint_common.go` | `mintOne`, shared by `MsgMint` and `MsgIssue` (§5.2) |
 | `x/artifact/keeper/display.go` | Query-time display and renderer evaluation (§7.16, §7.17) |
 | `x/artifact/keeper/editions.go`, `crafting.go`, `rentals.go`, `nesting.go`, `harberger.go` | Waves 3–4 (§7.20–7.25) |
-| `x/artifact/keeper/invariants_wave34.go` | §13 items 13–17 |
+| `x/artifact/keeper/invariants_wave34.go` | §13 items 12–16 |
 | `x/artifact/types/wave34.go`, `render_state.go`, `render_state_v2.go` | Harberger math, impact claims, reward accrual, contents hash, renderer state v1 and v2 |
 | `x/artifact/keeper/offers.go` | Offer and auction escrow, `MinNextBid`, settlement (§7.27) |
 | `app/artifact_session_adapter.go` | `SessionKeeper` adapter over x/session (Harberger taxes) |
@@ -2004,7 +1986,7 @@ Fixed dependencies: blind mints before generative tokens, schedules before rende
 | `x/artifact/types/params.go` | Hard bounds (§3.13) |
 | `x/artifact/types/amino_name_test.go` | Service-walking amino guard |
 | `x/commons/keeper/keeper_helpers.go` | New `IsCouncilBodyPolicy` |
-| `x/rep/types/role_activity_kinds.go` | New `artifact_hide`, `artifact_appeal_filed` kinds |
+| `x/rep/types/role_activity_kinds.go` | Retired `artifact_hide`, `artifact_appeal_filed` kinds, kept for existing counters (§7.11) |
 | `test/artifact/` | E2E scripts |
 
 Scaffolded with `ignite scaffold module artifact --dep bank,auth -y` and `ignite scaffold message <name> ... --module artifact --signer <signer> -y`. Then late-wire `RepKeeper`, `CommonsKeeper`, `IdentityKeeper` and the distribution adapter in `app.go`.

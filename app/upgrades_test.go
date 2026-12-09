@@ -12,9 +12,11 @@ import (
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
 	"github.com/stretchr/testify/require"
 
 	"sparkdream/app/upgrades"
+	artifacttypes "sparkdream/x/artifact/types"
 	blogkeeper "sparkdream/x/blog/keeper"
 	blogtypes "sparkdream/x/blog/types"
 	collecttypes "sparkdream/x/collect/types"
@@ -322,9 +324,11 @@ func TestUpgradeGrantsTreasuryStakingMsgs(t *testing.T) {
 		require.Subset(t, perms.AllowedMessages, commonskeeper.TreasuryStakingMsgs, name)
 		require.NotContains(t, perms.AllowedMessages, raw, name)
 	}
+	// The HR committee gets no staking message. RunMigrations goes on to
+	// v7, which gives every council and committee the artifact issuer ones.
 	perms, err := app.CommonsKeeper.PolicyPermissions.Get(ctx, policyOf(hr))
 	require.NoError(t, err)
-	require.Equal(t, []string{held}, perms.AllowedMessages)
+	require.Equal(t, append([]string{held}, commonskeeper.ArtifactIssuerMsgs...), perms.AllowedMessages)
 
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
@@ -413,14 +417,19 @@ func TestUpgradeGrantsServiceControllerMessages(t *testing.T) {
 		if slices.Contains(commonskeeper.ProjectManagementBodies, grant.Group) {
 			want = append(want, commonskeeper.ProjectManagementMsgs...)
 		}
+		// ...and to v7, which gives every council and committee the
+		// artifact issuer messages.
+		if slices.Contains(commonskeeper.ArtifactIssuerBodies, grant.Group) {
+			want = append(want, commonskeeper.ArtifactIssuerMsgs...)
+		}
 		require.Equal(t, want, perms.AllowedMessages, grant.Group)
 	}
 
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
 	// The handler runs every migration up to the binary's version, the
-	// later v5 -> v6 one included.
-	require.Equal(t, uint64(6), after[commonstypes.ModuleName])
+	// later v5 -> v6 and v6 -> v7 ones included.
+	require.Equal(t, uint64(7), after[commonstypes.ModuleName])
 }
 
 // forum-category-index on a chain whose role-owning modules are still at v1
@@ -1107,7 +1116,7 @@ func TestUpgradeRetiresNameDisplayName(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), after[nametypes.ModuleName])
 	require.Equal(t, uint64(2), after[vaulttypes.ModuleName])
-	require.Equal(t, uint64(6), after[commonstypes.ModuleName])
+	require.Equal(t, uint64(7), after[commonstypes.ModuleName])
 	require.Equal(t, uint64(3), after[sessiontypes.ModuleName])
 
 	// Records that say something stay, re-encoded without field 4.
@@ -1145,4 +1154,132 @@ func TestUpgradeRetiresNameDisplayName(t *testing.T) {
 	// The retired message is unknown to this binary.
 	_, err = app.InterfaceRegistry().Resolve(retired)
 	require.Error(t, err)
+}
+
+// artifact-inscriptions on a chain whose x/artifact is still at v1 sets the
+// five inscription params, which are new and decode as unset on a running
+// network: unset, the size cap and the per-byte fee are zero and the params
+// no longer validate, so no later params update could pass.
+func TestUpgradeSetsInscriptionParams(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
+		WithHeaderInfo(header.Info{Height: 10})
+
+	params := artifacttypes.DefaultParams()
+	params.InscriptionMinTrustLevel = 0
+	params.MaxInscriptionBytes = 0
+	params.MaxInscriptionsPerDay = 0
+	params.InscriptionFeePerByte = math.Int{}
+	params.InscriptionsEnabled = false
+	// A value a network changed must survive the migration.
+	params.MaxBatchSize = artifacttypes.DefaultParams().MaxBatchSize - 1
+	require.NoError(t, app.ArtifactKeeper.Params.Set(ctx, params))
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[artifacttypes.ModuleName] = 1
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "artifact-inscriptions", Height: 10}))
+
+	got, err := app.ArtifactKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.NoError(t, got.Validate())
+	want := artifacttypes.DefaultParams()
+	require.Equal(t, want.InscriptionMinTrustLevel, got.InscriptionMinTrustLevel)
+	require.Equal(t, want.MaxInscriptionBytes, got.MaxInscriptionBytes)
+	require.Equal(t, want.MaxInscriptionsPerDay, got.MaxInscriptionsPerDay)
+	require.True(t, got.InscriptionFeePerByte.Equal(want.InscriptionFeePerByte))
+	require.True(t, got.InscriptionsEnabled)
+	require.Equal(t, want.MaxBatchSize-1, got.MaxBatchSize)
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), after[artifacttypes.ModuleName])
+}
+
+// artifact-inscriptions also takes moderation out of x/artifact: the hide
+// records and queues a network still holds are deleted, and the two messages
+// that hid content leave every council allowlist (x/commons v7). The three
+// retired message types stay in the interface registry, so a transaction in
+// block history that carries one still decodes, but no handler runs them.
+func TestUpgradeRemovesArtifactModeration(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
+		WithHeaderInfo(header.Info{Height: 10})
+
+	// Moderation state as an older release left it: a hide record and a
+	// class queued for scrubbing.
+	store := ctx.KVStore(app.GetKey(artifacttypes.StoreKey))
+	hr := artifacttypes.HideRecord{Id: 1, TargetKind: artifacttypes.HideTargetKind_HIDE_TARGET_KIND_CLASS, ClassId: 1,
+		CommittedAmount: math.ZeroInt(), Outcome: artifacttypes.HideOutcome_HIDE_OUTCOME_EXPIRED}
+	hrBytes, err := hr.Marshal()
+	require.NoError(t, err)
+	one := []byte{0, 0, 0, 0, 0, 0, 0, 1}
+	store.Set(append(artifacttypes.LegacyHideRecordsKey.Bytes(), one...), hrBytes)
+	store.Set(append(artifacttypes.LegacyClassScrubQueueKey.Bytes(), one...), one)
+	store.Set(append(artifacttypes.LegacyClassCancelQueueKey.Bytes(), one...), one)
+	store.Set(artifacttypes.LegacyHideSeqKey.Bytes(), one)
+
+	const policy, held = "sprkdrm1g5ad4qmzqpfkfzgktx6za005qt2t0v56jy529y", "/sparkdream.artifact.v1.MsgUpdateOperationalParams"
+	require.NoError(t, app.CommonsKeeper.PolicyPermissions.Set(ctx, policy, commonstypes.PolicyPermissions{PolicyAddress: policy,
+		AllowedMessages: append([]string{held}, commonskeeper.RetiredArtifactModerationMsgs...)}))
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[artifacttypes.ModuleName] = 1
+	vm[commonstypes.ModuleName] = 6
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "artifact-inscriptions", Height: 10}))
+
+	for _, prefix := range [][]byte{
+		artifacttypes.LegacyHideRecordsKey.Bytes(), artifacttypes.LegacyClassScrubQueueKey.Bytes(),
+		artifacttypes.LegacyClassCancelQueueKey.Bytes(),
+	} {
+		require.False(t, store.Has(append(append([]byte{}, prefix...), one...)), "prefix %v", prefix)
+	}
+	require.False(t, store.Has(artifacttypes.LegacyHideSeqKey.Bytes()))
+
+	perms, err := app.CommonsKeeper.PolicyPermissions.Get(ctx, policy)
+	require.NoError(t, err)
+	require.Equal(t, []string{held}, perms.AllowedMessages)
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), after[artifacttypes.ModuleName])
+	require.Equal(t, uint64(7), after[commonstypes.ModuleName])
+
+	// The retired messages decode and have no handler.
+	for _, url := range []string{"/sparkdream.artifact.v1.MsgHideContent", "/sparkdream.artifact.v1.MsgUnhideContent", "/sparkdream.artifact.v1.MsgAppealHide"} {
+		msg, err := app.InterfaceRegistry().Resolve(url)
+		require.NoError(t, err, url)
+		require.Nil(t, app.MsgServiceRouter().Handler(msg), url)
+	}
+}
+
+// The same upgrade closes an appeal of an artifact hide that is still open
+// in x/rep: the hide it contested is gone, so the appellant gets the whole
+// bond back instead of risking half of it on a verdict or a timeout.
+func TestUpgradeRefundsOpenArtifactHideAppeals(t *testing.T) {
+	app, ctx := newAppFromDefaultGenesis(t)
+
+	// An appeal of an artifact hide still open in x/rep, its bond in escrow.
+	appellant := sdk.AccAddress([]byte("appellant_phoenix___"))
+	bond := sdk.NewCoins(sdk.NewInt64Coin(app.RepKeeper.BondDenom(ctx), 5_000_000))
+	require.NoError(t, app.BankKeeper.MintCoins(ctx, minttypes.ModuleName, bond))
+	require.NoError(t, app.BankKeeper.SendCoinsFromModuleToAccount(ctx, minttypes.ModuleName, repkeeper.AppealBondEscrowAddress(), bond))
+	require.NoError(t, app.RepKeeper.SetGovActionAppeal(ctx, reptypes.GovActionAppeal{Id: 900, Appellant: appellant.String(),
+		ActionType: reptypes.GovActionType_GOV_ACTION_TYPE_ARTIFACT_HIDE, ActionTarget: "1", AppealBond: bond[0].Amount.String(),
+		Deadline: 1_000_000, Status: reptypes.GovAppealStatus_GOV_APPEAL_STATUS_PENDING}))
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[artifacttypes.ModuleName] = 1
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "artifact-inscriptions", Height: ctx.BlockHeight()}))
+
+	// The open appeal is closed with the whole bond back to the appellant.
+	appeal, err := app.RepKeeper.GovActionAppeal.Get(ctx, 900)
+	require.NoError(t, err)
+	require.Equal(t, reptypes.GovAppealStatus_GOV_APPEAL_STATUS_OVERTURNED, appeal.Status)
+	require.Equal(t, bond, app.BankKeeper.GetAllBalances(ctx, appellant))
+	pending, err := app.RepKeeper.PendingGovActionAppeals.Has(ctx, collections.Join(int64(1_000_000), uint64(900)))
+	require.NoError(t, err)
+	require.False(t, pending)
 }

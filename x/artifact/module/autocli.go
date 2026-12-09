@@ -43,8 +43,6 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "Outbox", Use: "outbox [address]", Short: "List an address's open outgoing items", PositionalArgs: pos("address")},
 				{RpcMethod: "ReceivePolicy", Use: "receive-policy [address]", Short: "Show an address's effective receive policy", PositionalArgs: pos("address")},
 				{RpcMethod: "PendingClassOwner", Use: "pending-class-owner [class-id]", Short: "Show a class's open handover proposal", PositionalArgs: pos("class_id")},
-				{RpcMethod: "HideRecord", Use: "hide-record [hide-id]", Short: "Show a hide record", PositionalArgs: pos("hide_id")},
-				{RpcMethod: "HideRecordsByTarget", Use: "hide-records-by-target [class-id] [token-id]", Short: "List hide records for a class (token-id 0) or token", PositionalArgs: pos("class_id", "token_id")},
 				{RpcMethod: "PublicMintQuote", Use: "public-mint-quote [class-id] [buyer] [quantity]", Short: "Price a public mint", PositionalArgs: pos("class_id", "buyer", "quantity")},
 				{RpcMethod: "MediaProposals", Use: "media-proposals [class-id] [token-id]", Short: "List a token's open media proposals", PositionalArgs: pos("class_id", "token_id")},
 				{RpcMethod: "Edition", Use: "edition [class-id] [edition-id]", Short: "Show an edition", PositionalArgs: pos("class_id", "edition_id")},
@@ -76,6 +74,36 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					RpcMethod: "NextClassId",
 					Use:       "next-class-id",
 					Short:     "The id the next created class will get",
+				},
+				{
+					RpcMethod:      "Inscription",
+					Use:            "inscription [id]",
+					Short:          "Show an inscription record (not its bytes)",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "id"}},
+				},
+				{
+					RpcMethod:      "InscriptionBody",
+					Use:            "inscription-body [id]",
+					Short:          "The bytes of an inscription (base64); withheld if this node's operator does not serve the file",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "id"}},
+				},
+				{
+					RpcMethod:      "InscriptionByHash",
+					Use:            "inscription-by-hash [hash]",
+					Short:          "Find the inscription of a file by its lowercase hex SHA-256",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "hash"}},
+				},
+				{
+					RpcMethod:      "InscriptionsByInscriber",
+					Use:            "inscriptions-by-inscriber [inscriber]",
+					Short:          "List an address's inscriptions",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "inscriber"}},
+				},
+				{
+					RpcMethod:      "Inscriptions",
+					Use:            "inscriptions",
+					Short:          "List every inscription record",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{},
 				},
 			},
 		},
@@ -113,9 +141,6 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "UpdateListing", Use: "update-listing [class-id] [token-id] [price] [duration-seconds]", Short: "Change a listing's price or duration", PositionalArgs: pos("class_id", "token_id", "price", "duration")},
 				{RpcMethod: "Delist", Use: "delist [class-id] [token-id]", Short: "Cancel a listing", PositionalArgs: pos("class_id", "token_id")},
 				{RpcMethod: "Buy", Use: "buy [class-id] [token-id] [expected-price] [expected-nonce]", Short: "Buy a listed token (--expected-metadata-hash to pin content)", PositionalArgs: pos("class_id", "token_id", "expected_price", "expected_nonce")},
-				{RpcMethod: "HideContent", Use: "hide-content [target-kind] [class-id] [token-id] [reason]", Short: "Hide a class or token (sentinel or council)", PositionalArgs: pos("target_kind", "class_id", "token_id", "reason")},
-				{RpcMethod: "UnhideContent", Use: "unhide-content [hide-id]", Short: "Reverse a hide before appeal", PositionalArgs: pos("hide_id")},
-				{RpcMethod: "AppealHide", Use: "appeal-hide [hide-id]", Short: "Appeal a hide through the x/rep jury (holder or class owner; --reason)", PositionalArgs: pos("hide_id")},
 				{RpcMethod: "UpdateOperationalParams", Use: "update-operational-params", Short: "Update operational params (--operational-params JSON, all fields)"},
 				{RpcMethod: "Issue", Use: "issue [class-id] [accepted-content-license]", Short: "Issue one metadata to many recipients (--recipients, --metadata JSON)", Long: commontypes.ContentLicenseNotice, PositionalArgs: pos("class_id", "accepted_content_license")},
 				{RpcMethod: "Renew", Use: "renew [class-id] [token-id]", Short: "Extend an expiring token by the class term (holder: --max-price)", PositionalArgs: pos("class_id", "token_id")},
@@ -157,6 +182,10 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{RpcMethod: "SettleAuction", Use: "settle-auction [auction-id]", Short: "Settle an ended auction", PositionalArgs: pos("auction_id")},
 				{RpcMethod: "CancelAuction", Use: "cancel-auction [auction-id]", Short: "Withdraw an auction nobody has bid on", PositionalArgs: pos("auction_id")},
 				// this line is used by ignite scaffolding # autocli/tx
+				// Inscribe has a hand-written command that reads the file
+				// (x/artifact/client/cli): autocli would take the bytes as
+				// an argument.
+				{RpcMethod: "Inscribe", Skip: true},
 			},
 		},
 	}

@@ -27,8 +27,6 @@ const (
 	MaxExpirationsPerBlock   uint32 = 1000
 	MinBatchSize             uint32 = 1
 	MaxBatchSizeCeiling      uint32 = 100
-	MinHidesPerSentinelDay   uint32 = 1
-	MaxHidesPerSentinelDay   uint32 = 500
 	HardMaxNameLength        uint32 = 256
 	HardMaxSymbolLength      uint32 = 32
 	HardMaxDescriptionLength uint32 = 8192
@@ -46,10 +44,11 @@ const (
 	HardMaxNestedTokens      uint32 = 100
 	HardMaxCraftRecipes      uint32 = 50
 	HardMaxOffersPerBidder   uint32 = 500
-	// RevokeReasonMaxLength bounds MsgRevoke.reason; HideReasonMaxLength bounds
-	// MsgHideContent.reason_text.
-	RevokeReasonMaxLength = 256
-	HideReasonMaxLength   = 1024
+	// Inscriptions: the size cap stays far below the 1 MiB tx limit.
+	MinMaxInscriptionBytes   uint32 = 1024
+	HardMaxInscriptionBytes  uint32 = 256 * 1024
+	HardMaxInscriptionsDaily uint32 = 1000
+	RevokeReasonMaxLength           = 256
 )
 
 var (
@@ -59,13 +58,18 @@ var (
 	MaxTokenDeposit     = spark(100)
 	MinInboxFee         = oneSpark.QuoRaw(1000) // 0.001 SPARK
 	MaxInboxFee         = spark(10)
-	// MaxSentinelCommitDream bounds the DREAM reserved per hide.
-	MaxSentinelCommitDream = spark(100_000)
+	// Inscription fee, in uspark per byte: never free, so on-chain bytes
+	// always cost the inscriber.
+	MinInscriptionFeePerByte = math.NewInt(10)
+	MaxInscriptionFeePerByte = math.NewInt(100_000)
 )
 
 // forbiddenURISchemes may never appear in allowed_uri_schemes.
 var forbiddenURISchemes = map[string]bool{
 	"data": true, "javascript": true, "file": true, "blob": true, "http": true, "vbscript": true,
+	// Compiled: "inscription:<id>" is always accepted (ValidateURI) and no
+	// other form of the scheme ever is.
+	InscriptionURIScheme: true,
 }
 
 // NewParams creates a new Params instance.
@@ -105,11 +109,6 @@ func DefaultParams() Params {
 		MarketEnabled:          true,
 		PublicMintEnabled:      true,
 
-		MaxHidesPerSentinelPerDay:  50,
-		SentinelUnhideWindowBlocks: defaultUnhideWindowBlocks(),
-		HideExpiryBlocks:           defaultHideExpiryBlocks(),
-		SentinelHideCommitDream:    spark(100),
-
 		MaxIssueBatchSize:         200,
 		MaxScheduleStages:         8,
 		MaxMediaProposalsPerToken: 5,
@@ -122,27 +121,35 @@ func DefaultParams() Params {
 		MaxCraftRecipesPerClass: 10,
 		MaxOffersPerBidder:      50,
 		AuctionExtension:        defaultAuctionExtension(),
+
+		InscriptionMinTrustLevel: 1, // TRUST_LEVEL_PROVISIONAL
+		MaxInscriptionBytes:      64 * 1024,
+		MaxInscriptionsPerDay:    10,
+		InscriptionFeePerByte:    DefaultInscriptionFeePerByte(),
+		InscriptionsEnabled:      true,
 	}
 }
+
+// DefaultInscriptionFeePerByte is 100 uspark per byte: a 10 KiB avatar burns
+// about 1 SPARK, a full 64 KiB inscription about 6.5 SPARK.
+func DefaultInscriptionFeePerByte() math.Int { return math.NewInt(100) }
 
 // OperationalParams extracts the operational subset.
 func (p Params) OperationalParams() ArtifactOperationalParams {
 	return ArtifactOperationalParams{
-		ClassCreationFee:           p.ClassCreationFee,
-		TokenDeposit:               p.TokenDeposit,
-		InboxFee:                   p.InboxFee,
-		PendingTtl:                 p.PendingTtl,
-		MaxListingDuration:         p.MaxListingDuration,
-		MaxPendingPerPair:          p.MaxPendingPerPair,
-		MaxInboxPerRecipient:       p.MaxInboxPerRecipient,
-		MaxExpirationsPerBlock:     p.MaxExpirationsPerBlock,
-		MarketEnabled:              p.MarketEnabled,
-		PublicMintEnabled:          p.PublicMintEnabled,
-		MaxHidesPerSentinelPerDay:  p.MaxHidesPerSentinelPerDay,
-		SentinelUnhideWindowBlocks: p.SentinelUnhideWindowBlocks,
-		HideExpiryBlocks:           p.HideExpiryBlocks,
-		SentinelHideCommitDream:    p.SentinelHideCommitDream,
-		RenderersEnabled:           p.RenderersEnabled,
+		ClassCreationFee:       p.ClassCreationFee,
+		TokenDeposit:           p.TokenDeposit,
+		InboxFee:               p.InboxFee,
+		PendingTtl:             p.PendingTtl,
+		MaxListingDuration:     p.MaxListingDuration,
+		MaxPendingPerPair:      p.MaxPendingPerPair,
+		MaxInboxPerRecipient:   p.MaxInboxPerRecipient,
+		MaxExpirationsPerBlock: p.MaxExpirationsPerBlock,
+		MarketEnabled:          p.MarketEnabled,
+		PublicMintEnabled:      p.PublicMintEnabled,
+		RenderersEnabled:       p.RenderersEnabled,
+		InscriptionFeePerByte:  p.InscriptionFeePerByte,
+		InscriptionsEnabled:    p.InscriptionsEnabled,
 	}
 }
 
@@ -159,11 +166,9 @@ func (p Params) ApplyOperationalParams(op ArtifactOperationalParams) Params {
 	p.MaxExpirationsPerBlock = op.MaxExpirationsPerBlock
 	p.MarketEnabled = op.MarketEnabled
 	p.PublicMintEnabled = op.PublicMintEnabled
-	p.MaxHidesPerSentinelPerDay = op.MaxHidesPerSentinelPerDay
-	p.SentinelUnhideWindowBlocks = op.SentinelUnhideWindowBlocks
-	p.HideExpiryBlocks = op.HideExpiryBlocks
-	p.SentinelHideCommitDream = op.SentinelHideCommitDream
 	p.RenderersEnabled = op.RenderersEnabled
+	p.InscriptionFeePerByte = op.InscriptionFeePerByte
+	p.InscriptionsEnabled = op.InscriptionsEnabled
 	return p
 }
 
@@ -202,10 +207,7 @@ func (op ArtifactOperationalParams) Validate() error {
 		checkU32("max_pending_per_pair", op.MaxPendingPerPair, MinPendingPerPair, MaxPendingPerPairCeiling),
 		checkU32("max_inbox_per_recipient", op.MaxInboxPerRecipient, MinInboxPerRecipient, MaxInboxPerRecipientCap),
 		checkU32("max_expirations_per_block", op.MaxExpirationsPerBlock, MinExpirationsPerBlock, MaxExpirationsPerBlock),
-		checkU32("max_hides_per_sentinel_per_day", op.MaxHidesPerSentinelPerDay, MinHidesPerSentinelDay, MaxHidesPerSentinelDay),
-		checkI64("sentinel_unhide_window_blocks", op.SentinelUnhideWindowBlocks, 1, MaxModerationBlocks),
-		checkI64("hide_expiry_blocks", op.HideExpiryBlocks, MinModerationBlocks, MaxModerationBlocks),
-		checkInt("sentinel_hide_commit_dream", op.SentinelHideCommitDream, math.ZeroInt(), MaxSentinelCommitDream),
+		checkInt("inscription_fee_per_byte", op.InscriptionFeePerByte, MinInscriptionFeePerByte, MaxInscriptionFeePerByte),
 	}
 	for _, err := range checks {
 		if err != nil {
@@ -254,6 +256,9 @@ func (p Params) Validate() error {
 		checkU32("max_craft_recipes_per_class", p.MaxCraftRecipesPerClass, 0, HardMaxCraftRecipes),
 		checkU32("max_offers_per_bidder", p.MaxOffersPerBidder, 1, HardMaxOffersPerBidder),
 		checkI64("auction_extension", p.AuctionExtension, MinAuctionExtension, MaxAuctionExtension),
+		checkU32("inscription_min_trust_level", p.InscriptionMinTrustLevel, 0, HardMaxTrustLevel),
+		checkU32("max_inscription_bytes", p.MaxInscriptionBytes, MinMaxInscriptionBytes, HardMaxInscriptionBytes),
+		checkU32("max_inscriptions_per_day", p.MaxInscriptionsPerDay, 1, HardMaxInscriptionsDaily),
 	}
 	for _, err := range limits {
 		if err != nil {

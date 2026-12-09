@@ -178,7 +178,7 @@ type ArtifactKeeper interface {
 	// seconds) of a visible impact certificate (SEA-30).
 	ImpactCertificateInfo(ctx context.Context, classID, editionID uint64) (creator string, createdAt int64, ok bool)
 	// AvatarToken returns the owner of a token a profile may show as an
-	// avatar: a visible token of a visible single-token class.
+	// avatar: a token of a single-token class.
 	AvatarToken(ctx context.Context, classID, tokenID uint64) (owner string, ok bool)
 }
 

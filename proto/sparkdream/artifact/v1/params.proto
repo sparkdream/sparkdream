@@ -8,8 +8,8 @@ import "sparkdream/artifact/v1/types.proto";
 
 option go_package = "sparkdream/x/artifact/types";
 
-// Params defines the parameters for the module. Fields 16-29 are the
-// operational subset (ArtifactOperationalParams). Every field is clamped by
+// Params defines the parameters for the module. Fields 16-25, 34, 44
+// and 45 are the operational subset (ArtifactOperationalParams). Every field is clamped by
 // the compiled hard bounds in x/artifact/types/params.go.
 message Params {
   option (amino.name) = "sparkdream/x/artifact/Params";
@@ -66,16 +66,9 @@ message Params {
   bool market_enabled = 24;
   bool public_mint_enabled = 25;
 
-  // --- Moderation (operational; block heights) ---
-  uint32 max_hides_per_sentinel_per_day = 26;
-  int64 sentinel_unhide_window_blocks = 27;
-  int64 hide_expiry_blocks = 28;
-  // DREAM reserved on the sentinel bond per hide.
-  string sentinel_hide_commit_dream = 29 [
-    (cosmos_proto.scalar) = "cosmos.Int",
-    (gogoproto.customtype) = "cosmossdk.io/math.Int",
-    (gogoproto.nullable) = false
-  ];
+  // 26-29 were the sentinel hide params; x/artifact has no moderation.
+  reserved 26, 27, 28, 29;
+  reserved "max_hides_per_sentinel_per_day", "sentinel_unhide_window_blocks", "hide_expiry_blocks", "sentinel_hide_commit_dream";
 
   // Recipients per MsgIssue.
   uint32 max_issue_batch_size = 30;
@@ -101,6 +94,23 @@ message Params {
   uint32 max_offers_per_bidder = 39;
   // Seconds a late bid pushes an auction's end out to (anti-sniping).
   int64 auction_extension = 40;
+
+  // --- Inscriptions (docs/x-artifact-spec.md §7.28) ---
+  // Minimum x/rep trust level (TrustLevel enum value) to inscribe
+  // (governance).
+  uint32 inscription_min_trust_level = 41;
+  // Largest inscription, in bytes (governance).
+  uint32 max_inscription_bytes = 42;
+  // Inscriptions one address may make per day (governance).
+  uint32 max_inscriptions_per_day = 43;
+  // uspark burned per inscribed byte (operational).
+  string inscription_fee_per_byte = 44 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+  // MsgInscribe switch (operational).
+  bool inscriptions_enabled = 45;
 }
 
 // ArtifactOperationalParams is the subset of Params the Commons Operations
@@ -129,13 +139,14 @@ message ArtifactOperationalParams {
   uint32 max_expirations_per_block = 8;
   bool market_enabled = 9;
   bool public_mint_enabled = 10;
-  uint32 max_hides_per_sentinel_per_day = 11;
-  int64 sentinel_unhide_window_blocks = 12;
-  int64 hide_expiry_blocks = 13;
-  string sentinel_hide_commit_dream = 14 [
+  // 11-14 were the sentinel hide params; x/artifact has no moderation.
+  reserved 11, 12, 13, 14;
+  reserved "max_hides_per_sentinel_per_day", "sentinel_unhide_window_blocks", "hide_expiry_blocks", "sentinel_hide_commit_dream";
+  bool renderers_enabled = 15;
+  string inscription_fee_per_byte = 16 [
     (cosmos_proto.scalar) = "cosmos.Int",
     (gogoproto.customtype) = "cosmossdk.io/math.Int",
     (gogoproto.nullable) = false
   ];
-  bool renderers_enabled = 15;
+  bool inscriptions_enabled = 17;
 }

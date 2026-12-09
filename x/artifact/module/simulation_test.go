@@ -42,7 +42,7 @@ func TestWeightedOperations(t *testing.T) {
 		Cdc:       encCfg.Codec,
 		TxConfig:  encCfg.TxConfig,
 	})
-	require.Len(t, ops, 50)
+	require.Len(t, ops, 51)
 	for _, op := range ops {
 		require.Positive(t, op.Weight())
 	}

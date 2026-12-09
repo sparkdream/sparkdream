@@ -15,8 +15,7 @@ func (k msgServer) SetDisplayedMedia(ctx context.Context, msg *types.MsgSetDispl
 	if _, err := k.decodeAddr("owner", msg.Owner); err != nil {
 		return nil, err
 	}
-	c, err := k.getClass(ctx, msg.ClassId)
-	if err != nil {
+	if _, err := k.getClass(ctx, msg.ClassId); err != nil {
 		return nil, err
 	}
 	t, err := k.getToken(ctx, msg.ClassId, msg.TokenId)
@@ -25,9 +24,6 @@ func (k msgServer) SetDisplayedMedia(ctx context.Context, msg *types.MsgSetDispl
 	}
 	if !k.canActAs(ctx, msg.Owner, t.Owner) {
 		return nil, types.ErrNotTokenOwner
-	}
-	if isTargetHidden(c, t) {
-		return nil, types.ErrContentHidden
 	}
 	if int(msg.Version) > len(t.MediaVersions) {
 		return nil, errorsmod.Wrapf(types.ErrInvalidMediaVersion, "token has %d versions", len(t.MediaVersions))

@@ -19,19 +19,10 @@ func (k msgServer) DeleteClass(ctx context.Context, msg *types.MsgDeleteClass) (
 	if c.Supply != 0 || c.ReservedSupply != 0 {
 		return nil, types.ErrClassNotEmpty
 	}
-	if has, _ := k.HideByTarget.Has(ctx, targetKey(c.Id, 0)); has {
-		return nil, types.ErrContentHidden
-	}
 	if err := k.clearPendingOwner(ctx, c.Id); err != nil {
 		return nil, err
 	}
 	if err := k.PublicMintCount.Clear(ctx, collections.NewPrefixedPairRange[uint64, string](c.Id)); err != nil {
-		return nil, err
-	}
-	if err := k.ClassCancelQueue.Remove(ctx, c.Id); err != nil {
-		return nil, err
-	}
-	if err := k.ClassScrubQueue.Remove(ctx, c.Id); err != nil {
 		return nil, err
 	}
 	if err := k.ClassReleaseQueue.Remove(ctx, c.Id); err != nil {

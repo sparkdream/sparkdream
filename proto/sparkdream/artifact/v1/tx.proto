@@ -100,15 +100,6 @@ service Msg {
   // Buy purchases a listed token.
   rpc Buy(MsgBuy) returns (MsgBuyResponse);
 
-  // HideContent hides a class or token (sentinel or council).
-  rpc HideContent(MsgHideContent) returns (MsgHideContentResponse);
-
-  // UnhideContent reverses a hide before appeal.
-  rpc UnhideContent(MsgUnhideContent) returns (MsgUnhideContentResponse);
-
-  // AppealHide appeals a hide through the x/rep jury (ARTIFACT_HIDE).
-  rpc AppealHide(MsgAppealHide) returns (MsgAppealHideResponse);
-
   // UpdateOperationalParams updates the operational parameter subset.
   rpc UpdateOperationalParams(MsgUpdateOperationalParams) returns (MsgUpdateOperationalParamsResponse);
 
@@ -234,6 +225,9 @@ service Msg {
 
   // CancelAuction withdraws an auction nobody has bid on.
   rpc CancelAuction(MsgCancelAuction) returns (MsgCancelAuctionResponse);
+
+  // Inscribe stores an image file on chain (§5.14).
+  rpc Inscribe(MsgInscribe) returns (MsgInscribeResponse);
 }
 
 // MsgUpdateParams is the Msg/UpdateParams request type.
@@ -743,7 +737,16 @@ message MsgBuyResponse {
   string proceeds = 3;
 }
 
-// MsgHideContent hides a class or token.
+// Retired messages. x/artifact has no moderation: nothing hides, withholds
+// or deletes a class, a token, an edition or an inscription
+// (docs/x-artifact-spec.md §7.11). MsgHideContent, MsgUnhideContent and
+// MsgAppealHide are no longer in the Msg service, so a transaction carrying
+// one is refused. They stay defined, and registered in the interface
+// registry (types/codec.go), only so that transactions already in block
+// history still decode. Never give them a handler again and never reuse
+// their names.
+
+// MsgHideContent is retired: it hid a class, token or edition.
 message MsgHideContent {
   option (cosmos.msg.v1.signer) = "authority";
   option (amino.name) = "sparkdream/x/artifact/MsgHideContent";
@@ -755,12 +758,12 @@ message MsgHideContent {
   string reason_text = 6;
 }
 
-// MsgHideContentResponse returns the hide record id.
+// MsgHideContentResponse is retired with MsgHideContent.
 message MsgHideContentResponse {
   uint64 hide_id = 1;
 }
 
-// MsgUnhideContent reverses a hide before appeal.
+// MsgUnhideContent is retired: it reversed a hide before appeal.
 message MsgUnhideContent {
   option (cosmos.msg.v1.signer) = "authority";
   option (amino.name) = "sparkdream/x/artifact/MsgUnhideContent";
@@ -768,12 +771,10 @@ message MsgUnhideContent {
   uint64 hide_id = 2;
 }
 
-// MsgUnhideContentResponse is empty.
+// MsgUnhideContentResponse is retired with MsgUnhideContent.
 message MsgUnhideContentResponse {}
 
-// MsgAppealHide appeals a hide. The appeal is opened in x/rep (which charges
-// its standard appeal bond and seats a jury); the verdict comes back through
-// x/rep's ModerationAppealTarget callbacks.
+// MsgAppealHide is retired: it appealed a hide to an x/rep jury.
 message MsgAppealHide {
   option (cosmos.msg.v1.signer) = "appellant";
   option (amino.name) = "sparkdream/x/artifact/MsgAppealHide";
@@ -782,7 +783,7 @@ message MsgAppealHide {
   string reason = 3;
 }
 
-// MsgAppealHideResponse returns the x/rep appeal id.
+// MsgAppealHideResponse is retired with MsgAppealHide.
 message MsgAppealHideResponse {
   uint64 appeal_id = 1;
 }
@@ -1522,3 +1523,30 @@ message MsgCancelAuction {
 
 // MsgCancelAuctionResponse is empty.
 message MsgCancelAuctionResponse {}
+
+// MsgInscribe stores one image file on chain as an immutable Inscription
+// (docs/x-artifact-spec.md §5.14). The per-byte fee is burned.
+message MsgInscribe {
+  option (cosmos.msg.v1.signer) = "creator";
+  option (amino.name) = "sparkdream/x/artifact/MsgInscribe";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // "image/png" or "image/jpeg".
+  string content_type = 2;
+  // The file, inside the storage file profile for content_type.
+  bytes data = 3;
+  // Must be "CC0-1.0" (docs/content-license.md).
+  string accepted_content_license = 4;
+}
+
+// MsgInscribeResponse returns the new inscription.
+message MsgInscribeResponse {
+  uint64 id = 1;
+  // Lowercase hex SHA-256 of the bytes.
+  string hash = 2;
+  // SPARK burned.
+  string fee = 3 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+}

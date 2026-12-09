@@ -26,8 +26,7 @@ func SimulateMsgReveal(
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgReveal{}
 		t, _, ok := randomToken(r, ctx, k, accs, func(c types.Class, t types.Token) bool {
-			return t.Unrevealed && t.Id <= simBlindLeaves && c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE &&
-				t.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE
+			return t.Unrevealed && t.Id <= simBlindLeaves
 		})
 		if !ok {
 			return noop(msg, "no unrevealed token")

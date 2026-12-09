@@ -22,13 +22,13 @@ func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
 	ir.RegisterRoute(types.ModuleName, "escrow", EscrowInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "flags", FlagsInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "inbox-counters", InboxCounterInvariant(k))
-	ir.RegisterRoute(types.ModuleName, "hide-consistency", HideConsistencyInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "token-expiry-index", TokenExpiryIndexInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "policies", PolicyInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "editions", EditionInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "trees-and-rentals", TreeInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "harberger", HarbergerInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "market-escrow", MarketEscrowInvariant(k))
+	ir.RegisterRoute(types.ModuleName, "inscriptions", InscriptionInvariant(k))
 }
 
 // AllInvariants runs every invariant (tests and simulation).
@@ -36,9 +36,9 @@ func AllInvariants(k Keeper) sdk.Invariant {
 	return func(ctx sdk.Context) (string, bool) {
 		for _, inv := range []sdk.Invariant{
 			OwnerIndexInvariant(k), SupplyInvariant(k), LockInvariant(k), EscrowInvariant(k),
-			FlagsInvariant(k), InboxCounterInvariant(k), HideConsistencyInvariant(k),
+			FlagsInvariant(k), InboxCounterInvariant(k),
 			TokenExpiryIndexInvariant(k), PolicyInvariant(k), EditionInvariant(k), TreeInvariant(k),
-			HarbergerInvariant(k), MarketEscrowInvariant(k),
+			HarbergerInvariant(k), MarketEscrowInvariant(k), InscriptionInvariant(k),
 		} {
 			if msg, broken := inv(ctx); broken {
 				return msg, true
@@ -320,72 +320,6 @@ func (k Keeper) deriveInboxCounters(ctx sdk.Context) (map[[2]string]uint64, map[
 		sdk.UnwrapSDKContext(ctx).Logger().Error("deriveInboxCounters: PendingUnits.Walk failed", "err", err)
 	}
 	return pairs, totals
-}
-
-// HideConsistencyInvariant: every hidden target has an open hide record and
-// every open-record index points at a PENDING record.
-func HideConsistencyInvariant(k Keeper) sdk.Invariant {
-	return func(ctx sdk.Context) (string, bool) {
-		var problems []string
-		if err := k.HideByTarget.Walk(ctx, nil, func(key U64Pair, id uint64) (bool, error) {
-			hr, err := k.HideRecords.Get(ctx, id)
-			if err != nil || hr.Outcome != types.HideOutcome_HIDE_OUTCOME_PENDING {
-				problems = append(problems, fmt.Sprintf("hide index %d/%d -> non-pending record %d", key.K1(), key.K2(), id))
-			}
-			return false, nil
-		}); err != nil {
-			return fmt.Sprintf("HideByTarget.Walk failed: %v", err), true
-		}
-		if err := k.Classes.Walk(ctx, nil, func(id uint64, c types.Class) (bool, error) {
-			if c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-				if has, _ := k.HideByTarget.Has(ctx, targetKey(id, 0)); !has && !hiddenByClosedRecord(ctx, k, id, 0) {
-					problems = append(problems, fmt.Sprintf("class %d hidden without a hide record", id))
-				}
-			}
-			return false, nil
-		}); err != nil {
-			return fmt.Sprintf("Classes.Walk failed: %v", err), true
-		}
-		if err := k.Tokens.Walk(ctx, nil, func(key U64Pair, t types.Token) (bool, error) {
-			if t.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-				if has, _ := k.HideByTarget.Has(ctx, key); !has && !hiddenByClosedRecord(ctx, k, t.ClassId, t.Id) {
-					problems = append(problems, fmt.Sprintf("token %d/%d hidden without a hide record", t.ClassId, t.Id))
-				}
-			}
-			return false, nil
-		}); err != nil {
-			return fmt.Sprintf("Tokens.Walk failed: %v", err), true
-		}
-		if err := k.Editions.Walk(ctx, nil, func(key U64Pair, e types.Edition) (bool, error) {
-			if e.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-				if has, _ := k.HideByTarget.Has(ctx, key); !has && !hiddenByClosedRecord(ctx, k, e.ClassId, e.Id) {
-					problems = append(problems, fmt.Sprintf("edition %d/%d hidden without a hide record", e.ClassId, e.Id))
-				}
-			}
-			return false, nil
-		}); err != nil {
-			return fmt.Sprintf("Editions.Walk failed: %v", err), true
-		}
-		return report("hide-consistency", problems)
-	}
-}
-
-// hiddenByClosedRecord: a target stays HIDDEN after an EXPIRED or
-// UPHELD outcome (scrubbed, not restored).
-func hiddenByClosedRecord(ctx sdk.Context, k Keeper, classID, tokenID uint64) bool {
-	found := false
-	if err := k.HidesByTargetAll.Walk(ctx, collections.NewSuperPrefixedTripleRange[uint64, uint64, uint64](classID, tokenID),
-		func(key collections.Triple[uint64, uint64, uint64]) (bool, error) {
-			hr, err := k.HideRecords.Get(ctx, key.K3())
-			if err == nil && (hr.Outcome == types.HideOutcome_HIDE_OUTCOME_EXPIRED || hr.Outcome == types.HideOutcome_HIDE_OUTCOME_UPHELD) {
-				found = true
-				return true, nil
-			}
-			return false, nil
-		}); err != nil {
-		sdk.UnwrapSDKContext(ctx).Logger().Error("hiddenByClosedRecord: HidesByTargetAll.Walk failed", "err", err)
-	}
-	return found
 }
 
 // TokenExpiryIndexInvariant: every token of an EXPIRY_MODE_BURN class with

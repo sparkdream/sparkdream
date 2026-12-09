@@ -170,13 +170,6 @@ func TestHarbergerGiftsAndExclusions(t *testing.T) {
 		Parent: types.TokenRef{ClassId: other, TokenId: box}})
 	require.ErrorIs(t, err, types.ErrNestNotAllowed)
 
-	// Hidden tokens are never force-sold; the circuit breaker stops it too.
-	_, err = f.msg.HideContent(f.ctx, &types.MsgHideContent{Authority: f.ops.String(), TargetKind: types.HideTargetKind_HIDE_TARGET_KIND_TOKEN,
-		ClassId: classID, TokenId: 1, Reason: 1})
-	require.NoError(t, err)
-	_, err = f.msg.ForceBuy(f.ctx, &types.MsgForceBuy{Buyer: f.dave.String(), ClassId: classID, TokenId: 1, MaxPrice: spark(10)})
-	require.ErrorIs(t, err, types.ErrContentHidden)
-
 	// Without x/session wired, no grant can be named.
 	_, err = f.msg.SetHarbergerPrice(f.ctx, &types.MsgSetHarbergerPrice{Owner: f.carol.String(), ClassId: classID, TokenId: 1,
 		Price: spark(3).Amount, GrantId: 7})

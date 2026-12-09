@@ -36,6 +36,9 @@ func (k msgServer) CreateEdition(ctx context.Context, msg *types.MsgCreateEditio
 	if err := types.ValidateTokenMetadata(msg.Metadata, p); err != nil {
 		return nil, err
 	}
+	if err := k.checkInscriptionRef(ctx, msg.Metadata.Uri, msg.Metadata.UriHash); err != nil {
+		return nil, err
+	}
 	claim, err := k.validateImpactClaim(ctx, msg.Claim, msg.Minter, p)
 	if err != nil {
 		return nil, err
@@ -50,7 +53,6 @@ func (k msgServer) CreateEdition(ctx context.Context, msg *types.MsgCreateEditio
 		Metadata:          msg.Metadata,
 		MetadataFrozen:    tokenFrozen(c),
 		MaxSupply:         msg.MaxSupply,
-		Status:            types.ContentStatus_CONTENT_STATUS_ACTIVE,
 		MediaRulesVersion: commontypes.MediaRulesVersion,
 		CreatedAt:         now(ctx),
 		Claim:             claim,

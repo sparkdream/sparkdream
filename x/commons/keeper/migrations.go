@@ -428,14 +428,102 @@ func (k Keeper) revokeMessage(ctx context.Context, groupName, msg string) error 
 	return k.PolicyPermissions.Set(ctx, group.PolicyAddress, perms)
 }
 
+// RetiredArtifactModerationMsgs are the x/artifact messages a council body
+// could carry in a proposal to hide content or lift a hide. x/artifact has no
+// moderation any more (docs/x-artifact-spec.md §7.11): the messages have no
+// handler, the bootstrap no longer seeds them and MigrateV6ToV7 takes them
+// out of every stored allowlist.
+var RetiredArtifactModerationMsgs = []string{
+	"/sparkdream.artifact.v1.MsgHideContent",
+	"/sparkdream.artifact.v1.MsgUnhideContent",
+}
+
+// ArtifactIssuerMsgs are what a body needs to own an x/artifact class
+// (docs/x-artifact-spec.md §7.14): create and run it, issue and revoke its
+// tokens and editions, and inscribe an image for it. The body pays every
+// fee and deposit from its own policy address.
+var ArtifactIssuerMsgs = []string{
+	"/sparkdream.artifact.v1.MsgCreateClass",
+	"/sparkdream.artifact.v1.MsgMint",
+	"/sparkdream.artifact.v1.MsgRevoke",
+	"/sparkdream.artifact.v1.MsgSetMinters",
+	"/sparkdream.artifact.v1.MsgCloseMinting",
+	"/sparkdream.artifact.v1.MsgCancelOutgoing",
+	"/sparkdream.artifact.v1.MsgIssue",
+	"/sparkdream.artifact.v1.MsgRedeem",
+	"/sparkdream.artifact.v1.MsgRenew",
+	"/sparkdream.artifact.v1.MsgLockRoyalty",
+	"/sparkdream.artifact.v1.MsgReveal",
+	"/sparkdream.artifact.v1.MsgRevealSeed",
+	"/sparkdream.artifact.v1.MsgProposeMedia",
+	"/sparkdream.artifact.v1.MsgCreateEdition",
+	"/sparkdream.artifact.v1.MsgMintUnits",
+	"/sparkdream.artifact.v1.MsgRevokeUnits",
+	"/sparkdream.artifact.v1.MsgFundEdition",
+	"/sparkdream.artifact.v1.MsgInscribe",
+}
+
+// ArtifactIssuerBodies hold ArtifactIssuerMsgs: the three councils and
+// their Operations and Governance Committees, which are the bodies
+// x/artifact accepts as a council body (IsCouncilBodyPolicy). The genesis
+// bootstrap seeds them on a new chain and MigrateV6ToV7 grants them on a
+// running one, where only the two Commons bodies held most of them.
+var ArtifactIssuerBodies = []string{
+	"Commons Council",
+	"Technical Council",
+	"Ecosystem Council",
+	"Commons Operations Committee",
+	"Technical Operations Committee",
+	"Ecosystem Operations Committee",
+	"Commons Governance Committee",
+	"Technical Governance Committee",
+	"Ecosystem Governance Committee",
+}
+
+// MigrateV6ToV7 takes RetiredArtifactModerationMsgs out of every stored
+// allowlist, whichever body holds them: the bootstrap gave them to the
+// Commons Operations Committee and governance could have granted them
+// elsewhere. A proposal that still carries one stays as it is; it decodes
+// (the types are still registered) and fails at execution for want of a
+// handler, like any message the chain cannot route.
+//
+// It then gives every body in ArtifactIssuerBodies ArtifactIssuerMsgs. A
+// body that does not exist is skipped; an entry already there is kept and
+// not added twice.
+func (k Keeper) MigrateV6ToV7(ctx context.Context) error {
+	if err := k.stripAllowedMessages(ctx, func(m string) bool { return slices.Contains(RetiredArtifactModerationMsgs, m) }); err != nil {
+		return err
+	}
+	for _, name := range ArtifactIssuerBodies {
+		group, err := k.Groups.Get(ctx, name)
+		if err != nil {
+			if errors.Is(err, collections.ErrNotFound) {
+				continue
+			}
+			return err
+		}
+		if group.PolicyAddress == "" {
+			continue
+		}
+		if err := k.grantMessages(ctx, group.PolicyAddress, ArtifactIssuerMsgs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // stripForbiddenMessages removes every types.ForbiddenMessages entry from
 // every stored allowlist.
 func (k Keeper) stripForbiddenMessages(ctx context.Context) error {
+	return k.stripAllowedMessages(ctx, func(m string) bool { return types.ForbiddenMessages[m] })
+}
+
+// stripAllowedMessages removes the entries drop names from every stored
+// allowlist.
+func (k Keeper) stripAllowedMessages(ctx context.Context, drop func(string) bool) error {
 	var changed []types.PolicyPermissions
 	if err := k.PolicyPermissions.Walk(ctx, nil, func(_ string, perms types.PolicyPermissions) (bool, error) {
-		kept := slices.DeleteFunc(slices.Clone(perms.AllowedMessages), func(m string) bool {
-			return types.ForbiddenMessages[m]
-		})
+		kept := slices.DeleteFunc(slices.Clone(perms.AllowedMessages), drop)
 		if len(kept) != len(perms.AllowedMessages) {
 			perms.AllowedMessages = kept
 			changed = append(changed, perms)

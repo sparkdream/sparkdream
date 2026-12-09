@@ -19,8 +19,7 @@ func SimulateMsgOfferRental(ak types.AuthKeeper, bk types.BankKeeper, k keeper.K
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgOfferRental{}
 		t, owner, ok := randomToken(r, ctx, k, accs, func(c types.Class, t types.Token) bool {
-			return c.Flags.Transferable && !c.IsHarberger() && t.Lock == types.TokenLock_TOKEN_LOCK_NONE &&
-				c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && t.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE
+			return c.Flags.Transferable && !c.IsHarberger() && t.Lock == types.TokenLock_TOKEN_LOCK_NONE
 		})
 		if !ok {
 			return noop(msg, "no rentable token")

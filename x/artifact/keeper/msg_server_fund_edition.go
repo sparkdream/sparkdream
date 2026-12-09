@@ -30,9 +30,6 @@ func (k msgServer) FundEdition(ctx context.Context, msg *types.MsgFundEdition) (
 	if err != nil {
 		return nil, err
 	}
-	if isEditionHidden(c, e) {
-		return nil, types.ErrContentHidden
-	}
 	if e.Supply == 0 {
 		return nil, types.ErrNoCirculatingUnits
 	}

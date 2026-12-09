@@ -7426,8 +7426,8 @@ at 1 the content is simply not found.
 | Collection | `collect/collection/<id>` | ACTIVE, public, not encrypted | its owner |
 | Project | `rep/project/<id>` | it exists (any status) | its creator and its accepted admins |
 | Initiative | `rep/initiative/<id>` | it exists (any status) | the project's creator and accepted admins, the initiative's creator, its assignee |
-| Artifact class | `artifact/class/<id>` | not hidden | the class owner |
-| Artifact token | `artifact/token/<class>/<token>` | a visible token of a visible single-token class, not nested under hidden content | its current holder |
+| Artifact class | `artifact/class/<id>` | it exists | the class owner |
+| Artifact token | `artifact/token/<class>/<token>` | a token of a single-token class | its current holder |
 | Council proposal | `commons/proposal/<id>` | it exists (any status) | its proposer |
 | Council poll | `commons/poll/<id>` | it exists | the member who opened it |
 | Chain governance proposal | `gov/proposal/<id>` | x/gov still stores it | its proposer |

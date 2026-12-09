@@ -136,6 +136,10 @@ func validateClassContent(name, symbol, description, uri, uriHash, tokenURIBase 
 	if err := types.ValidateURIHash("uri_hash", uriHash); err != nil {
 		return err
 	}
+	// A base is completed with a token id, which an inscription uri is not.
+	if types.IsInscriptionURI(tokenURIBase) {
+		return errorsmod.Wrap(types.ErrInvalidMetadata, "token_uri_base cannot name an inscription")
+	}
 	return types.ValidateURI("token_uri_base", tokenURIBase, p)
 }
 
@@ -209,6 +213,9 @@ func (k msgServer) CreateClass(ctx context.Context, msg *types.MsgCreateClass) (
 		return nil, errorsmod.Wrap(types.ErrInvalidFlags, "soulbound classes cannot carry a royalty")
 	}
 	if err := validateClassContent(msg.Name, msg.Symbol, msg.Description, msg.Uri, msg.UriHash, msg.TokenUriBase, p); err != nil {
+		return nil, err
+	}
+	if err := k.checkInscriptionRef(ctx, msg.Uri, msg.UriHash); err != nil {
 		return nil, err
 	}
 	if err := k.validateMintPolicy(ctx, msg.MintPolicy, msg.Flags); err != nil {
@@ -289,7 +296,6 @@ func (k msgServer) CreateClass(ctx context.Context, msg *types.MsgCreateClass) (
 		PayoutAddress:     payout,
 		RoyaltyBps:        msg.RoyaltyBps,
 		RoyaltyRecipients: royaltyRecipients,
-		Status:            types.ContentStatus_CONTENT_STATUS_ACTIVE,
 		MediaRulesVersion: commontypes.MediaRulesVersion,
 		CreatedAt:         t,
 		UpdatedAt:         t,

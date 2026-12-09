@@ -83,7 +83,6 @@ func (k Keeper) createToken(ctx context.Context, c types.Class, tokenID uint64, 
 		MetadataFrozen:    tokenFrozen(c) && !blind,
 		Lock:              types.TokenLock_TOKEN_LOCK_NONE,
 		Deposit:           deposit,
-		Status:            types.ContentStatus_CONTENT_STATUS_ACTIVE,
 		MediaRulesVersion: commontypes.MediaRulesVersion,
 		MintedAt:          now(ctx),
 		Schedule:          schedule,
@@ -265,7 +264,7 @@ func (k Keeper) saveToken(ctx context.Context, t types.Token) error {
 // holder when paidToHolder is set (issuer revoke, expiry, or a holder burn
 // after the reveal deadline), otherwise released to the class. Any listing
 // and media proposals are removed first; a pending transfer must already be
-// resolved. Resolves an open hide record as TARGET_BURNED.
+// resolved.
 func (k Keeper) destroyToken(ctx context.Context, c *types.Class, t types.Token, refundTo string, paidToHolder bool) error {
 	switch t.Lock {
 	case types.TokenLock_TOKEN_LOCK_LISTED:
@@ -335,7 +334,7 @@ func (k Keeper) destroyToken(ctx context.Context, c *types.Class, t types.Token,
 			return err
 		}
 	}
-	return k.resolveHideOnBurn(ctx, t.ClassId, t.Id)
+	return nil
 }
 
 // clearMediaProposals drops every open media proposal of a token (bounded

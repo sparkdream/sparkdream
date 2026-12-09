@@ -203,7 +203,14 @@ func (w *Worker) poll(ctx context.Context) error {
 		a, extra, err := w.judge(ctx, s, height)
 		queue = append(queue, extra...)
 		if errors.Is(err, contentscan.ErrNoClassifier) {
-			continue // stays unchecked: no clean verdict without a classifier
+			// Stays unchecked: no clean verdict without a classifier. A
+			// classifier only appears with a restart (which forgets this
+			// note), so the media is not fetched again on every poll.
+			if w.skip == nil {
+				w.skip = map[string]time.Time{}
+			}
+			w.skip[s.key()] = w.now().Add(unsupportedRetry)
+			continue
 		}
 		if errors.Is(err, contentscan.ErrUnsupportedMedia) {
 			// Stays unchecked too. The bytes will not become checkable by
@@ -307,6 +314,10 @@ func (w *Worker) judge(ctx context.Context, s subject, height int64) (contentsca
 	switch s.kind {
 	case kindStorage:
 		a, err := w.judgeStorage(ctx, s, a)
+		return a, nil, err
+
+	case kindInscription:
+		a, err := w.judgeInscription(ctx, s, a)
 		return a, nil, err
 
 	case kindBody:

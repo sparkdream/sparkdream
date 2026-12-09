@@ -204,25 +204,6 @@ func (gs GenesisState) Validate() error {
 		seenOwner[po.ClassId] = true
 	}
 
-	openTargets := map[tokenKey]bool{}
-	hideIDs := map[uint64]bool{}
-	for _, hr := range gs.HideRecords {
-		if hr.Id == 0 || hr.Id > gs.HideSeq {
-			return fmt.Errorf("hide id %d outside (0, hide_seq=%d]", hr.Id, gs.HideSeq)
-		}
-		if hideIDs[hr.Id] {
-			return fmt.Errorf("duplicate hide record %d", hr.Id)
-		}
-		hideIDs[hr.Id] = true
-		if hr.Outcome == HideOutcome_HIDE_OUTCOME_PENDING {
-			k := tokenKey{hr.ClassId, hr.TokenId}
-			if openTargets[k] {
-				return fmt.Errorf("two open hide records for %d/%d", hr.ClassId, hr.TokenId)
-			}
-			openTargets[k] = true
-		}
-	}
-
 	seenProposal := map[[3]uint64]bool{}
 	for _, mp := range gs.MediaProposals {
 		if _, ok := tokens[tokenKey{mp.ClassId, mp.TokenId}]; !ok {
@@ -237,7 +218,7 @@ func (gs GenesisState) Validate() error {
 	for _, queue := range []struct {
 		name    string
 		cursors []QueueCursor
-	}{{"release", gs.ClassReleaseQueue}, {"cancel", gs.ClassCancelQueue}, {"scrub", gs.ClassScrubQueue}} {
+	}{{"release", gs.ClassReleaseQueue}} {
 		seenQueue := map[uint64]bool{}
 		for _, q := range queue.cursors {
 			if _, ok := classes[q.ClassId]; !ok || seenQueue[q.ClassId] {
@@ -257,7 +238,73 @@ func (gs GenesisState) Validate() error {
 			return fmt.Errorf("receive policy for %s is UNSPECIFIED", e.Address)
 		}
 	}
+	if err := gs.validateInscriptions(); err != nil {
+		return err
+	}
 	return gs.validateWave34(classes, tokens)
+}
+
+// validateInscriptions checks the inscription records against their bytes:
+// unique ids and hashes, bytes present for every record and for nothing
+// else, and each file still inside the rules it was inscribed under
+// (hash, size, profile). max_inscription_bytes is not applied: governance
+// may have lowered it since.
+func (gs GenesisState) validateInscriptions() error {
+	byID := map[uint64]Inscription{}
+	hashes := map[string]bool{}
+	for _, ins := range gs.Inscriptions {
+		if err := ins.ValidateBasic(); err != nil {
+			return err
+		}
+		if ins.Id > gs.InscriptionSeq {
+			return fmt.Errorf("inscription id %d outside (0, inscription_seq=%d]", ins.Id, gs.InscriptionSeq)
+		}
+		if _, dup := byID[ins.Id]; dup {
+			return fmt.Errorf("duplicate inscription %d", ins.Id)
+		}
+		if hashes[ins.Hash] {
+			return fmt.Errorf("duplicate inscription hash %s", ins.Hash)
+		}
+		if _, _, err := bech32.DecodeAndConvert(ins.Inscriber); err != nil {
+			return fmt.Errorf("inscription %d: inscriber: %w", ins.Id, err)
+		}
+		byID[ins.Id] = ins
+		hashes[ins.Hash] = true
+	}
+	bodies := map[uint64]bool{}
+	for _, b := range gs.InscriptionBodies {
+		ins, ok := byID[b.Id]
+		if !ok || bodies[b.Id] {
+			return fmt.Errorf("inscription body %d: unknown or duplicate", b.Id)
+		}
+		if uint64(len(b.Data)) != ins.ByteSize || InscriptionHash(b.Data) != ins.Hash {
+			return fmt.Errorf("inscription %d: bytes do not match the record", b.Id)
+		}
+		w, h, err := CheckInscription(ins.ContentType, b.Data, HardMaxInscriptionBytes)
+		if err != nil {
+			return fmt.Errorf("inscription %d: %w", b.Id, err)
+		}
+		if w != ins.Width || h != ins.Height {
+			return fmt.Errorf("inscription %d: recorded as %dx%d, the file is %dx%d", b.Id, ins.Width, ins.Height, w, h)
+		}
+		bodies[b.Id] = true
+	}
+	for id := range byID {
+		if !bodies[id] {
+			return fmt.Errorf("inscription %d has no bytes", id)
+		}
+	}
+	quotas := map[string]bool{}
+	for _, q := range gs.InscriptionQuotas {
+		if q.Address == "" || quotas[q.Address] {
+			return fmt.Errorf("inscription quota: empty or duplicate address %q", q.Address)
+		}
+		if _, _, err := bech32.DecodeAndConvert(q.Address); err != nil {
+			return fmt.Errorf("inscription quota: address %q: %w", q.Address, err)
+		}
+		quotas[q.Address] = true
+	}
+	return nil
 }
 
 // validateWave34 checks editions, balances, pending units, unit listings,

@@ -41,7 +41,7 @@ func (k msgServer) Nest(ctx context.Context, msg *types.MsgNest) (*types.MsgNest
 	if err != nil {
 		return nil, err
 	}
-	// A child that could not be sold on its own (hidden, expired, a spent
+	// A child that could not be sold on its own (expired, a spent
 	// non-transferable ticket), or a tree holding one, cannot be nested:
 	// it would move and sell with the receiving root.
 	if err := sellable(childClass, child, now(ctx)); err != nil {

@@ -21,9 +21,6 @@ func (k msgServer) SetMintPolicy(ctx context.Context, msg *types.MsgSetMintPolic
 	if c.MintingClosed {
 		return nil, types.ErrMintingClosed
 	}
-	if c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		return nil, types.ErrContentHidden
-	}
 	if c.IsEditions() && msg.MintPolicy.PublicMintEnabled {
 		return nil, errorsmod.Wrap(types.ErrWrongTokenModel, "editions classes have no public mint")
 	}

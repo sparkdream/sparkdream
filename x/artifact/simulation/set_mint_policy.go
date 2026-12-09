@@ -25,7 +25,7 @@ func SimulateMsgSetMintPolicy(
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgSetMintPolicy{}
 		c, owner, ok := randomClassWhere(r, ctx, k, accs, func(c types.Class) bool {
-			return !c.MintingClosed && c.Status != types.ContentStatus_CONTENT_STATUS_HIDDEN && !c.IsEditions()
+			return !c.MintingClosed && !c.IsEditions()
 		})
 		if !ok {
 			return noop(msg, "no open class owned by a sim account")

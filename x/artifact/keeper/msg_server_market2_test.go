@@ -162,18 +162,6 @@ func TestAuctions(t *testing.T) {
 	require.False(t, res.Sold)
 	require.Equal(t, types.TokenLock_TOKEN_LOCK_NONE, f.token(classID, tok).Lock)
 
-	// A hide ends the auction and refunds the bid.
-	a4, err := f.msg.StartAuction(f.ctx, &types.MsgStartAuction{Seller: f.carol.String(), ClassId: classID, TokenId: tok, ReservePrice: spark(1), Duration: 600})
-	require.NoError(t, err)
-	_, err = f.msg.Bid(f.ctx, &types.MsgBid{Bidder: f.dave.String(), AuctionId: a4.AuctionId, Amount: spark(1)})
-	require.NoError(t, err)
-	daveBefore := f.bank.bal(f.dave)
-	_, err = f.msg.HideContent(f.ctx, &types.MsgHideContent{Authority: f.ops.String(), TargetKind: types.HideTargetKind_HIDE_TARGET_KIND_TOKEN,
-		ClassId: classID, TokenId: tok, Reason: 1})
-	require.NoError(t, err)
-	require.Equal(t, spark(1).Amount, f.bank.bal(f.dave).Sub(daveBefore))
-	_, err = f.query.Auction(f.ctx, &types.QueryAuctionRequest{AuctionId: a4.AuctionId})
-	require.Error(t, err)
 	f.checkInvariants()
 }
 

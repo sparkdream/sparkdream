@@ -31,9 +31,6 @@ func (k msgServer) Reveal(ctx context.Context, msg *types.MsgReveal) (*types.Msg
 	if !k.isMinter(ctx, c, msg.Signer) {
 		return nil, types.ErrNotMinter
 	}
-	if c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		return nil, types.ErrContentHidden
-	}
 	p := k.GetParams(ctx)
 	if err := types.ValidateTokenMetadata(msg.Metadata, p); err != nil {
 		return nil, err
@@ -77,9 +74,6 @@ func (k msgServer) Reveal(ctx context.Context, msg *types.MsgReveal) (*types.Msg
 		}
 		if !t.Unrevealed {
 			return nil, types.ErrAlreadyRevealed
-		}
-		if t.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-			return nil, types.ErrContentHidden
 		}
 		t.Metadata = msg.Metadata
 		t.Unrevealed = false

@@ -8,7 +8,7 @@ import (
 	"sparkdream/x/artifact/types"
 )
 
-// Delist is always allowed (market disabled, token hidden) so a seller can
+// Delist is always allowed (even with the market disabled) so a seller can
 // always get their token back.
 func (k msgServer) Delist(ctx context.Context, msg *types.MsgDelist) (*types.MsgDelistResponse, error) {
 	if _, err := k.decodeAddr("seller", msg.Seller); err != nil {

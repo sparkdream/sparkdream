@@ -36,6 +36,6 @@ func (q queryServer) HarbergerQuote(ctx context.Context, req *types.QueryHarberg
 		CurrentPrice: price.String(),
 		TaxPerPeriod: c.Harberger.TaxPerPeriod(state.Price).String(),
 		Foreclosed:   foreclosed,
-		ForSale:      types.HarbergerForSale(state, now(ctx)) && !isTargetHidden(c, t),
+		ForSale:      types.HarbergerForSale(state, now(ctx)),
 	}, nil
 }

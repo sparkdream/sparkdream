@@ -105,7 +105,7 @@ func randomToken(r *rand.Rand, ctx sdk.Context, k keeper.Keeper, accs []simtypes
 func randomOpenClass(r *rand.Rand, ctx sdk.Context, k keeper.Keeper, accs []simtypes.Account) (types.Class, simtypes.Account, bool) {
 	var candidates []types.Class
 	_ = k.Classes.Walk(ctx, nil, func(_ uint64, c types.Class) (bool, error) {
-		if c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && !c.MintingClosed {
+		if !c.MintingClosed {
 			candidates = append(candidates, c)
 		}
 		return len(candidates) >= 200, nil

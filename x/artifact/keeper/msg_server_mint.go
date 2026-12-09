@@ -34,6 +34,16 @@ func (k msgServer) Mint(ctx context.Context, msg *types.MsgMint) (*types.MsgMint
 		if err := validateMintContent(ctx, c, e.Metadata, e.Schedule, p); err != nil {
 			return nil, err
 		}
+		if err := k.checkInscriptionRef(ctx, e.Metadata.Uri, e.Metadata.UriHash); err != nil {
+			return nil, err
+		}
+		// The minter writes the schedule in this message too: each stage is
+		// checked like the token's own metadata.
+		for _, st := range e.Schedule {
+			if err := k.checkInscriptionRef(ctx, st.Metadata.Uri, st.Metadata.UriHash); err != nil {
+				return nil, err
+			}
+		}
 		res, err := k.mintOne(ctx, &c, minter, msg.Minter, recipient, e.Metadata, e.Schedule, p)
 		if err != nil {
 			return nil, err

@@ -118,6 +118,14 @@ func (am AppModule) RegisterServices(registrar grpc.ServiceRegistrar) error {
 		}); err != nil {
 			return err
 		}
+		// v6 -> v7: x/artifact has no moderation any more, so the two
+		// messages that hid content and lifted a hide leave every stored
+		// allowlist (keeper.RetiredArtifactModerationMsgs).
+		if err := cfg.RegisterMigration(types.ModuleName, 6, func(ctx sdk.Context) error {
+			return am.keeper.MigrateV6ToV7(ctx)
+		}); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -172,7 +180,7 @@ func (am AppModule) RegisterInvariants(ir sdk.InvariantRegistry) {
 }
 
 // ConsensusVersion is a sequence number for state-breaking change of the module.
-func (AppModule) ConsensusVersion() uint64 { return 6 }
+func (AppModule) ConsensusVersion() uint64 { return 7 }
 
 // BeginBlock contains the logic that is automatically triggered at the beginning of each block.
 func (am AppModule) BeginBlock(_ context.Context) error {

@@ -30,9 +30,6 @@ func (k Keeper) listingPreconditions(ctx context.Context, seller string, classID
 	if c.IsHarberger() {
 		return c, t, types.ErrHarbergerToken
 	}
-	if isTargetHidden(c, t) {
-		return c, t, types.ErrContentHidden
-	}
 	if !k.canActAs(ctx, seller, t.Owner) {
 		return c, t, types.ErrNotTokenOwner
 	}

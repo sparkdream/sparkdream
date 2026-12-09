@@ -42,9 +42,11 @@ const (
 	// action_target is the collect HideRecord id. Filed only through
 	// x/collect MsgAppealHide (rep's MsgAppealGovAction rejects it).
 	GovActionType_GOV_ACTION_TYPE_COLLECT_HIDE GovActionType = 11
-	// A content-sentinel or council hide of an x/artifact class or token.
-	// action_target is the artifact HideRecord id. Filed only through
-	// x/artifact MsgAppealHide.
+	// Retired: a hide of an x/artifact class or token. x/artifact has no
+	// moderation any more, so no new appeal of this type can be filed
+	// (rep's MsgAppealGovAction rejects it and nothing else opens one). The
+	// value stays for the appeals already on record; the x/artifact v2
+	// migration closed the ones still open, with the bond refunded.
 	GovActionType_GOV_ACTION_TYPE_ARTIFACT_HIDE GovActionType = 12
 )
 

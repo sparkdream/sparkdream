@@ -27,7 +27,7 @@ func SimulateMsgPublicMint(
 		var classes []types.Class
 		_ = k.Classes.Walk(ctx, nil, func(_ uint64, c types.Class) (bool, error) {
 			mp := c.MintPolicy
-			if mp.PublicMintEnabled && !c.MintingClosed && !c.Flags.Mutual && c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE &&
+			if mp.PublicMintEnabled && !c.MintingClosed && !c.Flags.Mutual &&
 				(mp.StartTime == 0 || mp.StartTime <= now) && (mp.EndTime == 0 || now < mp.EndTime) &&
 				(c.MaxSupply == 0 || c.Supply+c.Burned+c.ReservedSupply < c.MaxSupply) {
 				classes = append(classes, c)

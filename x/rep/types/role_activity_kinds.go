@@ -14,7 +14,9 @@ const (
 	ActionKindForumPin      = "forum_pin"
 	ActionKindForumCuration = "forum_curation"
 	ActionKindCollectHide   = "collect_hide"
-	// Hides of x/artifact classes and tokens by a content sentinel.
+	// Retired: hides of x/artifact classes and tokens by a content sentinel.
+	// x/artifact has no moderation any more, so nothing reports this kind;
+	// it stays for the counters sentinels already hold.
 	ActionKindArtifactHide = "artifact_hide"
 	// Curation ratings by a bonded collect curator. Reported by x/collect on
 	// rating and on challenge resolution so curator activity and accuracy live

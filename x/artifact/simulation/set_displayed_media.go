@@ -26,7 +26,7 @@ func SimulateMsgSetDisplayedMedia(
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgSetDisplayedMedia{}
 		t, holder, ok := randomToken(r, ctx, k, accs, func(c types.Class, t types.Token) bool {
-			return len(t.MediaVersions) > 0 && c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && t.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE
+			return len(t.MediaVersions) > 0
 		})
 		if !ok {
 			return noop(msg, "no token with media versions")

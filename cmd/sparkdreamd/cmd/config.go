@@ -23,6 +23,8 @@ func initAppConfig() (string, interface{}) {
 	// The following code snippet is just for reference.
 	type CustomAppConfig struct {
 		serverconfig.Config `mapstructure:",squash"`
+
+		Artifact ArtifactNodeConfig `mapstructure:"artifact"`
 	}
 
 	// Optionally allow the chain developer to overwrite the SDK's default
@@ -46,7 +48,7 @@ func initAppConfig() (string, interface{}) {
 		Config: *srvCfg,
 	}
 
-	customAppTemplate := serverconfig.DefaultConfigTemplate
+	customAppTemplate := serverconfig.DefaultConfigTemplate + artifactConfigTemplate
 	// Edit the default template file
 	//
 	// customAppTemplate := serverconfig.DefaultConfigTemplate + `
@@ -59,3 +61,26 @@ func initAppConfig() (string, interface{}) {
 
 	return customAppTemplate, customAppConfig
 }
+
+// ArtifactNodeConfig holds this node's own x/artifact settings. None of them
+// is part of consensus.
+type ArtifactNodeConfig struct {
+	// InscriptionTakedownFile is read by app.FlagInscriptionTakedownFile.
+	InscriptionTakedownFile string `mapstructure:"inscription-takedown-file"`
+}
+
+const artifactConfigTemplate = `
+###############################################################################
+###                              Artifact                                   ###
+###############################################################################
+
+[artifact]
+
+# A file listing the sha256 of inscribed files this node does not serve: a
+# content scanner's takedown-hashes.json, or plain lines of 64 hex characters.
+# The inscription body query answers "withheld" for a listed file. This is
+# this node's own choice and no part of consensus: the chain still holds the
+# file and other nodes may serve it. The file is read again when it changes.
+# Empty serves everything. The node does not start if the file cannot be read.
+inscription-takedown-file = "{{ .Artifact.InscriptionTakedownFile }}"
+`

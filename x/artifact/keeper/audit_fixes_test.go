@@ -2,7 +2,6 @@ package keeper_test
 
 import (
 	"encoding/hex"
-	"errors"
 	"testing"
 
 	"cosmossdk.io/collections"
@@ -175,26 +174,6 @@ func TestReleaseQueueSkipsRepeatedFailure(t *testing.T) {
 	require.True(t, has, "the skipped token stays recorded")
 }
 
-// ART-18: a failing x/rep bond release or verdict report is still
-// best-effort but emits an event instead of only a log line.
-func TestSentinelRepFailuresEmitEvents(t *testing.T) {
-	f := initFixture(t)
-	id := f.createClass(f.alice)
-	f.mint(f.alice, id, f.bob, 1)
-	hid, err := f.hide(f.sentinel.String(), types.HideTargetKind_HIDE_TARGET_KIND_TOKEN, id, 1)
-	require.NoError(t, err)
-	f.advance(10, f.params().SentinelUnhideWindowBlocks+1)
-
-	f.rep.releaseErr = errors.New("rep store failure")
-	f.rep.outcomeErr = errors.New("rep store failure")
-	f.ctx = f.ctx.WithEventManager(sdk.NewEventManager())
-	_, err = f.msg.UnhideContent(f.ctx, &types.MsgUnhideContent{Authority: f.ops.String(), HideId: hid})
-	require.NoError(t, err, "the hide still closes")
-	require.Equal(t, types.HideOutcome_HIDE_OUTCOME_UNHIDDEN, f.hideRecord(hid).Outcome)
-	require.True(t, hasEvent(f.ctx, types.EventSentinelBondReleaseFailed))
-	require.True(t, hasEvent(f.ctx, types.EventSentinelOutcomeFailed))
-}
-
 // ART-19: an expired rental the EndBlocker has not ended yet is no longer
 // served by Rental, RentalsByUser or the token view's user.
 func TestExpiredRentalQueriesFiltered(t *testing.T) {
@@ -287,8 +266,8 @@ func TestGenesisValidateSemanticGaps(t *testing.T) {
 		"increment above 100%": func(gs *types.GenesisState) { gs.Auctions[0].MinIncrementBps = 10001 },
 		"negative high bid":    func(gs *types.GenesisState) { gs.Auctions[0].HighBid = sdkmath.NewInt(-1) },
 		"high bid, no bidder":  func(gs *types.GenesisState) { gs.Auctions[0].HighBidder = "" },
-		"duplicate cancel queue": func(gs *types.GenesisState) {
-			gs.ClassCancelQueue = []types.QueueCursor{{ClassId: classID}, {ClassId: classID}}
+		"duplicate release queue": func(gs *types.GenesisState) {
+			gs.ClassReleaseQueue = []types.QueueCursor{{ClassId: classID}, {ClassId: classID}}
 		},
 	}
 	for name, mut := range cases {

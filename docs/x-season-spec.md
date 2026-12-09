@@ -2735,7 +2735,7 @@ var (
     // Profile pointer errors (implemented as 1269-1271)
     ErrInvalidProfileBio      // the bio must be a live blog post of your own
     ErrInvalidProfileLinks    // the links must be a live public collection of your own without collaborators
-    ErrInvalidProfileAvatar   // the avatar must be a visible token you own in a single-token class
+    ErrInvalidProfileAvatar   // the avatar must be a token you own in a single-token class
     ErrInsufficientDREAM      = errorsmod.Register(ModuleName, 47, "insufficient DREAM balance")
 
     // Title errors
@@ -3580,7 +3580,7 @@ A profile shows three things the chain already holds elsewhere, so x/season stor
 |----------|-----------|-----------------------------|---------|
 | **Bio** | an x/blog post | `bio_post_id` (0 = none) | a live (ACTIVE) post the member created |
 | **Links** | an x/collect collection | `has_links_collection`, `links_collection_id` | ACTIVE, public, not encrypted, owned by the member, **without collaborators** |
-| **Avatar** | an x/artifact token | `avatar_class_id` (0 = none), `avatar_token_id` | a visible token of a visible **single-token** class (`TOKEN_MODEL_UNIQUE`) that the member owns |
+| **Avatar** | an x/artifact token | `avatar_class_id` (0 = none), `avatar_token_id` | a token of a **single-token** class (`TOKEN_MODEL_UNIQUE`) that the member owns |
 
 Why pointers: the content keeps its own module's moderation, media labels, fees and CC0 terms, and x/season adds no content surface of its own. A hide, an appeal, an edit or a sale happens where it always did.
 
@@ -3590,7 +3590,7 @@ Why pointers: the content keeps its own module's moderation, media labels, fees 
 
 - a bio post that is hidden or deleted stops showing, and shows again if the hide is lifted;
 - a links collection that gains a collaborator, is made private or is hidden stops showing;
-- an avatar token that is sold, transferred, burned or hidden stops showing, at once, with no message from the member. A nested token is withheld with its tree, as everywhere in x/artifact: it stops showing while an ancestor token or an ancestor's class is hidden.
+- an avatar token that is sold, transferred or burned stops showing, at once, with no message from the member. x/artifact has no moderation, so a token is never hidden ([x-artifact-spec.md](x-artifact-spec.md) §7.11).
 
 Only an active member has a profile to show: for an address that is not one, all three pointers read as unset, whatever its content's state.
 
@@ -3600,7 +3600,7 @@ The stored pointer fields (`profile.bio_post_id` and so on) are what the member 
 
 **Why single tokens.** An edition is a balance many members hold at once, so it does not single out one holder. An avatar is one token with one owner.
 
-**The avatar image is still off chain.** The token's metadata names a file by URI; the chain holds no image. Clients must render it under the same rules as any other token media (media labels, scanner verdicts). Putting the image itself on chain would need inscriptions in x/artifact, which do not exist.
+**The avatar image is the token's.** The token's metadata names a file by URI, and x/season holds no image. That file is off chain (`ipfs`, `ar`, `https`) or an x/artifact inscription (`inscription:<id>`, [x-artifact-spec.md](x-artifact-spec.md) §7.28), whose bytes are on chain and can never be swapped. Clients must render either under the same rules as any other token media (media labels, scanner verdicts), and fetch an inscription's bytes through `Query/InscriptionBody`.
 
 **Bio posts in feeds.** A bio is an ordinary blog post: it can be backed, nominated and replied to like any other. So that clients can keep it out of post feeds, x/season tells x/blog which post a profile names (`SetPostProfileBio`): the post carries `profile_bio = true` while the profile names it, and x/blog's `ListPost`, `ListPostsByCreator` and `ListPostsByTag` take `exclude_profile_bios`. The mark follows the stored pointer, not the read-time check: a hidden bio post keeps it.
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"slices"
 
 	"cosmossdk.io/collections"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -13,8 +12,8 @@ import (
 )
 
 // EndBlocker runs the ordered, capped passes of docs/x-artifact-spec.md
-// §7.12. No pass is needed for safety (every message checks expiry and
-// hidden status at use); a backlog only delays lock, deposit and record
+// §7.12. No pass is needed for safety (every message checks expiry
+// at use); a backlog only delays lock, deposit and record
 // release. A failing record is logged, recorded in FailedExpiry and skipped,
 // so the EndBlocker never halts the chain.
 func (k Keeper) EndBlocker(ctx context.Context) error {
@@ -22,14 +21,10 @@ func (k Keeper) EndBlocker(ctx context.Context) error {
 	p := k.GetParams(ctx)
 	limit := int(p.MaxExpirationsPerBlock)
 	t := sdkCtx.BlockTime().Unix()
-	h := sdkCtx.BlockHeight()
 
 	k.expirePending(sdkCtx, t, limit)
 	k.expireListings(sdkCtx, t, limit)
-	k.drainCancelQueues(sdkCtx, limit)
 	k.expireOwnerProposals(sdkCtx, t, limit)
-	k.expireHides(sdkCtx, h, limit)
-	k.drainScrubQueues(sdkCtx, limit)
 	k.expireRentals(sdkCtx, t, limit)
 	k.expireRentalOffers(sdkCtx, t, limit)
 	k.expireUnitListings(sdkCtx, t, limit)
@@ -356,23 +351,6 @@ func (k Keeper) expireOwnerProposals(ctx sdk.Context, cutoff int64, limit int) {
 	}
 }
 
-func (k Keeper) expireHides(ctx sdk.Context, cutoff int64, limit int) {
-	for _, key := range dueIDs(ctx, k.HideExpiry, cutoff, limit) {
-		id := key.K2()
-		k.safely(ctx, "hide", u64(id), func(c sdk.Context) error {
-			hr, err := k.HideRecords.Get(c, id)
-			if err != nil {
-				return k.HideExpiry.Remove(c, key)
-			}
-			return k.expireHide(c, hr)
-		}, func() {
-			if err := k.HideExpiry.Remove(ctx, key); err != nil {
-				ctx.Logger().Error("expireHides: HideExpiry.Remove failed", "err", err)
-			}
-		})
-	}
-}
-
 // drainQueue advances class cursors in queue, spending at most limit visits
 // across all queued classes. visit is called per token id at or after the
 // cursor; it must be idempotent. Each visit runs in its own cached context,
@@ -488,62 +466,4 @@ func tokenIDsFrom[V any](ctx context.Context, m collections.Map[U64Pair, V], cla
 		ids = append(ids, key.K2())
 	}
 	return ids, true
-}
-
-func (k Keeper) drainCancelQueues(ctx sdk.Context, limit int) {
-	k.drainQueue(ctx, k.ClassCancelQueue, "cancel", limit,
-		func(c sdk.Context, classID, cursor uint64, n int) ([]uint64, bool) {
-			return tokenIDsFrom(c, k.Listings, classID, cursor, n)
-		},
-		func(c sdk.Context, classID, tokenID uint64) error {
-			return k.removeListing(c, classID, tokenID, "hidden")
-		})
-}
-
-// drainScrubQueues scrubs every token and pending mint of a scrubbed class.
-// Tokens and pending mints share the token-id space, so one cursor covers
-// both: each step takes up to n ids from each store and advances to the
-// smaller frontier (re-scrubbing is idempotent).
-func (k Keeper) drainScrubQueues(ctx sdk.Context, limit int) {
-	k.drainQueue(ctx, k.ClassScrubQueue, "scrub", limit,
-		func(c sdk.Context, classID, cursor uint64, n int) ([]uint64, bool) {
-			tIDs, tDone := tokenIDsFrom(c, k.Tokens, classID, cursor, n)
-			pIDs, pDone := tokenIDsFrom(c, k.PendingMints, classID, cursor, n)
-			eIDs, eDone := tokenIDsFrom(c, k.Editions, classID, cursor, n)
-			frontier := uint64(math.MaxUint64)
-			for _, part := range []struct {
-				ids  []uint64
-				done bool
-			}{{tIDs, tDone}, {pIDs, pDone}, {eIDs, eDone}} {
-				if !part.done && len(part.ids) > 0 && part.ids[len(part.ids)-1] < frontier {
-					frontier = part.ids[len(part.ids)-1]
-				}
-			}
-			seen := map[uint64]bool{}
-			var ids []uint64
-			for _, id := range append(append(tIDs, pIDs...), eIDs...) {
-				if id <= frontier && !seen[id] {
-					seen[id] = true
-					ids = append(ids, id)
-				}
-			}
-			slices.Sort(ids)
-			return ids, tDone && pDone && eDone
-		},
-		func(c sdk.Context, classID, tokenID uint64) error {
-			key := collections.Join(classID, tokenID)
-			if t, err := k.Tokens.Get(c, key); err == nil {
-				scrubToken(&t)
-				return k.saveToken(c, t)
-			}
-			if pm, err := k.PendingMints.Get(c, key); err == nil {
-				pm.Metadata = types.ScrubbedMetadata()
-				return k.PendingMints.Set(c, key, pm)
-			}
-			if e, err := k.Editions.Get(c, key); err == nil {
-				scrubEdition(&e)
-				return k.saveEdition(c, e)
-			}
-			return nil
-		})
 }

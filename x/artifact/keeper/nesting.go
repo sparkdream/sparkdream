@@ -275,25 +275,4 @@ func (k Keeper) moveDescendants(ctx context.Context, root types.Token, oldOwner,
 	return nil
 }
 
-// treeWithheld reports whether a nested token's ancestors (or their
-// classes) are hidden: a hidden parent withholds its whole tree.
-func (k Keeper) treeWithheld(ctx context.Context, t types.Token) bool {
-	if !t.IsNested() {
-		return false
-	}
-	anc, err := k.ancestors(ctx, t)
-	if err != nil {
-		return true
-	}
-	for _, a := range anc {
-		if a.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-			return true
-		}
-		if c, err := k.Classes.Get(ctx, a.ClassId); err != nil || c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-			return true
-		}
-	}
-	return false
-}
-
 func refString(r types.TokenRef) string { return u64(r.ClassId) + "/" + u64(r.TokenId) }

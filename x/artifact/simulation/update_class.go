@@ -24,7 +24,7 @@ func SimulateMsgUpdateClass(
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgUpdateClass{}
 		c, owner, ok := randomClassWhere(r, ctx, k, accs, func(c types.Class) bool {
-			return c.Status != types.ContentStatus_CONTENT_STATUS_HIDDEN && !c.MetadataFrozen
+			return !c.MetadataFrozen
 		})
 		if !ok {
 			return noop(msg, "no updatable class")

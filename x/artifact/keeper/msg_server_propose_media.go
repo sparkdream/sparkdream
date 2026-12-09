@@ -31,22 +31,21 @@ func (k msgServer) ProposeMedia(ctx context.Context, msg *types.MsgProposeMedia)
 	if _, err := k.decodeAddr("owner", msg.Owner); err != nil {
 		return nil, err
 	}
-	c, err := k.getOwnedClass(ctx, msg.ClassId, msg.Owner)
-	if err != nil {
+	if _, err := k.getOwnedClass(ctx, msg.ClassId, msg.Owner); err != nil {
 		return nil, err
 	}
 	t, err := k.getToken(ctx, msg.ClassId, msg.TokenId)
 	if err != nil {
 		return nil, err
 	}
-	if isTargetHidden(c, t) {
-		return nil, types.ErrContentHidden
-	}
 	if t.Unrevealed {
 		return nil, types.ErrNotRevealed
 	}
 	p := k.GetParams(ctx)
 	if err := types.ValidateTokenMetadata(msg.Metadata, p); err != nil {
+		return nil, err
+	}
+	if err := k.checkInscriptionRef(ctx, msg.Metadata.Uri, msg.Metadata.UriHash); err != nil {
 		return nil, err
 	}
 	if k.openMediaProposals(ctx, t.ClassId, t.Id) >= p.MaxMediaProposalsPerToken {

@@ -269,7 +269,7 @@ func TestEditionsLifecycle(t *testing.T) {
 	require.ErrorIs(t, err, types.ErrNotRevocable)
 }
 
-func TestEditionsRevokeAndHide(t *testing.T) {
+func TestEditionsRevoke(t *testing.T) {
 	f := initFixture(t)
 	classID := f.createEditionsClass(f.council, func(m *types.MsgCreateClass) {
 		m.Flags = types.ClassFlags{BurnAuthorization: types.BurnAuthorization_BURN_AUTHORIZATION_HOLDER_OR_ISSUER}
@@ -284,18 +284,6 @@ func TestEditionsRevokeAndHide(t *testing.T) {
 		Holder: f.bob.String(), Amount: 3, Reason: "misconduct"})
 	require.NoError(t, err)
 	require.Equal(t, uint64(0), f.edition(classID, editionID).Holders)
-
-	// Edition hide by a council authority blanks the edition.
-	_, err = f.msg.HideContent(f.ctx, &types.MsgHideContent{Authority: f.ops.String(), TargetKind: types.HideTargetKind_HIDE_TARGET_KIND_EDITION,
-		ClassId: classID, TokenId: editionID, Reason: 1})
-	require.NoError(t, err)
-	q, err := f.query.Edition(f.ctx, &types.QueryEditionRequest{ClassId: classID, EditionId: editionID})
-	require.NoError(t, err)
-	require.True(t, q.Edition.Withheld)
-	require.Empty(t, q.Edition.Edition.Metadata.Name)
-	_, err = f.msg.MintUnits(f.ctx, &types.MsgMintUnits{Minter: f.council.String(), ClassId: classID, EditionId: editionID,
-		Entries: []types.UnitMintEntry{{Recipient: f.bob.String(), Amount: 1}}})
-	require.ErrorIs(t, err, types.ErrContentHidden)
 	f.checkInvariants()
 }
 

@@ -224,7 +224,9 @@ type ModerationAppealOutcomeHandler interface {
 // rep they would do nothing to the forum record but still block the
 // affected author's own appeal while pending (FRM-02).
 var ModuleOwnedAppealTypes = map[GovActionType]bool{
-	GovActionType_GOV_ACTION_TYPE_COLLECT_HIDE:  true,
+	GovActionType_GOV_ACTION_TYPE_COLLECT_HIDE: true,
+	// Retired with x/artifact's moderation: listed so that nobody can file
+	// one here either.
 	GovActionType_GOV_ACTION_TYPE_ARTIFACT_HIDE: true,
 	GovActionType_GOV_ACTION_TYPE_POST_HIDE:     true,
 	GovActionType_GOV_ACTION_TYPE_THREAD_LOCK:   true,

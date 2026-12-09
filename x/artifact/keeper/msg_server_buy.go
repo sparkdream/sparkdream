@@ -35,9 +35,6 @@ func (k msgServer) Buy(ctx context.Context, msg *types.MsgBuy) (*types.MsgBuyRes
 	if err != nil {
 		return nil, err
 	}
-	if isTargetHidden(c, t) {
-		return nil, types.ErrContentHidden
-	}
 	if types.IsExpired(t, now(ctx)) {
 		return nil, types.ErrTokenExpired
 	}

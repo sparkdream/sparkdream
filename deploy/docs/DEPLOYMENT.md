@@ -606,6 +606,34 @@ update the SDL env var, and redeploy.
 - Check tunnels: `netstat -tlnp | grep socat` on Akash containers
 - Check storage: `du -sh /root/.sparkdream/data/*/` via SSH
 
+### Declining to serve an inscribed image
+
+The chain never hides or deletes an inscription (an image stored on chain by
+x/artifact). An operator who must not serve a particular file from a public
+API node can list it for that node only:
+
+1. Write a file of SHA-256 hashes, one 64-character lowercase hex hash per
+   line (`#` starts a comment), or use a content scanner's
+   `takedown-hashes.json` as it is.
+2. Set `inscription-takedown-file = "/path/to/file"` under `[artifact]` in
+   `app.toml` and restart the node. A node whose configured file cannot be
+   read does not start.
+3. Later edits to the file are picked up without a restart, within about ten
+   seconds.
+
+For a listed hash the node's `inscription_body` query answers `withheld` with
+no data. Nothing else changes: this is not consensus, the node keeps the
+bytes in its state and stays in sync, and other nodes may still serve the
+file. Validators and private nodes do not need the setting.
+
+The list filters that one query and nothing else. The same node still hands
+out the bytes through its CometBFT RPC (port 26657): inside the block and the
+transaction that inscribed the file (`/block`, `/tx`, `/tx_search`), and
+through a raw store query (`/abci_query`). A node that must not serve a file
+therefore exposes only its API and gRPC ports to the public and keeps the RPC
+port private, or puts a proxy in front of it that refuses those routes. Details:
+[x-artifact-spec.md](../../docs/x-artifact-spec.md) §7.28.
+
 ### Disaster Recovery
 
 See [archival-strategy.md](archival-strategy.md) for full recovery

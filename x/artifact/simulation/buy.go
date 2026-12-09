@@ -30,13 +30,9 @@ func SimulateMsgBuy(
 		if !ok {
 			return noop(msg, "no listing")
 		}
-		c, err := k.Classes.Get(ctx, l.ClassId)
-		if err != nil || c.Status != types.ContentStatus_CONTENT_STATUS_ACTIVE {
-			return noop(msg, "class not active")
-		}
 		t, err := k.Tokens.Get(ctx, collections.Join(l.ClassId, l.TokenId))
-		if err != nil || t.Status != types.ContentStatus_CONTENT_STATUS_ACTIVE || types.IsExpired(t, ctx.BlockTime().Unix()) {
-			return noop(msg, "token hidden, expired or gone")
+		if err != nil || types.IsExpired(t, ctx.BlockTime().Unix()) {
+			return noop(msg, "token expired or gone")
 		}
 		buyer, _ := simtypes.RandomAcc(r, accs)
 		if buyer.Address.String() == l.Seller {

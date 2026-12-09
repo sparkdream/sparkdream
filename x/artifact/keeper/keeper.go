@@ -32,6 +32,9 @@ type lateKeepers struct {
 	gnovm    types.GnoVMKeeper
 	session  types.SessionKeeper
 	season   types.SeasonKeeper
+	// takedown is this node's own list of inscriptions it does not serve.
+	// Not a keeper and not chain state: see takedown.go.
+	takedown *inscriptionTakedown
 }
 
 type Keeper struct {
@@ -75,18 +78,8 @@ type Keeper struct {
 	ListingsBySeller collections.KeySet[AddrTokenKey]
 	ListingExpiry    collections.KeySet[TimeTokenKey]
 
-	ClassCancelQueue collections.Map[uint64, uint64] // class_id -> next token id to visit
-	ClassScrubQueue  collections.Map[uint64, uint64]
-
 	PendingClassOwners collections.Map[uint64, types.PendingClassOwner]
 	PendingOwnerExpiry collections.KeySet[collections.Pair[int64, uint64]]
-
-	HideSeq            collections.Sequence
-	HideRecords        collections.Map[uint64, types.HideRecord]
-	HideByTarget       collections.Map[U64Pair, uint64] // open (PENDING) record per target
-	HidesByTargetAll   collections.KeySet[collections.Triple[uint64, uint64, uint64]]
-	HideExpiry         collections.KeySet[collections.Pair[int64, uint64]]
-	SentinelDailyHides collections.Map[collections.Pair[string, int64], uint64]
 
 	// FailedExpiry records EndBlocker entries that errored, keyed by
 	// (pass, key), so they never block the queue.
@@ -148,6 +141,16 @@ type Keeper struct {
 	AuctionByToken   collections.Map[U64Pair, uint64]
 	AuctionEnds      collections.KeySet[collections.Pair[int64, uint64]]
 	AuctionsBySeller collections.KeySet[collections.Pair[string, uint64]]
+
+	// Inscriptions (docs/x-artifact-spec.md §3.17): records by id, the
+	// bytes in their own entry, a unique hash index, an inscriber index and
+	// the per-inscriber daily quota. Nothing removes any of them.
+	InscriptionSeq          collections.Sequence
+	Inscriptions            collections.Map[uint64, types.Inscription]
+	InscriptionData         collections.Map[uint64, []byte]
+	InscriptionByHash       collections.Map[string, uint64]
+	InscriptionsByInscriber collections.KeySet[collections.Pair[string, uint64]]
+	InscriptionQuotas       collections.Map[string, types.InscriptionQuota]
 }
 
 func NewKeeper(
@@ -174,7 +177,7 @@ func NewKeeper(
 		authority:    authority,
 		authKeeper:   authKeeper,
 		bankKeeper:   bankKeeper,
-		late:         &lateKeepers{},
+		late:         &lateKeepers{takedown: &inscriptionTakedown{}},
 
 		Params: collections.NewItem(sb, types.ParamsKey, "params", codec.CollValue[types.Params](cdc)),
 
@@ -200,18 +203,8 @@ func NewKeeper(
 		ListingsBySeller: collections.NewKeySet(sb, types.ListingsBySellerKey, "listings_by_seller", addrToken),
 		ListingExpiry:    collections.NewKeySet(sb, types.ListingExpiryKey, "listing_expiry", timeToken),
 
-		ClassCancelQueue: collections.NewMap(sb, types.ClassCancelQueueKey, "class_cancel_queue", collections.Uint64Key, collections.Uint64Value),
-		ClassScrubQueue:  collections.NewMap(sb, types.ClassScrubQueueKey, "class_scrub_queue", collections.Uint64Key, collections.Uint64Value),
-
 		PendingClassOwners: collections.NewMap(sb, types.PendingClassOwnersKey, "pending_class_owners", collections.Uint64Key, codec.CollValue[types.PendingClassOwner](cdc)),
 		PendingOwnerExpiry: collections.NewKeySet(sb, types.PendingOwnerExpiryKey, "pending_owner_expiry", collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
-
-		HideSeq:            collections.NewSequence(sb, types.HideSeqKey, "hide_seq"),
-		HideRecords:        collections.NewMap(sb, types.HideRecordsKey, "hide_records", collections.Uint64Key, codec.CollValue[types.HideRecord](cdc)),
-		HideByTarget:       collections.NewMap(sb, types.HideByTargetKey, "hide_by_target", u64pair, collections.Uint64Value),
-		HidesByTargetAll:   collections.NewKeySet(sb, types.HidesByTargetAllKey, "hides_by_target_all", collections.TripleKeyCodec(collections.Uint64Key, collections.Uint64Key, collections.Uint64Key)),
-		HideExpiry:         collections.NewKeySet(sb, types.HideExpiryKey, "hide_expiry", collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
-		SentinelDailyHides: collections.NewMap(sb, types.SentinelDailyHidesKey, "sentinel_daily_hides", collections.PairKeyCodec(collections.StringKey, collections.Int64Key), collections.Uint64Value),
 
 		FailedExpiry: collections.NewKeySet(sb, types.FailedExpiryKey, "failed_expiry", collections.PairKeyCodec(collections.StringKey, collections.StringKey)),
 
@@ -254,6 +247,13 @@ func NewKeeper(
 		AuctionByToken:   collections.NewMap(sb, types.AuctionByTokenKey, "auction_by_token", u64pair, collections.Uint64Value),
 		AuctionEnds:      collections.NewKeySet(sb, types.AuctionEndsKey, "auction_ends", collections.PairKeyCodec(collections.Int64Key, collections.Uint64Key)),
 		AuctionsBySeller: collections.NewKeySet(sb, types.AuctionsBySellerKey, "auctions_by_seller", collections.PairKeyCodec(collections.StringKey, collections.Uint64Key)),
+
+		InscriptionSeq:          collections.NewSequence(sb, types.InscriptionSeqKey, "inscription_seq"),
+		Inscriptions:            collections.NewMap(sb, types.InscriptionsKey, "inscriptions", collections.Uint64Key, codec.CollValue[types.Inscription](cdc)),
+		InscriptionData:         collections.NewMap(sb, types.InscriptionDataKey, "inscription_data", collections.Uint64Key, collections.BytesValue),
+		InscriptionByHash:       collections.NewMap(sb, types.InscriptionByHashKey, "inscription_by_hash", collections.StringKey, collections.Uint64Value),
+		InscriptionsByInscriber: collections.NewKeySet(sb, types.InscriptionsByInscriberKey, "inscriptions_by_inscriber", collections.PairKeyCodec(collections.StringKey, collections.Uint64Key)),
+		InscriptionQuotas:       collections.NewMap(sb, types.InscriptionQuotasKey, "inscription_quotas", collections.StringKey, codec.CollValue[types.InscriptionQuota](cdc)),
 	}
 
 	schema, err := sb.Build()

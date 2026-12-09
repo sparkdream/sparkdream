@@ -24,7 +24,7 @@ func SimulateMsgRenew(
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgRenew{}
 		t, holder, ok := randomToken(r, ctx, k, accs, func(c types.Class, t types.Token) bool {
-			return c.Expiry.Expires() && c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && t.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE
+			return c.Expiry.Expires()
 		})
 		if !ok {
 			return noop(msg, "no expiring token owned by a sim account")

@@ -43,8 +43,10 @@ func scannableURI(u string) bool {
 	return false
 }
 
-// collectArtifacts lists the media addresses of x/artifact. Withheld records
-// (hidden by a sentinel or a council) are skipped: nobody is shown them. A
+// collectArtifacts lists the media addresses of x/artifact. The chain no
+// longer hides artifact records; a release before that marked a hidden one
+// withheld and blanked it, and such a record is still skipped here so the
+// worker reads either release. A
 // chain without the module answers the first query with an error; that is
 // logged once per poll and the rest of the scan goes on.
 func (w *Worker) collectArtifacts(ctx context.Context) []subject {

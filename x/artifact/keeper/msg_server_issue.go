@@ -43,6 +43,9 @@ func (k msgServer) Issue(ctx context.Context, msg *types.MsgIssue) (*types.MsgIs
 	if err := validateMintContent(ctx, c, msg.Metadata, nil, p); err != nil {
 		return nil, err
 	}
+	if err := k.checkInscriptionRef(ctx, msg.Metadata.Uri, msg.Metadata.UriHash); err != nil {
+		return nil, err
+	}
 
 	results := make([]types.MintResult, 0, len(msg.Recipients))
 	live := 0

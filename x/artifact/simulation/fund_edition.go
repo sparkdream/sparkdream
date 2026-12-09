@@ -18,7 +18,7 @@ func SimulateMsgFundEdition(ak types.AuthKeeper, bk types.BankKeeper, k keeper.K
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgFundEdition{}
 		c, e, _, ok := randomEdition(r, ctx, k, accs, func(c types.Class, e types.Edition) bool {
-			return e.Supply > 0 && c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && e.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE
+			return e.Supply > 0
 		})
 		if !ok {
 			return noop(msg, "no fundable edition")

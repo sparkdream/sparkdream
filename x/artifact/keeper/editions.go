@@ -72,11 +72,6 @@ func (k Keeper) saveEdition(ctx context.Context, e types.Edition) error {
 	return k.Editions.Set(ctx, collections.Join(e.ClassId, e.Id), e)
 }
 
-// isEditionHidden reports whether an edition or its class is hidden.
-func isEditionHidden(c types.Class, e types.Edition) bool {
-	return c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN || e.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN
-}
-
 // getBalance returns the stored record, or a zero record and false.
 func (k Keeper) getBalance(ctx context.Context, classID, editionID uint64, owner string) (types.Balance, bool, error) {
 	b, err := k.Balances.Get(ctx, balanceKey(classID, editionID, owner))

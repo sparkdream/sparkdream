@@ -24,9 +24,7 @@ func SimulateMsgUpdateToken(
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgUpdateToken{}
 		t, owner, ok := randomTokenOfClassOwner(r, ctx, k, accs, func(c types.Class, t types.Token) bool {
-			return !c.IsEditions() && c.Flags.TokenMetadataMutable && !c.MetadataFrozen &&
-				c.Status != types.ContentStatus_CONTENT_STATUS_HIDDEN && !t.MetadataFrozen &&
-				t.Status != types.ContentStatus_CONTENT_STATUS_HIDDEN && !t.Unrevealed
+			return !c.IsEditions() && c.Flags.TokenMetadataMutable && !c.MetadataFrozen && !t.MetadataFrozen && !t.Unrevealed
 		})
 		if !ok {
 			return noop(msg, "no mutable token")

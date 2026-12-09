@@ -38,18 +38,14 @@ func (k Keeper) GetOwner(ctx context.Context, classID, tokenID uint64) (sdk.AccA
 }
 
 // IsImpactCertificate reports whether an edition carries an impact claim
-// and is visible (x/season nominations, docs/x-artifact-spec.md §7.21).
+// (x/season nominations, docs/x-artifact-spec.md §7.21).
 func (k Keeper) IsImpactCertificate(ctx context.Context, classID, editionID uint64) bool {
 	e, err := k.Editions.Get(ctx, collections.Join(classID, editionID))
-	if err != nil || e.Claim.IsEmpty() || e.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		return false
-	}
-	c, err := k.Classes.Get(ctx, classID)
-	return err == nil && c.Status != types.ContentStatus_CONTENT_STATUS_HIDDEN
+	return err == nil && !e.Claim.IsEmpty()
 }
 
 // ImpactCertificateInfo returns the creator and creation time (unix
-// seconds) of a visible impact certificate, for x/season's retro-PGF
+// seconds) of an impact certificate, for x/season's retro-PGF
 // self-stake ban and created-this-season check.
 func (k Keeper) ImpactCertificateInfo(ctx context.Context, classID, editionID uint64) (string, int64, bool) {
 	if !k.IsImpactCertificate(ctx, classID, editionID) {
@@ -63,18 +59,16 @@ func (k Keeper) ImpactCertificateInfo(ctx context.Context, classID, editionID ui
 }
 
 // AvatarToken returns the owner of a token a member's profile may show as
-// their avatar (x/season, "Profile pointers"): a visible token of a visible
-// single-token class. Editions are held as balances by many members at
+// their avatar (x/season, "Profile pointers"): a token of a single-token
+// class. Editions are held as balances by many members at
 // once, so an edition is never an avatar.
 func (k Keeper) AvatarToken(ctx context.Context, classID, tokenID uint64) (string, bool) {
 	c, err := k.Classes.Get(ctx, classID)
-	if err != nil || c.TokenModel != types.TokenModel_TOKEN_MODEL_UNIQUE || c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
+	if err != nil || c.TokenModel != types.TokenModel_TOKEN_MODEL_UNIQUE {
 		return "", false
 	}
 	t, err := k.Tokens.Get(ctx, collections.Join(classID, tokenID))
-	// A nested token is withheld with its tree: a hidden ancestor (or
-	// ancestor class) hides it everywhere x/artifact shows it.
-	if err != nil || t.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN || k.treeWithheld(ctx, t) {
+	if err != nil {
 		return "", false
 	}
 	return t.Owner, true

@@ -17,8 +17,7 @@ func (k msgServer) AcceptMedia(ctx context.Context, msg *types.MsgAcceptMedia) (
 	if _, err := k.decodeAddr("owner", msg.Owner); err != nil {
 		return nil, err
 	}
-	c, err := k.getClass(ctx, msg.ClassId)
-	if err != nil {
+	if _, err := k.getClass(ctx, msg.ClassId); err != nil {
 		return nil, err
 	}
 	t, err := k.getToken(ctx, msg.ClassId, msg.TokenId)
@@ -27,9 +26,6 @@ func (k msgServer) AcceptMedia(ctx context.Context, msg *types.MsgAcceptMedia) (
 	}
 	if !k.canActAs(ctx, msg.Owner, t.Owner) {
 		return nil, types.ErrNotTokenOwner
-	}
-	if isTargetHidden(c, t) {
-		return nil, types.ErrContentHidden
 	}
 	key := collections.Join3(t.ClassId, t.Id, msg.ProposalId)
 	mp, err := k.MediaProposals.Get(ctx, key)

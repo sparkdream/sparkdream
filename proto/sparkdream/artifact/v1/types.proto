@@ -9,13 +9,6 @@ import "sparkdream/common/v1/moderation_reason.proto";
 
 option go_package = "sparkdream/x/artifact/types";
 
-// ContentStatus is the moderation status of a class or token.
-enum ContentStatus {
-  CONTENT_STATUS_UNSPECIFIED = 0;
-  CONTENT_STATUS_ACTIVE = 1;
-  CONTENT_STATUS_HIDDEN = 2;
-}
-
 // TokenLock is the single lock a token can hold at a time. Every lock is
 // exclusive: a locked token cannot be transferred, listed, burned or take a
 // second lock (docs/x-artifact-spec.md §7.2, §16.2).
@@ -55,7 +48,8 @@ enum InboxKind {
   INBOX_KIND_UNIT_MINT = 4;
 }
 
-// HideTargetKind is what a hide record targets.
+// HideTargetKind is what a hide targeted. Retired with the hide messages
+// (tx.proto, "Retired messages"); kept for them and for HideRecord.
 enum HideTargetKind {
   HIDE_TARGET_KIND_UNSPECIFIED = 0;
   HIDE_TARGET_KIND_CLASS = 1;
@@ -64,7 +58,8 @@ enum HideTargetKind {
   HIDE_TARGET_KIND_EDITION = 3;
 }
 
-// HideOutcome is the lifecycle state of a hide record.
+// HideOutcome was the lifecycle state of a hide record. Retired; kept for
+// HideRecord.
 enum HideOutcome {
   HIDE_OUTCOME_UNSPECIFIED = 0;
   // Hidden; awaiting self-correct, appeal or expiry.
@@ -282,7 +277,9 @@ message Class {
   uint32 royalty_bps = 21;
   // How the royalty is divided; weights sum to 10000.
   repeated RoyaltyShare royalty_recipients = 22 [(gogoproto.nullable) = false];
-  ContentStatus status = 23;
+  // 23 was the moderation status; nothing hides a class any more.
+  reserved 23;
+  reserved "status";
   uint32 media_flags = 24;
   uint32 media_rules_version = 25;
   int64 created_at = 26;
@@ -365,7 +362,9 @@ message Token {
     (gogoproto.customtype) = "cosmossdk.io/math.Int",
     (gogoproto.nullable) = false
   ];
-  ContentStatus status = 10;
+  // 10 was the moderation status; nothing hides one any more.
+  reserved 10;
+  reserved "status";
   uint32 media_flags = 11;
   uint32 media_rules_version = 12;
   int64 minted_at = 13;
@@ -466,7 +465,10 @@ message PendingClassOwner {
   int64 expires_at = 3;
 }
 
-// HideRecord is the moderation record for a hidden class or token.
+// HideRecord was the moderation record of a hidden class, token or edition.
+// Retired: no state holds one after the x/artifact v2 migration, which reads
+// the records a network still has (to release the sentinel bonds of open
+// hides) and deletes them. Kept only for that migration.
 message HideRecord {
   uint64 id = 1;
   HideTargetKind target_kind = 2;
@@ -512,13 +514,6 @@ message PublicMintCountEntry {
 message QueueCursor {
   uint64 class_id = 1;
   uint64 cursor = 2;
-}
-
-// SentinelDailyHideEntry is a genesis export entry.
-message SentinelDailyHideEntry {
-  string sentinel = 1;
-  int64 day = 2;
-  uint32 count = 3;
 }
 
 // TokenModel is how a class holds its tokens. Fixed at creation.
@@ -658,7 +653,9 @@ message Edition {
   uint64 burned = 8;
   // Units in pending mints.
   uint64 reserved = 9;
-  ContentStatus status = 10;
+  // 10 was the moderation status; nothing hides one any more.
+  reserved 10;
+  reserved "status";
   uint32 media_flags = 11;
   uint32 media_rules_version = 12;
   int64 created_at = 13;
@@ -843,4 +840,47 @@ message Auction {
   // instead of selling when the token no longer matches.
   string high_bid_metadata_hash = 12;
   string high_bid_contents_hash = 13;
+}
+
+// Inscription is an image file stored on chain (docs/x-artifact-spec.md
+// §3.17). The record and the bytes are immutable: no message edits, hides or
+// deletes either. The bytes live in their own store entry and are served only
+// by Query/InscriptionBody. Classes, tokens, editions
+// and media versions name it with the uri "inscription:<id>".
+message Inscription {
+  // Ids start at 1.
+  uint64 id = 1;
+  string inscriber = 2 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // "image/png" or "image/jpeg".
+  string content_type = 3;
+  // Lowercase hex SHA-256 of the bytes. Unique: one inscription per file.
+  string hash = 4;
+  // Length of the bytes.
+  uint64 byte_size = 5;
+  // SPARK burned for the inscription.
+  string fee = 6 [
+    (cosmos_proto.scalar) = "cosmos.Int",
+    (gogoproto.customtype) = "cosmossdk.io/math.Int",
+    (gogoproto.nullable) = false
+  ];
+  // Unix seconds.
+  int64 created_at = 7;
+  // Pixel dimensions, read from the file's header.
+  uint32 width = 8;
+  uint32 height = 9;
+}
+
+// InscriptionBody is a genesis export entry: the bytes of one inscription.
+message InscriptionBody {
+  uint64 id = 1;
+  bytes data = 2;
+}
+
+// InscriptionQuota counts an address's inscriptions in one day (block
+// height / 14400). One record per inscriber, overwritten when the day
+// changes.
+message InscriptionQuota {
+  string address = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  int64 day = 2;
+  uint32 count = 3;
 }

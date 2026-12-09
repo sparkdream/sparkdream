@@ -64,9 +64,16 @@ enum MediaFlag {
 | collect `Item` | `image_uri` set, `reference_type` is `LINK` or `NFT` | `EXTERNAL_URI` |
 | collect `Collection` | `cover_uri` set | `EXTERNAL_URI` |
 | federation `FederatedContent` | `body` scanned as text; `content_uri` set | `INLINE_DATA` / `EXTERNAL_URI` |
-| artifact `Class`, `Token`, `Edition` | `uri` set, or a class's `token_uri_base` set | `EXTERNAL_URI` |
+| artifact `Class`, `Token`, `Edition` | `uri` set (for a class, also `token_uri_base`) | `EXTERNAL_URI` |
+| artifact `Inscription` | no label: every inscription is an image, by construction | (always media) |
 
 URLs inside text bodies (for example `<img src="https://...">` in HTML) are **not** labelled. The chain does not look for them. Clients treat every external URL in a rendered body as unchecked until it has a verdict (§6).
+
+**Inscriptions** are the one place where image bytes are on chain on purpose ([x-artifact-spec.md](x-artifact-spec.md) §7.28). They are not labelled, because there is nothing to detect: an inscription is a PNG or JPEG inside the storage file profile, checked by the chain when it is inscribed. Its bytes never arrive with a record: only `Query/InscriptionBody` returns them, so a client decides whether to fetch them, as for an off-chain file. An artifact `uri` of the form `inscription:<id>` names one.
+
+The chain never hides or deletes an inscription, so for them a scanner verdict is the whole of moderation: clients show a body only after a clean verdict (§6). A node operator can also keep their own node from serving listed files by pointing `app.toml` `[artifact] inscription-takedown-file` at a copy of a scanner's `takedown-hashes.json`; the body query of that node then answers `withheld` for them. That is the node's own choice and changes nothing on chain. A worker that should judge every inscription reads from a node without such a list.
+
+The same holds for every other x/artifact record: no class, token or edition is hidden, blanked or scrubbed on chain ([x-artifact-spec.md](x-artifact-spec.md) §7.11). Their names and descriptions are always returned, and a client shows their media only after a clean verdict for the `uri` (§6).
 
 Collect records never carry inline bytes: a data URI in any collect string field is **rejected** at message validation (§3.3), so collect labels come from which fields are set, never from a scan.
 
@@ -194,8 +201,8 @@ When workers disagree (removed against clean), removed wins and the conflict is 
 
 ### 5.1. What a worker does
 
-1. Follows blocks and indexes every record with `media_flags != 0`, plus external URLs found in rendered text bodies. For x/artifact that is the `uri` of every class, token and edition that is not withheld: what a token's viewers are shown (`displayed_metadata`) as well as what is stored, and `token_uri_base` plus the token id for a token with no media of its own. Each is a plain URI subject, so the verdict is about the address and the bytes fetched; a client shows the image only if those bytes are also the file the record's `uri_hash` names, when it names one.
-2. Fetches the material: flagged bodies through the body queries, off-chain references through storage gateways, external URIs over HTTP.
+1. Follows blocks and indexes every record with `media_flags != 0`, plus external URLs found in rendered text bodies. For x/artifact that is the `uri` of every class, token and edition: what a token's viewers are shown (`displayed_metadata`) as well as what is stored, and `token_uri_base` plus the token id for a token with no media of its own. Each is a plain URI subject, so the verdict is about the address and the bytes fetched; a client shows the image only if those bytes are also the file the record's `uri_hash` names, when it names one.
+2. Fetches the material: flagged bodies through the body queries, off-chain references through storage gateways, external URIs over HTTP, and every inscription through `Query/InscriptionBody` (subject record `artifact/inscription/<id>`, keyed by the inscription's hash; an inscription never changes, so it is judged once). Bytes that do not hash to the record, or fall outside the file profile, get no verdict.
 3. Decompresses, decodes and hashes it in a sandbox. Data URIs are extracted from the text after the same normalisation as the chain's rule (§3.2), so entity-encoded or line-wrapped payloads are decoded too. A blob is classified by its bytes, not its declared type: a browser picks the image decoder by sniffing, so `data:text/plain;base64,<png>` is still an image. The worker sniffs every decoded payload and judges it as media when either the declared or the sniffed type is media (`EffectiveMediaType`). A decoded payload that holds data URIs of its own (an HTML or SVG document) is extracted recursively, three levels deep; markers past that depth count as unextracted (step 4). Sniffing never yields SVG (`http.DetectContentType` has no SVG pattern, as the MIME sniffing standard has none), so an SVG declared as text is judged as text; that is not a bypass, because browsers equally refuse to render SVG in `<img>` without the `image/svg+xml` type, while an SVG declared as such is media, and raster data URIs nested in a text-declared SVG are still extracted and judged. `TestSVGSniffAssumption` in `tools/contentscan` pins this. Fetched bytes are different: there the type that decides is the host's, which the worker does not see, so a fetched document whose root element is `svg` (`IsSVG`) is named `image/svg+xml` whatever it sniffs as, and refused (§5.2).
 4. Runs detection (§5.2) and signs a verdict. **A worker never signs a verdict for a body it could not fully extract**: if any data-URI payload fails to decode, or fewer blobs come out than the chain's rule counts data URIs, it signs nothing (`ErrIncompleteExtraction`) and the subject stays unchecked. Judging only what decoded would sign "clean" for media nobody looked at, and every worker running the same code would agree, so the quorum would too.
 5. Appends the verdict to its feed, and periodically posts a checkpoint onchain (§8.2). For x/federation it is also the image attachments a record lists in `protocol_metadata.attachments` (the bridge links only a file whose bytes it hashed under `ap-canonical-v2`): each is a URI subject, video and audio are left out, and a `HIDDEN` or `REJECTED` record's files are not fetched. A client shows such an image only as bytes that hash to the attachment's `digest`.
@@ -228,6 +235,7 @@ Classifiers are probabilistic, so a verdict carries the exact model hashes and t
 - **What it looks at:** PNG, JPEG, GIF, BMP and still WebP, decoded by sniffed type, with EXIF rotation applied. A wide or tall image is covered by several squares along its length, a transparent one is judged over black and over white, and an animated GIF by a spread of its frames as shown. The score is the highest of these.
 - **SVG is refused, by every worker:** `Judge` returns `ErrUnsupportedMedia` for `image/svg+xml` before any classifier is asked, built-in or HTTP, so an SVG is never called clean (the hash lists still apply, so a listed SVG is still `removed`). An SVG is drawing instructions, not pixels. Judging one means rendering it exactly as the reader's browser will, and anything the scanner's renderer skips but a browser draws is a place to hide a picture behind identical bytes. Clients refuse to load `image/svg+xml` for the same reason (§6).
 - **What it does not look at:** video, audio, archives, SVG, AVIF/HEIC, animated PNG and animated WebP. For those it returns no score and the worker issues no verdict (`ErrUnsupportedMedia`), so the subject stays unchecked rather than being called clean on a partial look.
+- **A worker with no classifier at all** (`CS_IMAGE_MODEL` unset and no `CS_CLASSIFIER_URL`) clears no media: it issues no verdict for it, and leaves each such subject alone for six hours instead of fetching it again on every poll. The hash lists still apply.
 - **What it scores:** `sexual` only. It does not estimate age and does not score violence, so the CSAM heuristic below cannot fire from this model alone: sexual imagery is held under `sexual`. A worker that needs the other scores sets `CS_CLASSIFIER_URL` to a model server, which then replaces the built-in model.
 
 Without access to known-abuse hash lists, known material is caught only after someone reports it. That gap is accepted for now and closes if a membership is obtained. The list's terms will decide whether it may sit on decentralized workers or only on workers the council controls.
@@ -260,18 +268,19 @@ Feeds are static files on any hosting and can be mirrored freely. Anyone may pub
 | plain text (`media_flags == 0`) | shown immediately (fail open) | placeholder | "Not available on this site" |
 | flagged body | "Being checked" placeholder; body not fetched | placeholder | "Not available on this site" |
 | off-chain reference, image URI | never fetched | never fetched | never fetched |
+| inscription (`inscription:<id>`) | body not fetched | not fetched | not fetched |
 | link | URL text shown, not clickable | not clickable | not shown |
 | external URL inside a rendered body | not loaded | not loaded | not loaded |
 
 4. **Never load a `data:` URL from an unflagged body.** The chain's rule (§3.2) is a filter, not a sanitiser; a renderer that shows `media_flags == 0` bodies (HTML or Markdown) strips or refuses `data:` URLs in them.
-5. **Verify what is fetched.** A body fetched through a body query must match `body_hash`. A link with `content_hash` must match it. On mismatch, treat as unchecked.
+5. **Verify what is fetched.** A body fetched through a body query must match `body_hash`. An inscription body must match the record's `hash`, and is shown as an image of the recorded content type, never rendered as a document. A link with `content_hash` must match it. On mismatch, treat as unchecked.
 6. **Freshness.** If the newest verdict data is older than an operator-configured limit, flagged content stays unchecked. Text keeps working, so a stale feed degrades the site but never takes it down.
 
 Encrypted collections (`encrypted_data`) cannot be scanned: only members can decrypt them. Their contents are the members' responsibility, and clients render decrypted media under the same hold-until-checked policy where the client controls the fetch.
 
 ## 7. Human review
 
-- Categories other than `csam` go through the existing flag, sentinel and jury flows.
+- Categories other than `csam` go through the existing flag, sentinel and jury flows. x/artifact has none: for its records there is the verdict feed, and x/rep member reports against the member who issued the content.
 - **Likely CSAM is never shown to people.** Not to sentinels, not to randomly drawn jurors: that harms them and is illegal in most places. For this category, one trusted worker's removal stands alone, and any review uses only metadata (account, scores, hashes, the workers' signed verdicts).
 - Some jurisdictions oblige platforms to report suspected CSAM. A classifier hit may trigger that for operators subject to it.
 
@@ -431,6 +440,7 @@ Open:
 | x/artifact media addresses as URI subjects (`CS_ARTIFACTS`, default on) | `cmd/contentscan/artifacts.go` |
 | Federated posts' image attachments as URI subjects | `cmd/contentscan/sources.go` (`fedAttachmentURIs`) |
 | Rescan requests (`POST /rescan`) | `cmd/contentscan/rescan.go` |
+| Inscriptions: on-chain images, their body query and the worker's source (scanned with `CS_ARTIFACTS`) | `x/artifact/keeper/inscriptions.go`, `query_inscription_body.go`, `x/artifact/types/inscription.go`; `cmd/contentscan/inscriptions.go` |
 | Reference worker | [cmd/contentscan](../cmd/contentscan) (shipped in the `sparkdreamnft/sdap` image: `docker run … sdap:<ver> contentscan`) |
 | Built-in image-safety model (ViT inference, image decoding, views) | [tools/contentscan/vision](../tools/contentscan/vision); weights pinned in [Dockerfile-sdap](../deploy/docker/Dockerfile-sdap) |
 | Verifier compatibility (withheld federated bodies) | `cmd/sdapverify` reads `federated_content_body` for labelled rows |

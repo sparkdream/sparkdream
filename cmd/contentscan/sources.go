@@ -44,6 +44,9 @@ func (s subject) key() string {
 	case kindStorage:
 		// Done per attempt: a void or a reopen needs a fresh verdict.
 		return s.record + "#" + s.openedAt
+	case kindInscription:
+		// Immutable: done for good once judged.
+		return s.record + "#" + s.wantSHA256
 	case kindBody:
 		return s.record + "#" + s.bodyHashHex
 	case kindRef:
@@ -341,9 +344,11 @@ func (w *Worker) collect(ctx context.Context) ([]subject, error) {
 			return nil, fmt.Errorf("items of collection %s: %w", id, err)
 		}
 	}
-	// x/artifact: the media of classes, tokens and editions.
+	// x/artifact: the media of classes, tokens and editions, and the
+	// inscriptions (image files stored on chain).
 	if w.cfg.Artifacts {
 		out = append(out, w.collectArtifacts(ctx)...)
+		out = append(out, w.collectInscriptions(ctx)...)
 	}
 	// x/storage requests waiting for a permanent copy.
 	if w.cfg.Storage {

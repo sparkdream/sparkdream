@@ -69,9 +69,17 @@ func ValidateURIHash(field, h string) error {
 
 // ValidateURI checks an optional media URI: absolute, allowed scheme, no
 // whitespace, no userinfo, ASCII non-IP host for hierarchical schemes, and
-// no data URI (docs/x-artifact-spec.md §7.9).
+// no data URI (docs/x-artifact-spec.md §7.9). "inscription:<id>" names an
+// on-chain inscription and is accepted whatever allowed_uri_schemes holds;
+// whether that inscription exists is the keeper's check (§7.28).
 func ValidateURI(field, raw string, p Params) error {
 	if raw == "" {
+		return nil
+	}
+	if IsInscriptionURI(raw) {
+		if _, ok := ParseInscriptionURI(raw); !ok {
+			return errorsmod.Wrapf(ErrInvalidMetadata, "%s must be of the form inscription:<id>", field)
+		}
 		return nil
 	}
 	if commontypes.Saturate[uint32](len(raw)) > p.MaxUriLength {
@@ -186,6 +194,3 @@ func LabelToken(m TokenMetadata) uint32 {
 func (m TokenMetadata) IsEmpty() bool {
 	return m.Name == "" && m.Description == "" && m.Uri == "" && m.UriHash == "" && len(m.Attributes) == 0
 }
-
-// ScrubbedMetadata is what a scrubbed token's metadata becomes.
-func ScrubbedMetadata() TokenMetadata { return TokenMetadata{} }

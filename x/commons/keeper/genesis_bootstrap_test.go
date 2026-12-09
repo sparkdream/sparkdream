@@ -194,7 +194,7 @@ func TestOpsCommitteeCanOwnCurationCollections(t *testing.T) {
 	}
 }
 
-// x/artifact authorizes council-path moderation and operational params with
+// x/artifact authorizes its operational params with
 // IsCouncilAuthorized(commons, operations), which accepts the committee
 // policy -- and badge classes are issued by council bodies. As above, the
 // keeper check is only half of the grant: the proposal must also clear the
@@ -202,25 +202,23 @@ func TestOpsCommitteeCanOwnCurationCollections(t *testing.T) {
 func TestCouncilsCanRunArtifactBadges(t *testing.T) {
 	bootstrap, err := os.ReadFile("genesis_bootstrap.go")
 	require.NoError(t, err)
-	src := string(bootstrap)
-	block := func(name, endMarker string) string {
-		start := strings.Index(src, `Name:        "`+name+`"`)
-		require.NotEqual(t, -1, start, "%s block not found", name)
-		end := strings.Index(src[start:], endMarker)
-		require.NotEqual(t, -1, end, "end of %s block not found", name)
-		return src[start : start+end]
+	// Every council and standing committee can own a class and inscribe an
+	// image for it; the migration grants the same list on a running chain.
+	require.Len(t, keeper.ArtifactIssuerBodies, 9)
+	require.Contains(t, keeper.ArtifactIssuerMsgs, "/sparkdream.artifact.v1.MsgCreateClass")
+	require.Contains(t, keeper.ArtifactIssuerMsgs, "/sparkdream.artifact.v1.MsgInscribe")
+	for _, name := range keeper.ArtifactIssuerBodies {
+		msgs := bootstrapMsgs(t, name)
+		for _, m := range keeper.ArtifactIssuerMsgs {
+			require.Contains(t, msgs, m, "%s cannot execute %s", name, m)
+		}
+		// The operational params stay with the Commons Operations Committee.
+		holds := slices.Contains(msgs, "/sparkdream.artifact.v1.MsgUpdateOperationalParams")
+		require.Equal(t, name == "Commons Operations Committee", holds, name)
 	}
-	issuer := []string{"MsgCreateClass", "MsgMint", "MsgRevoke", "MsgSetMinters", "MsgCloseMinting", "MsgCancelOutgoing",
-		"MsgIssue", "MsgRedeem", "MsgRenew", "MsgLockRoyalty", "MsgReveal", "MsgRevealSeed", "MsgProposeMedia",
-		"MsgCreateEdition", "MsgMintUnits", "MsgRevokeUnits", "MsgFundEdition"}
-
-	council := block("Commons Council", "VetoPermissions")
-	for _, msg := range issuer {
-		require.Contains(t, council, `"/sparkdream.artifact.v1.`+msg+`"`, "Commons Council cannot execute artifact %s", msg)
-	}
-	ops := block("Commons Operations Committee", "MaxSpendPerEpoch")
-	for _, msg := range append(issuer, "MsgHideContent", "MsgUnhideContent", "MsgUpdateOperationalParams") {
-		require.Contains(t, ops, `"/sparkdream.artifact.v1.`+msg+`"`, "Operations Committee cannot execute artifact %s", msg)
+	// x/artifact has no moderation: no body is seeded with a hide message.
+	for _, msg := range keeper.RetiredArtifactModerationMsgs {
+		require.NotContains(t, string(bootstrap), `"`+msg+`"`)
 	}
 }
 
@@ -302,11 +300,12 @@ func bootstrapMsgs(t *testing.T, group string) []string {
 	bootstrap, err := os.ReadFile("genesis_bootstrap.go")
 	require.NoError(t, err)
 	src := string(bootstrap)
-	start := strings.Index(src, `Name:        "`+group+`"`)
-	require.NotEqual(t, -1, start, "%s block not found", group)
-	src = src[start:]
-	start = strings.Index(src, "StandardPermissions: []string{")
-	require.NotEqual(t, -1, start, "%s has no standard permissions", group)
+	loc := regexp.MustCompile(`Name:\s+"` + regexp.QuoteMeta(group) + `"`).FindStringIndex(src)
+	require.NotNil(t, loc, "%s block not found", group)
+	src = src[loc[0]:]
+	loc = regexp.MustCompile(`StandardPermissions:\s+\[\]string\{`).FindStringIndex(src)
+	require.NotNil(t, loc, "%s has no standard permissions", group)
+	start := loc[0]
 	end := strings.Index(src[start:], "\n\t\t},")
 	require.NotEqual(t, -1, end, "could not find the end of %s's permissions", group)
 	var out []string
@@ -389,6 +388,11 @@ func TestServiceControllerTestnetProposal(t *testing.T) {
 			// a body did not hold: all three for a council, the recovery
 			// one for a committee.
 			if m == keeper.ProjectRecoveryMsg || (council && slices.Contains(keeper.ProjectManagementMsgs, m)) {
+				continue
+			}
+			// The v6 -> v7 migration adds the artifact issuer messages a
+			// body did not hold (ArtifactIssuerMsgs).
+			if slices.Contains(keeper.ArtifactIssuerMsgs, m) && !slices.Contains(msg.AllowedMessages, m) {
 				continue
 			}
 			want = append(want, m)

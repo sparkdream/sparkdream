@@ -73,13 +73,6 @@ func TestQueries(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, f.bob.String(), po.Pending.ProposedOwner)
 
-	hr, err := f.query.HideRecordsByTarget(f.ctx, &types.QueryHideRecordsByTargetRequest{ClassId: id, TokenId: 3})
-	require.NoError(t, err)
-	require.Len(t, hr.Records, 1)
-	one, err := f.query.HideRecord(f.ctx, &types.QueryHideRecordRequest{HideId: hr.Records[0].Id})
-	require.NoError(t, err)
-	require.Equal(t, hr.Records[0], one.Record)
-
 	// Nil requests are rejected.
 	_, err = f.query.Class(f.ctx, nil)
 	require.Error(t, err)

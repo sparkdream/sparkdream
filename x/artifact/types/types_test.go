@@ -30,7 +30,6 @@ func TestParamsBounds(t *testing.T) {
 		{"listing duration", func(p *types.Params) { p.MaxListingDuration = types.MaxMaxListingDuration + 1 }},
 		{"batch", func(p *types.Params) { p.MaxBatchSize = 0 }},
 		{"expirations", func(p *types.Params) { p.MaxExpirationsPerBlock = 1 }},
-		{"hide expiry", func(p *types.Params) { p.HideExpiryBlocks = 0 }},
 		{"no schemes", func(p *types.Params) { p.AllowedUriSchemes = nil }},
 		{"http scheme", func(p *types.Params) { p.AllowedUriSchemes = []string{"http"} }},
 		{"data scheme", func(p *types.Params) { p.AllowedUriSchemes = []string{"ipfs", "data"} }},

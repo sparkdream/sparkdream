@@ -20,13 +20,12 @@ func (q queryServer) TokensByOwner(ctx context.Context, req *types.QueryTokensBy
 	if req.ClassId != 0 {
 		prefix = addrClassPrefix(addrs[0], req.ClassId)
 	}
-	cache := map[uint64]types.ContentStatus{}
 	view := func(key AddrTokenKey, _ collections.NoValue) (types.TokenView, error) {
 		t, err := q.k.Tokens.Get(ctx, collections.Join(key.K2(), key.K3()))
 		if err != nil {
 			return types.TokenView{}, err
 		}
-		return TokenView(ctx, q.classStatus(ctx, cache, t.ClassId), t, q.k.treeWithheld(ctx, t)), nil
+		return TokenView(ctx, t), nil
 	}
 	views, page, err := query.CollectionPaginate(ctx, q.k.TokensByOwner, capPage(req.Pagination), view, prefix)
 	if err != nil {

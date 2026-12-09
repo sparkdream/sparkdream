@@ -29,11 +29,6 @@ const (
 	EventListingUpdated        = "artifact_listing_updated"
 	EventDelisted              = "artifact_delisted"
 	EventSold                  = "artifact_sold"
-	EventHidden                = "artifact_hidden"
-	EventUnhidden              = "artifact_unhidden"
-	EventHideAppealed          = "artifact_hide_appealed"
-	EventHideResolved          = "artifact_hide_resolved"
-	EventMetadataScrubbed      = "artifact_metadata_scrubbed"
 	EventClassDrainProgress    = "artifact_class_drain_progress"
 	EventExpiryError           = "artifact_expiry_error"
 	EventOperationalParamsSet  = "artifact_operational_params_updated"
@@ -81,8 +76,5 @@ const (
 	EventAuctionStarted        = "artifact_auction_started"
 	EventBidPlaced             = "artifact_bid_placed"
 	EventAuctionSettled        = "artifact_auction_settled"
-
-	// Best-effort x/rep calls that failed (the hide still closes).
-	EventSentinelBondReleaseFailed = "artifact_bond_release_failed"
-	EventSentinelOutcomeFailed     = "artifact_sentinel_outcome_failed"
+	EventInscribed             = "artifact_inscribed"
 )

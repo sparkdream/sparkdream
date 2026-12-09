@@ -34,13 +34,12 @@ func SimulateMsgAcceptRental(ak types.AuthKeeper, bk types.BankKeeper, k keeper.
 			return noop(msg, "offer not open to the picked renter")
 		}
 		t, err := k.Tokens.Get(ctx, keeper.U64Pair(collectionsJoin(offer.ClassId, offer.TokenId)))
-		if err != nil || t.Owner != offer.Owner || t.Lock != types.TokenLock_TOKEN_LOCK_NONE ||
-			t.Status != types.ContentStatus_CONTENT_STATUS_ACTIVE || types.IsExpired(t, now) ||
+		if err != nil || t.Owner != offer.Owner || t.Lock != types.TokenLock_TOKEN_LOCK_NONE || types.IsExpired(t, now) ||
 			(t.ExpiresAt > 0 && now+offer.Duration > t.ExpiresAt) {
-			return noop(msg, "token moved, locked, hidden or expiring before the rental would end")
+			return noop(msg, "token moved, locked or expiring before the rental would end")
 		}
-		if c, err := k.Classes.Get(ctx, t.ClassId); err != nil || c.Status != types.ContentStatus_CONTENT_STATUS_ACTIVE {
-			return noop(msg, "class hidden or gone")
+		if _, err := k.Classes.Get(ctx, t.ClassId); err != nil {
+			return noop(msg, "class gone")
 		}
 		if offer.Price.Amount.IsPositive() && !k.GetParams(ctx).MarketEnabled {
 			return noop(msg, "market disabled")

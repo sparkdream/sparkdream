@@ -31,9 +31,6 @@ func (k Keeper) isMinter(ctx context.Context, c types.Class, addr string) bool {
 
 // mintable checks that a class accepts new mints.
 func mintable(c types.Class) error {
-	if c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		return types.ErrContentHidden
-	}
 	if c.MintingClosed {
 		return types.ErrMintingClosed
 	}

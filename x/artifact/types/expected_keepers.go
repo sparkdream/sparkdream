@@ -33,24 +33,20 @@ type IdentityKeeper interface {
 	DreamDenom(ctx context.Context) string
 }
 
-// RepKeeper is the subset of x/rep used for membership gates and sentinel
-// moderation. Late-wired from app.go.
+// RepKeeper is the subset of x/rep used for membership gates. Late-wired
+// from app.go.
 type RepKeeper interface {
 	IsActiveMember(ctx context.Context, addr sdk.AccAddress) bool
 	GetTrustLevel(ctx context.Context, addr sdk.AccAddress) (reptypes.TrustLevel, error)
 
-	EligibleForRole(ctx context.Context, roleType reptypes.RoleType, addr string) (reptypes.BondedRole, error)
-	RoleOverturnCooldownUntil(ctx context.Context, roleType reptypes.RoleType, addr string) int64
-	GetAvailableBond(ctx context.Context, roleType reptypes.RoleType, addr string) (math.Int, error)
-	ReserveBond(ctx context.Context, roleType reptypes.RoleType, addr string, amount math.Int) error
+	// ReleaseBond is used only by the v2 migration, which gives back the
+	// DREAM a sentinel had reserved on a hide that was still open when
+	// moderation was removed (keeper/migrations.go).
 	ReleaseBond(ctx context.Context, roleType reptypes.RoleType, addr string, amount math.Int) error
-	SlashBond(ctx context.Context, roleType reptypes.RoleType, addr string, amount math.Int, reason string) error
-	RecordRoleAction(ctx context.Context, roleType reptypes.RoleType, addr, kind string) error
-	RecordRoleOutcome(ctx context.Context, roleType reptypes.RoleType, addr, kind string, upheld bool) error
-
-	// CreateGovActionAppeal opens a moderation appeal (bond, jury, deadline)
-	// whose verdict comes back through RepAppealTarget.
-	CreateGovActionAppeal(ctx context.Context, actionType reptypes.GovActionType, actionTarget string, appellant sdk.AccAddress, reason string) (uint64, uint64, error)
+	// OverturnOpenAppeals is used only by the v2 migration too: it closes
+	// every x/rep appeal of an artifact hide that is still open, with the
+	// appellant's bond refunded in full.
+	OverturnOpenAppeals(ctx context.Context, actionType reptypes.GovActionType, resolver, reason string) (int, error)
 
 	// GetInitiative reads an initiative an impact certificate claims
 	// (docs/x-artifact-spec.md §7.21). Read-only: x/rep never calls back.

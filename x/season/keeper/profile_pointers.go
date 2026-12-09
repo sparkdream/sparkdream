@@ -39,7 +39,7 @@ func (k Keeper) linksHold(ctx context.Context, member string, collectionID uint6
 }
 
 // avatarHolds reports whether the token can be shown as member's avatar: a
-// visible token of a single-token class that they own right now.
+// token of a single-token class that they own right now.
 func (k Keeper) avatarHolds(ctx context.Context, member string, classID, tokenID uint64) bool {
 	if classID == 0 || k.late.artifactKeeper == nil {
 		return false

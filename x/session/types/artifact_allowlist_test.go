@@ -52,6 +52,7 @@ func TestArtifactSessionAllowlist(t *testing.T) {
 		"/sparkdream.artifact.v1.MsgCreateClass", "/sparkdream.artifact.v1.MsgCreateEdition",
 		"/sparkdream.artifact.v1.MsgTransfer", "/sparkdream.artifact.v1.MsgBuy", "/sparkdream.artifact.v1.MsgBurn",
 		"/sparkdream.artifact.v1.MsgForceBuy", "/sparkdream.artifact.v1.MsgBid", "/sparkdream.artifact.v1.MsgMakeOffer",
+		"/sparkdream.artifact.v1.MsgInscribe",
 	} {
 		require.False(t, allowed[url], "%s moves or burns value: never delegable", url)
 	}

@@ -66,8 +66,8 @@
 //	CS_IPFS_GATEWAY / CS_ARWEAVE_GATEWAY / CS_FILECOIN_GATEWAY / CS_JACKAL_GATEWAY
 //	                      URL templates with {id}
 //	CS_URI_TTL            lifetime of plain-URI verdicts (default 720h)
-//	CS_ARTIFACTS          scan the media addresses of x/artifact classes, tokens
-//	                      and editions (default true)
+//	CS_ARTIFACTS          scan x/artifact: the media addresses of classes, tokens
+//	                      and editions, and the inscriptions (default true)
 //	CS_STORAGE            scan x/storage permanent-copy requests and flag removed
 //	                      hashes there (default true; needs MsgFlagRemoved in the
 //	                      worker's session key, and the scanner approved in x/storage)
@@ -132,7 +132,7 @@ type Config struct {
 	MaxFetchBytes   int64
 	Proxy           string
 	AllowPrivate    bool
-	// Artifacts: scan the media addresses of x/artifact.
+	// Artifacts: scan the media addresses and the inscriptions of x/artifact.
 	Artifacts bool
 	// Storage: scan x/storage requests and flag removed hashes there.
 	Storage bool

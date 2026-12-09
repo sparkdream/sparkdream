@@ -50,16 +50,8 @@ var (
 	ListingsKey            = collections.NewPrefix(16)
 	ListingsBySellerKey    = collections.NewPrefix(17)
 	ListingExpiryKey       = collections.NewPrefix(18)
-	ClassCancelQueueKey    = collections.NewPrefix(19)
-	ClassScrubQueueKey     = collections.NewPrefix(20)
 	PendingClassOwnersKey  = collections.NewPrefix(21)
 	PendingOwnerExpiryKey  = collections.NewPrefix(22)
-	HideSeqKey             = collections.NewPrefix(23)
-	HideRecordsKey         = collections.NewPrefix(24)
-	HideByTargetKey        = collections.NewPrefix(25)
-	HideExpiryKey          = collections.NewPrefix(26)
-	SentinelDailyHidesKey  = collections.NewPrefix(27)
-	HidesByTargetAllKey    = collections.NewPrefix(28)
 	FailedExpiryKey        = collections.NewPrefix(29)
 	TokenExpiryKey         = collections.NewPrefix(30)
 	MediaProposalsKey      = collections.NewPrefix(31)
@@ -97,6 +89,14 @@ var (
 	AuctionByTokenKey   = collections.NewPrefix(59)
 	AuctionEndsKey      = collections.NewPrefix(60)
 	AuctionsBySellerKey = collections.NewPrefix(61)
+
+	// Inscriptions (docs/x-artifact-spec.md §4).
+	InscriptionSeqKey          = collections.NewPrefix(62)
+	InscriptionsKey            = collections.NewPrefix(63)
+	InscriptionDataKey         = collections.NewPrefix(64)
+	InscriptionByHashKey       = collections.NewPrefix(65)
+	InscriptionsByInscriberKey = collections.NewPrefix(66)
+	InscriptionQuotasKey       = collections.NewPrefix(67)
 )
 
 // MintOrigin is the inbox-cap origin for pending mints of a class
@@ -110,3 +110,17 @@ func MintOrigin(classID uint64) string {
 func ModuleAddressString() string {
 	return authtypes.NewModuleAddress(ModuleName).String()
 }
+
+// Prefixes of the retired moderation state (hide records, their indexes and
+// the two class queues a hide filled). The x/artifact v2 migration reads and
+// empties them; nothing else touches them and they are never reused.
+var (
+	LegacyClassCancelQueueKey   = collections.NewPrefix(19)
+	LegacyClassScrubQueueKey    = collections.NewPrefix(20)
+	LegacyHideSeqKey            = collections.NewPrefix(23)
+	LegacyHideRecordsKey        = collections.NewPrefix(24)
+	LegacyHideByTargetKey       = collections.NewPrefix(25)
+	LegacyHideExpiryKey         = collections.NewPrefix(26)
+	LegacySentinelDailyHidesKey = collections.NewPrefix(27)
+	LegacyHidesByTargetAllKey   = collections.NewPrefix(28)
+)

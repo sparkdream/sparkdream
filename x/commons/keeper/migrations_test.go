@@ -451,3 +451,73 @@ func TestMigrateV5ToV6RemovesWrappersOfRetiredMessages(t *testing.T) {
 	require.Equal(t, wrap(live).TypeUrl, got.Messages[0].TypeUrl)
 	require.Equal(t, wrap(live).Value, got.Messages[0].Value)
 }
+
+// The v7 migration takes the two retired x/artifact moderation messages out
+// of every stored allowlist and leaves everything else.
+func TestMigrateV6ToV7RemovesArtifactModerationMsgs(t *testing.T) {
+	f := initFixture(t)
+	const held = "/sparkdream.artifact.v1.MsgUpdateOperationalParams"
+	require.Equal(t, []string{"/sparkdream.artifact.v1.MsgHideContent", "/sparkdream.artifact.v1.MsgUnhideContent"},
+		keeper.RetiredArtifactModerationMsgs)
+	set := func(policy string, msgs ...string) {
+		require.NoError(t, f.keeper.PolicyPermissions.Set(f.ctx, policy,
+			types.PolicyPermissions{PolicyAddress: policy, AllowedMessages: msgs}))
+	}
+	set("ops policy", "/sparkdream.artifact.v1.MsgMint", keeper.RetiredArtifactModerationMsgs[0], held, keeper.RetiredArtifactModerationMsgs[1])
+	set("another policy", keeper.RetiredArtifactModerationMsgs[1])
+	set("untouched policy", held)
+
+	for round := 0; round < 2; round++ {
+		require.NoError(t, f.keeper.MigrateV6ToV7(f.ctx))
+		for policy, want := range map[string][]string{
+			"ops policy":       {"/sparkdream.artifact.v1.MsgMint", held},
+			"another policy":   {},
+			"untouched policy": {held},
+		} {
+			perms, err := f.keeper.PolicyPermissions.Get(f.ctx, policy)
+			require.NoError(t, err)
+			require.ElementsMatch(t, want, perms.AllowedMessages, policy)
+		}
+	}
+}
+
+// The v7 migration gives every council and standing committee the messages
+// to own an x/artifact class and inscribe an image, keeps what a body
+// already holds without doubling it, and leaves every other body alone.
+func TestMigrateV6ToV7GrantsArtifactIssuerMsgs(t *testing.T) {
+	f := initFixture(t)
+	const held = "/sparkdream.commons.v1.MsgUpdateGroupMembers"
+	const mint, inscribe = "/sparkdream.artifact.v1.MsgMint", "/sparkdream.artifact.v1.MsgInscribe"
+	require.Contains(t, keeper.ArtifactIssuerMsgs, mint)
+	require.Contains(t, keeper.ArtifactIssuerMsgs, inscribe)
+	require.NoError(t, f.keeper.MigrateV6ToV7(f.ctx)) // none of the bodies yet
+
+	policy := func(name string) string { return "policy of " + name }
+	set := func(name string, msgs ...string) {
+		require.NoError(t, f.keeper.Groups.Set(f.ctx, name, types.Group{PolicyAddress: policy(name)}))
+		require.NoError(t, f.keeper.PolicyPermissions.Set(f.ctx, policy(name),
+			types.PolicyPermissions{PolicyAddress: policy(name), AllowedMessages: msgs}))
+	}
+	// A body that held part of the set (and a retired hide message), one
+	// that held none, and two bodies the grant is not for.
+	set("Commons Operations Committee", held, mint, keeper.RetiredArtifactModerationMsgs[0])
+	set("Technical Governance Committee", held)
+	set("Commons Supervisory Board", held)
+	set("Aurora Working Group", held)
+
+	rest := slices.DeleteFunc(slices.Clone(keeper.ArtifactIssuerMsgs), func(m string) bool { return m == mint })
+	want := map[string][]string{
+		"Commons Operations Committee":   append([]string{held, mint}, rest...),
+		"Technical Governance Committee": append([]string{held}, keeper.ArtifactIssuerMsgs...),
+		"Commons Supervisory Board":      {held},
+		"Aurora Working Group":           {held},
+	}
+	for round := 0; round < 2; round++ { // running it again changes nothing
+		require.NoError(t, f.keeper.MigrateV6ToV7(f.ctx))
+		for name, msgs := range want {
+			perms, err := f.keeper.PolicyPermissions.Get(f.ctx, policy(name))
+			require.NoError(t, err)
+			require.Equal(t, msgs, perms.AllowedMessages, name)
+		}
+	}
+}

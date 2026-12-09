@@ -19,8 +19,7 @@ func SimulateMsgMintUnits(ak types.AuthKeeper, bk types.BankKeeper, k keeper.Kee
 	) (simtypes.OperationMsg, []simtypes.FutureOperation, error) {
 		msg := &types.MsgMintUnits{}
 		c, e, owner, ok := randomEdition(r, ctx, k, accs, func(c types.Class, e types.Edition) bool {
-			return c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && !c.MintingClosed &&
-				e.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && (e.MaxSupply == 0 || e.Supply+e.Burned+e.Reserved+10 <= e.MaxSupply)
+			return !c.MintingClosed && (e.MaxSupply == 0 || e.Supply+e.Burned+e.Reserved+10 <= e.MaxSupply)
 		})
 		if !ok {
 			return noop(msg, "no mintable edition")

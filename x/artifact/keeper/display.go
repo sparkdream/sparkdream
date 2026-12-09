@@ -20,7 +20,7 @@ import (
 // renderer (single-token queries only); list queries show stored state.
 func (k Keeper) tokenView(ctx context.Context, c types.Class, t types.Token, withRenderer bool) types.TokenView {
 	hash := types.MetadataHash(t.Metadata)
-	view := types.TokenView{Token: t, MetadataHash: hash, ClassStatus: c.Status, Expired: types.IsExpired(t, now(ctx))}
+	view := types.TokenView{Token: t, MetadataHash: hash, Expired: types.IsExpired(t, now(ctx))}
 	if t.Lock == types.TokenLock_TOKEN_LOCK_RENTED {
 		// A rental past its term (not yet ended by the EndBlocker) no
 		// longer names a user: services gating on user must not keep
@@ -35,13 +35,6 @@ func (k Keeper) tokenView(ctx context.Context, c types.Class, t types.Token, wit
 	}
 	if t.Descendants > 0 {
 		view.ContentsHash, _ = k.ContentsHash(ctx, t)
-	}
-	if k.treeWithheld(ctx, t) || c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN || t.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		view.Token.Metadata = types.TokenMetadata{}
-		view.Token.Schedule = nil
-		view.Token.MediaVersions = nil
-		view.Withheld = true
-		return view
 	}
 	if c.Reveal.Kind == types.RevealKind_REVEAL_KIND_GENERATIVE_SEED && c.Reveal.RevealedAt != 0 {
 		if seed, err := hex.DecodeString(c.Reveal.Seed); err == nil {

@@ -32,9 +32,6 @@ func (k msgServer) MakeOffer(ctx context.Context, msg *types.MsgMakeOffer) (*typ
 	if err := marketable(c); err != nil {
 		return nil, err
 	}
-	if c.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-		return nil, types.ErrContentHidden
-	}
 	if msg.TokenId != 0 {
 		t, err := k.getToken(ctx, msg.ClassId, msg.TokenId)
 		if err != nil {
@@ -42,9 +39,6 @@ func (k msgServer) MakeOffer(ctx context.Context, msg *types.MsgMakeOffer) (*typ
 		}
 		if k.sameMember(ctx, t.Owner, msg.Bidder) {
 			return nil, errorsmod.Wrap(types.ErrInvalidRecipient, "you already hold this token")
-		}
-		if t.Status == types.ContentStatus_CONTENT_STATUS_HIDDEN {
-			return nil, types.ErrContentHidden
 		}
 	} else if msg.ExpectedMetadataHash != "" || msg.ExpectedContentsHash != "" {
 		return nil, errorsmod.Wrap(types.ErrInvalidMetadata, "collection offers take no metadata or contents pin")

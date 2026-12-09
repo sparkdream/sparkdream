@@ -77,5 +77,8 @@ func (k Keeper) validateCraftOutput(ctx context.Context, c types.Class, meta typ
 	if c.Reveal.Reveals() {
 		return errorsmod.Wrap(types.ErrInvalidRecipe, "commit-reveal classes cannot be crafted into")
 	}
-	return types.ValidateTokenMetadata(meta, p)
+	if err := types.ValidateTokenMetadata(meta, p); err != nil {
+		return err
+	}
+	return k.checkInscriptionRef(ctx, meta.Uri, meta.UriHash)
 }

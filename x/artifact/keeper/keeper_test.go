@@ -100,21 +100,25 @@ type mockRep struct {
 	members   map[string]reptypes.TrustLevel
 	sentinels map[string]math.Int // available bond
 	reserved  map[string]math.Int
-	slashed   map[string]math.Int
-	actions   []string
-	outcomes  []string
-	cooldown  map[string]int64
-	appeals   []string // "<action type>:<target>" opened via CreateGovActionAppeal
-	// onCreateGovActionAppeal, when set, runs inside CreateGovActionAppeal,
-	// where the real x/rep keeper reads the appeal target to seat the jury.
-	onCreateGovActionAppeal func(ctx context.Context, actionType reptypes.GovActionType, target string)
 	// initiatives backs impact-certificate claims (GetInitiative).
 	initiatives map[uint64]reptypes.Initiative
 	// migrated maps a tombstoned address to its canonical successor
 	// (member key migration alias contract).
 	migrated map[string]string
-	// releaseErr / outcomeErr make ReleaseBond / RecordRoleOutcome fail.
-	releaseErr, outcomeErr error
+	// releaseErr makes ReleaseBond fail.
+	releaseErr error
+	// overturned records the action types OverturnOpenAppeals was called
+	// for; overturnErr makes it fail.
+	overturned  []reptypes.GovActionType
+	overturnErr error
+}
+
+func (r *mockRep) OverturnOpenAppeals(_ context.Context, t reptypes.GovActionType, _, _ string) (int, error) {
+	if r.overturnErr != nil {
+		return 0, r.overturnErr
+	}
+	r.overturned = append(r.overturned, t)
+	return 0, nil
 }
 
 func (r *mockRep) canonical(a string) string {
@@ -150,7 +154,7 @@ func (r *mockRep) AllAddressesOf(ctx context.Context, m string) []string {
 func newMockRep() *mockRep {
 	return &mockRep{
 		members: map[string]reptypes.TrustLevel{}, sentinels: map[string]math.Int{},
-		reserved: map[string]math.Int{}, slashed: map[string]math.Int{}, cooldown: map[string]int64{},
+		reserved:    map[string]math.Int{},
 		initiatives: map[uint64]reptypes.Initiative{}, migrated: map[string]string{},
 	}
 }
@@ -174,30 +178,6 @@ func (r *mockRep) GetTrustLevel(_ context.Context, a sdk.AccAddress) (reptypes.T
 	}
 	return lvl, nil
 }
-func (r *mockRep) EligibleForRole(_ context.Context, _ reptypes.RoleType, addr string) (reptypes.BondedRole, error) {
-	if _, ok := r.sentinels[addr]; !ok {
-		return reptypes.BondedRole{}, fmt.Errorf("not a sentinel")
-	}
-	return reptypes.BondedRole{Address: addr}, nil
-}
-func (r *mockRep) RoleOverturnCooldownUntil(_ context.Context, _ reptypes.RoleType, addr string) int64 {
-	return r.cooldown[addr]
-}
-func (r *mockRep) GetAvailableBond(_ context.Context, _ reptypes.RoleType, addr string) (math.Int, error) {
-	v, ok := r.sentinels[addr]
-	if !ok {
-		return math.ZeroInt(), fmt.Errorf("no bond")
-	}
-	return v, nil
-}
-func (r *mockRep) ReserveBond(_ context.Context, _ reptypes.RoleType, addr string, amt math.Int) error {
-	if r.sentinels[addr].LT(amt) {
-		return fmt.Errorf("insufficient bond")
-	}
-	r.sentinels[addr] = r.sentinels[addr].Sub(amt)
-	r.reserved[addr] = r.reservedOf(addr).Add(amt)
-	return nil
-}
 func (r *mockRep) reservedOf(addr string) math.Int {
 	if v, ok := r.reserved[addr]; ok {
 		return v
@@ -210,34 +190,6 @@ func (r *mockRep) ReleaseBond(_ context.Context, _ reptypes.RoleType, addr strin
 	}
 	r.reserved[addr] = r.reservedOf(addr).Sub(amt)
 	r.sentinels[addr] = r.sentinels[addr].Add(amt)
-	return nil
-}
-func (r *mockRep) SlashBond(_ context.Context, _ reptypes.RoleType, addr string, amt math.Int, _ string) error {
-	r.reserved[addr] = r.reservedOf(addr).Sub(amt)
-	prev, ok := r.slashed[addr]
-	if !ok {
-		prev = math.ZeroInt()
-	}
-	r.slashed[addr] = prev.Add(amt)
-	return nil
-}
-func (r *mockRep) RecordRoleAction(_ context.Context, _ reptypes.RoleType, addr, kind string) error {
-	r.actions = append(r.actions, kind)
-	return nil
-}
-func (r *mockRep) CreateGovActionAppeal(ctx context.Context, actionType reptypes.GovActionType, target string, _ sdk.AccAddress, _ string) (uint64, uint64, error) {
-	if r.onCreateGovActionAppeal != nil {
-		r.onCreateGovActionAppeal(ctx, actionType, target)
-	}
-	r.appeals = append(r.appeals, actionType.String()+":"+target)
-	return uint64(len(r.appeals)), uint64(100 + len(r.appeals)), nil
-}
-
-func (r *mockRep) RecordRoleOutcome(_ context.Context, _ reptypes.RoleType, addr, kind string, upheld bool) error {
-	if r.outcomeErr != nil {
-		return r.outcomeErr
-	}
-	r.outcomes = append(r.outcomes, fmt.Sprintf("%s:%t", kind, upheld))
 	return nil
 }
 
@@ -458,7 +410,5 @@ func (f *fixture) moduleBalance() math.Int {
 func sdkCoin(denom string, n int64) sdk.Coin { return sdk.NewInt64Coin(denom, n) }
 
 func keeperPair(a, b uint64) collections.Pair[uint64, uint64] { return collections.Join(a, b) }
-
-type keeperPairT = collections.Pair[uint64, uint64]
 
 func u64s(v uint64) string { return strconv.FormatUint(v, 10) }

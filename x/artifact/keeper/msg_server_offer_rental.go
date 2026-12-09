@@ -37,9 +37,6 @@ func (k msgServer) OfferRental(ctx context.Context, msg *types.MsgOfferRental) (
 	if t.Lock == types.TokenLock_TOKEN_LOCK_NESTED {
 		return nil, errorsmod.Wrap(types.ErrTokenLocked, "nested tokens rent out with their parent")
 	}
-	if isTargetHidden(c, t) {
-		return nil, types.ErrContentHidden
-	}
 	if msg.User != "" {
 		if k.sameMember(ctx, msg.User, msg.Owner) {
 			return nil, errorsmod.Wrap(types.ErrInvalidRecipient, "cannot rent to yourself")

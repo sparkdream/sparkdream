@@ -30,7 +30,6 @@ func SimulateMsgList(
 		now := ctx.BlockTime().Unix()
 		t, owner, ok := randomToken(r, ctx, k, accs, func(c types.Class, t types.Token) bool {
 			return c.Flags.Transferable && !c.IsHarberger() && t.Lock == types.TokenLock_TOKEN_LOCK_NONE &&
-				c.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE && t.Status == types.ContentStatus_CONTENT_STATUS_ACTIVE &&
 				!types.IsExpired(t, now) && (t.RedeemedAt == 0 || c.Flags.RedeemedTransferable)
 		})
 		if !ok {

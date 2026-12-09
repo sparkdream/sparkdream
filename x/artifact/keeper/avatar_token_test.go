@@ -3,14 +3,13 @@ package keeper_test
 import (
 	"testing"
 
-	"cosmossdk.io/collections"
 	"github.com/stretchr/testify/require"
 
 	"sparkdream/x/artifact/types"
 )
 
 // TestAvatarToken: a member's profile may show a token as their avatar only
-// while it is a visible token of a visible single-token class, and the
+// while it is a token of a single-token class, and the
 // owner returned is the current one.
 func TestAvatarToken(t *testing.T) {
 	f := initFixture(t)
@@ -35,20 +34,6 @@ func TestAvatarToken(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, f.bob.String(), owner)
 
-	// A hidden token is not shown; nor is any token of a hidden class.
-	tok := f.token(id, 1)
-	tok.Status = types.ContentStatus_CONTENT_STATUS_HIDDEN
-	require.NoError(t, f.keeper.Tokens.Set(f.ctx, collections.Join(id, uint64(1)), tok))
-	_, ok = f.keeper.AvatarToken(f.ctx, id, 1)
-	require.False(t, ok, "hidden token")
-	tok.Status = types.ContentStatus_CONTENT_STATUS_ACTIVE
-	require.NoError(t, f.keeper.Tokens.Set(f.ctx, collections.Join(id, uint64(1)), tok))
-	c := f.class(id)
-	c.Status = types.ContentStatus_CONTENT_STATUS_HIDDEN
-	require.NoError(t, f.keeper.Classes.Set(f.ctx, id, c))
-	_, ok = f.keeper.AvatarToken(f.ctx, id, 1)
-	require.False(t, ok, "hidden class")
-
 	// Editions are balances held by many members, never an avatar.
 	editions := f.createEditionsClass(f.alice)
 	edition := f.createEdition(f.alice, editions, 10, types.ImpactClaim{})
@@ -56,9 +41,9 @@ func TestAvatarToken(t *testing.T) {
 	require.False(t, ok, "an edition is not a single token")
 }
 
-// TestAvatarTokenNestedUnderHiddenParent: a nested token is withheld with
-// its tree, so it stops being an avatar while an ancestor is hidden.
-func TestAvatarTokenNestedUnderHiddenParent(t *testing.T) {
+// TestAvatarTokenNested: a token nested in another is still its holder's
+// avatar.
+func TestAvatarTokenNested(t *testing.T) {
 	f := initFixture(t)
 	frames := f.createClass(f.alice)
 	frame := f.mint(f.alice, frames, f.bob, 1)[0].TokenId
@@ -71,20 +56,7 @@ func TestAvatarTokenNestedUnderHiddenParent(t *testing.T) {
 	require.NoError(t, err)
 
 	owner, ok := f.keeper.AvatarToken(f.ctx, gear, badge)
-	require.True(t, ok, "a nested token of a visible tree can be an avatar")
+	require.True(t, ok, "a nested token can be an avatar")
 	require.Equal(t, f.bob.String(), owner)
 
-	parent := f.token(frames, frame)
-	parent.Status = types.ContentStatus_CONTENT_STATUS_HIDDEN
-	require.NoError(t, f.keeper.Tokens.Set(f.ctx, collections.Join(frames, frame), parent))
-	_, ok = f.keeper.AvatarToken(f.ctx, gear, badge)
-	require.False(t, ok, "hidden parent token")
-
-	parent.Status = types.ContentStatus_CONTENT_STATUS_ACTIVE
-	require.NoError(t, f.keeper.Tokens.Set(f.ctx, collections.Join(frames, frame), parent))
-	c := f.class(frames)
-	c.Status = types.ContentStatus_CONTENT_STATUS_HIDDEN
-	require.NoError(t, f.keeper.Classes.Set(f.ctx, frames, c))
-	_, ok = f.keeper.AvatarToken(f.ctx, gear, badge)
-	require.False(t, ok, "hidden parent class")
 }

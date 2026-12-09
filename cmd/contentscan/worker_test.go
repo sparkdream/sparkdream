@@ -26,7 +26,8 @@ import (
 type fakeChain struct {
 	routes    map[string]string
 	broadcast []sdk.Msg
-	down      bool // every query fails as an unreachable node would
+	down      bool           // every query fails as an unreachable node would
+	gets      map[string]int // queries answered, by path
 }
 
 func (f *fakeChain) GetJSON(_ context.Context, path string, out any) error {
@@ -40,6 +41,10 @@ func (f *fakeChain) GetJSON(_ context.Context, path string, out any) error {
 	if f.down {
 		return fmt.Errorf("sdaptx: get %s: connection refused", base)
 	}
+	if f.gets == nil {
+		f.gets = map[string]int{}
+	}
+	f.gets[base]++
 	body, ok := f.routes[base]
 	if !ok {
 		return fmt.Errorf("sdaptx: get %s: status 404: no route", base)
