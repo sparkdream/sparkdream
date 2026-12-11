@@ -178,6 +178,9 @@ func (k Keeper) CreateInvitation(ctx context.Context, inviter, invitee sdk.AccAd
 		return 0, err
 	}
 
+	// A new address needs an account to sign its acceptance.
+	k.ensureInviteeAccount(ctx, invitee)
+
 	// Decrement invitation credits
 	inviterMember.InvitationCredits--
 	if err := k.Member.Set(ctx, inviter.String(), inviterMember); err != nil {

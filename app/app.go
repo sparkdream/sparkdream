@@ -669,7 +669,9 @@ func New(
 		shieldGas,
 		// Session fee decorator: deducts fees from granter for MsgExecSession txs.
 		sessionante.NewSessionFeeDecorator(app.SessionKeeper, app.BankKeeper),
-		// Wrap DeductFeeDecorator to skip fee deduction when shield/session already paid.
+		// Invitation fee waiver: a new invitee's acceptance pays no fee.
+		repante.NewInvitationFeeDecorator(app.RepKeeper, app.AuthKeeper),
+		// Wrap DeductFeeDecorator to skip fee deduction when shield/session already paid or x/rep waived it.
 		shieldante.NewSkipIfFeePaidDecorator(
 			cosmos_ante.NewDeductFeeDecorator(app.AuthKeeper, app.BankKeeper, nil, anteOptions.TxFeeChecker),
 		),

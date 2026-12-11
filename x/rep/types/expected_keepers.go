@@ -33,7 +33,12 @@ type IdentityKeeper interface {
 // AuthKeeper defines the expected interface for the Auth module.
 type AuthKeeper interface {
 	AddressCodec() address.Codec
-	GetAccount(context.Context, sdk.AccAddress) sdk.AccountI // only used for simulation
+	GetAccount(context.Context, sdk.AccAddress) sdk.AccountI
+	// NewAccountWithAddress and SetAccount create an invitee's account when
+	// the invitation is made, so a new address can sign its acceptance with
+	// a known account number (ensureInviteeAccount).
+	NewAccountWithAddress(context.Context, sdk.AccAddress) sdk.AccountI
+	SetAccount(context.Context, sdk.AccountI)
 	// Methods imported from account should be defined here
 }
 

@@ -416,6 +416,31 @@ enum InvitationStatus {
   locked by `(accountability_end_epoch, id)` for the settlement sweep; it is
   rebuilt at InitGenesis from `stake_held`.
 
+**Accepting without funds.** An invited address usually holds no SPARK and
+has no account, so it could neither sign nor pay for its acceptance.
+`CreateInvitation` creates the invitee's account when it has none
+(`keeper/invitee_account.go`; the x/rep v4 migration does it for invitations
+already pending), and the ante handler waives the fee of the acceptance
+(`ante/invitation_fee.go`) when all of these hold:
+
+- the tx carries exactly one message, a `MsgAcceptInvitation` that accepts
+  the chain's content license and carries no recovery commitment or one of
+  the right size;
+- it is an ordered tx, declares no fee and at most 1,000,000 gas, and names
+  no fee granter and no fee payer other than the invitee;
+- it names a PENDING invitation addressed to the signer;
+- the signer's account has never signed (sequence 0 and no public key).
+
+Anything else pays the fee as usual. The last two conditions bound the free
+txs to one per invitation, which costs its inviter a credit and locked DREAM.
+An unordered tx is never waived: it does not advance the sequence, so a
+waived one could be repeated without end. It does record the signer's public
+key, which is why the key is checked too. The checks on the message keep a
+mistake the handler would refuse (a missing license, a malformed commitment)
+from spending the one free tx: such a tx is refused for its fee before it
+reaches a block. The migration skips an invitation that is no longer PENDING
+or whose invitee is not a personal address.
+
 **Invitation stake.** The stake stays locked after the invitee accepts and is
 settled on what the invitee does (`keeper/invitation_stake.go`):
 

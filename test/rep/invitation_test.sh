@@ -1037,6 +1037,166 @@ else
     REVOKE_OK=true
 fi
 
+# ========================================================================
+# PART 12: AN UNFUNDED INVITEE ACCEPTS WITHOUT PAYING A FEE
+# ========================================================================
+# The invitation creates the invitee's account, and the ante handler waives
+# the fee of a first-time invitee's acceptance (spec "Accepting without
+# funds"). The local chain's minimum gas price is zero, so what this part
+# proves on chain is that an address that never held a coin can sign and
+# join; the waiver's conditions are covered by x/rep/ante's unit test.
+echo ""
+echo "--- PART 12: UNFUNDED INVITEE ACCEPTS WITHOUT A FEE ---"
+
+if ! $BINARY keys show invitee6 --keyring-backend test > /dev/null 2>&1; then
+    $BINARY keys add invitee6 --keyring-backend test --output json > /dev/null
+fi
+INVITEE6_ADDR=$($BINARY keys show invitee6 -a --keyring-backend test)
+FREE_ACCEPT_OK=false
+
+# Delivered code of a tx, polled until the tx is in a block.
+wait_tx_code() {
+    local HASH=$1 RES="" I
+    for I in $(seq 1 20); do
+        RES=$($BINARY query tx "$HASH" --output json 2>/dev/null)
+        if [ -n "$RES" ] && echo "$RES" | jq -e '.txhash' > /dev/null 2>&1; then
+            echo "$RES" | jq -r '.code // 0'
+            return 0
+        fi
+        sleep 1
+    done
+    echo "timeout"
+}
+
+spark_balance() {
+    $BINARY query bank balances "$1" --output json 2>/dev/null | \
+      jq -r --arg denom "$BOND_DENOM" '[.balances[] | select(.denom==$denom) | .amount] | if length > 0 then .[0] else "0" end'
+}
+
+ALICE_CREDITS6=$($BINARY query rep get-member $ALICE_ADDR --output json 2>/dev/null | jq -r '.member.invitation_credits // "0"')
+EXISTING6=$($BINARY query rep list-invitation --output json 2>&1 | \
+  jq -r ".invitation[] | select(.invitee_address==\"$INVITEE6_ADDR\") | .id" | head -1)
+INVITEE6_SPARK=$(spark_balance "$INVITEE6_ADDR")
+
+if [ -n "$EXISTING6" ] && [ "$EXISTING6" != "null" ]; then
+    echo "[WARN] Invitee6 already has invitation $EXISTING6 (leftover state); skipping free acceptance test"
+elif [ "$INVITEE6_SPARK" != "0" ]; then
+    echo "[WARN] Invitee6 already holds $INVITEE6_SPARK $BOND_DENOM (leftover state); skipping free acceptance test"
+elif [ "$ALICE_CREDITS6" -lt 1 ]; then
+    echo "[WARN] Alice has no invitation credits left; skipping free acceptance test"
+else
+    # An address that never received a coin has no account.
+    if $BINARY query auth account "$INVITEE6_ADDR" --output json > /dev/null 2>&1; then
+        echo "[WARN] Invitee6 already has an account (leftover state)"
+    else
+        echo "[ OK ] Invitee6 has no account before the invitation"
+    fi
+
+    REQUIRED_STAKE6=$($BINARY query rep required-invitation-stake "$ALICE_ADDR" --output json 2>/dev/null \
+      | jq -r '.required_stake // "200000000"')
+    if [ "$REQUIRED_STAKE6" -lt 200000000 ]; then REQUIRED_STAKE6="200000000"; fi
+
+    INVITE6_RES=$($BINARY tx rep invite-member --gas 400000 \
+      "$INVITEE6_ADDR" \
+      "$REQUIRED_STAKE6" \
+      --from alice \
+      --chain-id $CHAIN_ID \
+      --keyring-backend test \
+      --fees 5000${BOND_DENOM} \
+      -y \
+      --output json)
+    INVITE6_CODE=$(echo "$INVITE6_RES" | jq -r '.code // 0')
+    INVITE6_HASH=$(echo "$INVITE6_RES" | jq -r '.txhash')
+    if [ "$INVITE6_CODE" = "0" ]; then
+        INVITE6_CODE=$(wait_tx_code "$INVITE6_HASH")
+    fi
+    if [ "$INVITE6_CODE" != "0" ]; then
+        echo "[FAIL] invite-member for invitee6 failed with code $INVITE6_CODE"
+        echo "$INVITE6_RES" | jq -r '.raw_log' 2>/dev/null
+        $BINARY query tx "$INVITE6_HASH" --output json 2>/dev/null | jq -r '.raw_log'
+        exit 1
+    fi
+    INVITATION_ID6=$($BINARY query tx $INVITE6_HASH --output json 2>/dev/null | \
+      jq -r '.events[] | select(.type=="create_invitation") | .attributes[] | select(.key=="invitation_id") | .value' | head -1)
+    if [ -z "$INVITATION_ID6" ] || [ "$INVITATION_ID6" == "null" ]; then
+        INVITATION_ID6=$($BINARY query rep list-invitation --output json 2>&1 | \
+          jq -r ".invitation[] | select(.invitee_address==\"$INVITEE6_ADDR\") | .id" | head -1)
+    fi
+    if [ -z "$INVITATION_ID6" ] || [ "$INVITATION_ID6" == "null" ]; then
+        echo "[FAIL] Could not find invitation id for invitee6"
+        exit 1
+    fi
+    echo "Invitation $INVITATION_ID6 created for invitee6 (never funded)"
+
+    # The invitation created the account, with no signature on it yet.
+    ACCT6=$($BINARY query auth account "$INVITEE6_ADDR" --output json 2>&1)
+    if ! echo "$ACCT6" | jq -e '.account' > /dev/null 2>&1; then
+        echo "[FAIL] The invitation did not create invitee6's account"
+        echo "$ACCT6"
+        exit 1
+    fi
+    SEQ6=$(echo "$ACCT6" | jq -r '.account.sequence // .account.value.sequence // .account.base_account.sequence // "0"')
+    if [ "$SEQ6" = "0" ]; then
+        echo "[ OK ] The invitation created invitee6's account (sequence 0)"
+    else
+        echo "[FAIL] Invitee6's new account has sequence $SEQ6, expected 0"
+        exit 1
+    fi
+    if [ "$(spark_balance "$INVITEE6_ADDR")" != "0" ]; then
+        echo "[FAIL] Invitee6 was funded by the invitation"
+        exit 1
+    fi
+
+    # No --fees: the tx declares no fee, and invitee6 holds nothing to pay one.
+    ACCEPT6_RES=$($BINARY tx rep accept-invitation --gas 400000 "$INVITATION_ID6" "CC0-1.0" \
+      --from invitee6 --chain-id $CHAIN_ID --keyring-backend test -y --output json 2>&1)
+    ACCEPT6_HASH=$(echo "$ACCEPT6_RES" | jq -r '.txhash // empty' 2>/dev/null)
+    ACCEPT6_CODE=$(echo "$ACCEPT6_RES" | jq -r '.code // 0' 2>/dev/null)
+    if [ -z "$ACCEPT6_HASH" ]; then
+        echo "[FAIL] Unfunded invitee could not broadcast its acceptance"
+        echo "$ACCEPT6_RES"
+        exit 1
+    fi
+    if [ "$ACCEPT6_CODE" = "0" ]; then
+        ACCEPT6_CODE=$(wait_tx_code "$ACCEPT6_HASH")
+    fi
+    if [ "$ACCEPT6_CODE" != "0" ]; then
+        echo "[FAIL] Fee-less acceptance failed with code $ACCEPT6_CODE"
+        $BINARY query tx $ACCEPT6_HASH --output json 2>/dev/null | jq -r '.raw_log'
+        exit 1
+    fi
+    echo "[ OK ] Unfunded invitee6 accepted invitation $INVITATION_ID6 with no fee"
+
+    ACCEPT6_FEE=$($BINARY query tx $ACCEPT6_HASH --output json 2>/dev/null | jq -r '[.tx.auth_info.fee.amount // [] | .[].amount] | length')
+    if [ "$ACCEPT6_FEE" = "0" ]; then
+        echo "[ OK ] The acceptance tx declared no fee"
+    else
+        echo "[FAIL] The acceptance tx declared a fee"
+        exit 1
+    fi
+
+    if $BINARY query rep get-member $INVITEE6_ADDR --output json 2>/dev/null | jq -e '.member.address' > /dev/null 2>&1; then
+        echo "[ OK ] Invitee6 is a member"
+    else
+        echo "[FAIL] Invitee6 is not a member after accepting"
+        exit 1
+    fi
+    STATUS6=$($BINARY query rep get-invitation $INVITATION_ID6 --output json | jq -r '.invitation.status // "INVITATION_STATUS_PENDING"')
+    if [ "$STATUS6" = "INVITATION_STATUS_ACCEPTED" ]; then
+        echo "[ OK ] Invitation $INVITATION_ID6 is ACCEPTED"
+    else
+        echo "[FAIL] Invitation $INVITATION_ID6 status is $STATUS6, expected ACCEPTED"
+        exit 1
+    fi
+    if [ "$(spark_balance "$INVITEE6_ADDR")" = "0" ]; then
+        echo "[ OK ] Invitee6 still holds no $BOND_DENOM"
+    else
+        echo "[FAIL] Invitee6's balance changed"
+        exit 1
+    fi
+    FREE_ACCEPT_OK=true
+fi
+
 echo ""
 echo "--- INVITATION ACCOUNTABILITY TEST SUMMARY ---"
 echo ""
@@ -1054,6 +1214,11 @@ if [ "$REVOKE_OK" = true ]; then
     echo "[ OK ] Part 11: Revoke pending invitation        ID $INVITATION_ID5 -> REVOKED"
 else
     echo "[WARN] Part 11: Revoke pending invitation        skipped (see above)"
+fi
+if [ "$FREE_ACCEPT_OK" = true ]; then
+    echo "[ OK ] Part 12: Unfunded invitee accepts, no fee  ID $INVITATION_ID6 -> ACCEPTED"
+else
+    echo "[WARN] Part 12: Unfunded invitee accepts, no fee  skipped (see above)"
 fi
 echo ""
 echo "=== INVITATION ACCOUNTABILITY TEST COMPLETED ==="

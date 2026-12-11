@@ -474,7 +474,7 @@ func TestUpgradeSetsRoleBondLimits(t *testing.T) {
 		want := uint64(2)
 		switch name {
 		case reptypes.ModuleName:
-			want = 3 // RunMigrations goes on to v3: the epoch_blocks copy
+			want = 4 // RunMigrations goes on to v3 (the epoch_blocks copy) and v4 (invitee accounts)
 		case forumtypes.ModuleName:
 			want = 3 // and to forum v3: the post conviction stakes are retired
 		}
@@ -598,7 +598,7 @@ func TestUpgradeSetsPerMemberLimits(t *testing.T) {
 
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
-	require.Equal(t, uint64(3), after[reptypes.ModuleName]) // v2 -> v3: the epoch_blocks copy
+	require.Equal(t, uint64(4), after[reptypes.ModuleName]) // v2 -> v3: the epoch_blocks copy; v3 -> v4: invitee accounts
 	// RunMigrations takes a module to the binary's version: x/season is at
 	// v3 since nominations became one member, one voice.
 	require.Equal(t, uint64(3), after[seasontypes.ModuleName])
@@ -702,7 +702,7 @@ func TestUpgradeSetsPreUpgradeHardening(t *testing.T) {
 		case seasontypes.ModuleName:
 			want = 3 // v2 -> v3: nominations as one member, one voice
 		case reptypes.ModuleName:
-			want = 3 // v2 -> v3: the epoch_blocks copy beside the params
+			want = 4 // v2 -> v3: the epoch_blocks copy beside the params; v3 -> v4: invitee accounts
 		case forumtypes.ModuleName:
 			want = 3 // v2 -> v3: the post conviction stakes are retired
 		case shieldtypes.ModuleName:
@@ -876,7 +876,7 @@ func TestUpgradeWritesRepEpochBlocksCopy(t *testing.T) {
 
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
-	require.Equal(t, uint64(3), after[reptypes.ModuleName])
+	require.Equal(t, uint64(4), after[reptypes.ModuleName])
 	_, broken = invariant(ctx)
 	require.False(t, broken, "the upgrade writes the copy")
 	epoch, err = app.RepKeeper.GetCurrentEpoch(ctx)
@@ -957,7 +957,7 @@ func TestUpgradeUnifiesContentBacking(t *testing.T) {
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), after[forumtypes.ModuleName])
-	require.Equal(t, uint64(3), after[reptypes.ModuleName])
+	require.Equal(t, uint64(4), after[reptypes.ModuleName])
 
 	// The stake is back with its staker and gone from the forum store.
 	unlocked, err := app.RepKeeper.Member.Get(ctx, staker.String())
@@ -1325,4 +1325,57 @@ func TestUpgradeRefundsOpenArtifactHideAppeals(t *testing.T) {
 	pending, err := app.RepKeeper.PendingGovActionAppeals.Has(ctx, collections.Join(int64(1_000_000), uint64(900)))
 	require.NoError(t, err)
 	require.False(t, pending)
+}
+
+// session-inscribe on a chain whose x/rep is at v3 creates the
+// accounts of the invitees of invitations still pending (x/rep v4), so an
+// address invited before the upgrade can sign its fee-waived acceptance. An
+// account that exists keeps its number and sequence, and an invitation that
+// is no longer pending creates nothing.
+func TestUpgradeCreatesInviteeAccounts(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 1000}).
+		WithHeaderInfo(header.Info{Height: 1000})
+	require.NoError(t, app.RepKeeper.Params.Set(ctx, reptypes.DefaultParams()))
+
+	fresh := sdk.AccAddress([]byte("fresh-invitee_______"))
+	known := sdk.AccAddress([]byte("known-invitee_______"))
+	revoked := sdk.AccAddress([]byte("revoked-invitee_____"))
+	knownAcc := app.AuthKeeper.NewAccountWithAddress(ctx, known)
+	require.NoError(t, knownAcc.SetSequence(7))
+	app.AuthKeeper.SetAccount(ctx, knownAcc)
+	knownNumber := knownAcc.GetAccountNumber()
+
+	pending := reptypes.InvitationStatus_INVITATION_STATUS_PENDING
+	for _, inv := range []reptypes.Invitation{
+		{Id: 1, InviteeAddress: fresh.String(), Status: pending, CreatedEpoch: 3},
+		{Id: 2, InviteeAddress: known.String(), Status: pending, CreatedEpoch: 4},
+		{Id: 3, InviteeAddress: revoked.String(), Status: reptypes.InvitationStatus_INVITATION_STATUS_REVOKED, CreatedEpoch: 4},
+	} {
+		require.NoError(t, app.RepKeeper.Invitation.Set(ctx, inv.Id, inv))
+		if inv.Status == pending {
+			require.NoError(t, app.RepKeeper.PendingInvitations.Set(ctx, collections.Join(inv.CreatedEpoch, inv.Id)))
+		}
+	}
+	require.Nil(t, app.AuthKeeper.GetAccount(ctx, fresh))
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[reptypes.ModuleName] = 3
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "session-inscribe", Height: 1000}))
+
+	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(4), after[reptypes.ModuleName])
+
+	acc := app.AuthKeeper.GetAccount(ctx, fresh)
+	require.NotNil(t, acc, "the pending invitee has an account")
+	require.Equal(t, uint64(0), acc.GetSequence())
+	require.NotEqual(t, knownNumber, acc.GetAccountNumber())
+
+	got := app.AuthKeeper.GetAccount(ctx, known)
+	require.Equal(t, knownNumber, got.GetAccountNumber())
+	require.Equal(t, uint64(7), got.GetSequence())
+
+	require.Nil(t, app.AuthKeeper.GetAccount(ctx, revoked), "a closed invitation creates nothing")
 }

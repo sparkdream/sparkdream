@@ -413,6 +413,15 @@ var All = []Upgrade{
 	// The release also makes x/artifact debit the burned inscription fee
 	// from the key's SPARK budget (no stored state).
 	//
+	// Free invitation acceptance (docs/x-rep-spec.md "Accepting without
+	// funds"): MsgInviteMember now creates the invitee's account when it has
+	// none, and the ante handler waives the fee of a tx that carries only
+	// the MsgAcceptInvitation of a pending invitation, signed by its invitee
+	// from an account that has never signed (rep/ante.InvitationFeeDecorator),
+	// so a new address can join without being funded first. The x/rep v4
+	// migration creates the missing accounts of the invitees of invitations
+	// still pending.
+	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.
 	{

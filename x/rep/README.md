@@ -90,6 +90,7 @@ Inviters stake DREAM to create accountable invitations:
   - the inviter is zeroed while the stake is held: the invitation is closed and the lock goes with the inviter's balance, so an overturned zeroing leaves no held invitation behind
 - The outcome is recorded on the invitation (`stake_settlement`). A settled invitation owes nothing more: zeroing the invitee later takes nothing further from the inviter. Only an invitation accepted before stakes were held still pays the old penalty from liquid DREAM
 - A PENDING invitation still expires or is revoked with the stake unlocked and the credit restored
+- A new address joins without being funded first: the invitation creates the invitee's account when it has none, and the ante handler (`ante/invitation_fee.go`) waives the fee of an ordered tx that carries only the `MsgAcceptInvitation` of a PENDING invitation (content license accepted, recovery commitment absent or well-formed), signed by its invitee from an account that has never signed (sequence 0, no public key), with no fee declared, no fee granter or other fee payer, and at most 1,000,000 gas. Any other tx pays the fee as usual, unordered txs included, so there is one free tx per invitation
 - Inviter receives 5% of invitee's earnings during referral period
 - Invitation credits reset per season based on trust level
 - Cost multiplier: 1.1x per additional invitation
@@ -495,8 +496,8 @@ Project" section of [docs/x-rep-spec.md](../../docs/x-rep-spec.md).
 
 | Message | Description | Access |
 |---------|-------------|--------|
-| `MsgInviteMember` | Create invitation, lock DREAM stake | Members with invitation credits |
-| `MsgAcceptInvitation` | Accept invitation, create new member. Requires `accepted_content_license = "CC0-1.0"`: joining is agreeing that everything you publish is public domain (error 1208 otherwise) | Invitee |
+| `MsgInviteMember` | Create invitation, lock DREAM stake; creates the invitee's account when it has none | Members with invitation credits |
+| `MsgAcceptInvitation` | Accept invitation, create new member. Requires `accepted_content_license = "CC0-1.0"`: joining is agreeing that everything you publish is public domain (error 1208 otherwise). A first-time invitee pays no fee (see Invitation System) | Invitee |
 | `MsgRevokeInvitation` | Withdraw a PENDING invitation: stake unlocked, credit restored, invitee address freed; record kept as REVOKED | Inviter |
 | `MsgRegisterZkPublicKey` | Register ZK public key (32-byte canonical BN254 scalar) for anonymous operations | Any member |
 | `MsgClearZkPublicKey` | Zero the ZK key (and any pending key) at once after a leaked shield secret; no cooldown. The next registration waits the activation delay and still honours the season cap (`zk_key_cleared`) | Any member |

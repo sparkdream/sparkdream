@@ -15,6 +15,13 @@ check `sparkdreamd q session params` lists
 `/sparkdream.artifact.v1.MsgInscribe` in both lists, and inscribe one small
 image through a session key as the smoke test.
 
+The same entry carries **x/rep v4**: an invitation now creates its invitee's
+account, and the fee of a new invitee's acceptance is waived (x-rep-spec.md
+"Accepting without funds"). The migration creates the missing accounts of
+the invitees of invitations still pending. After the upgrade, check that
+`sparkdreamd q auth account <invitee>` answers for an address invited before
+it, and have a never-funded address accept an invitation with no fee.
+
 The fourth, `artifact-inscriptions`, shipped with v1.1.4 and was applied by
 the devnet at block 585,900 and by the testnet at block 451,300. It carries **x/artifact v2**, for inscriptions and the end of artifact
 moderation
