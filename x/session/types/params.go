@@ -101,7 +101,8 @@ var (
 	// role / committee / council privilege (except sentinel hide/unhide, see the
 	// x/forum entries), or initiates a dispute that escrows fees. The x/rep
 	// work and staking entries are the stated exception to the DREAM rule (see
-	// their comment). Only expandable via chain upgrade; RepWorkMsgTypes shows
+	// their comment), and x/artifact's MsgInscribe to the burned-fee rule
+	// (ArtifactInscribeMsgTypes). Only expandable via chain upgrade; RepWorkMsgTypes shows
 	// how an upgrade adds entries to a running chain.
 	DefaultAllowedMsgTypes = []string{
 		// x/blog — content CRUD + reactions (DREAM author_bond fields stripped at dispatch)
@@ -314,6 +315,9 @@ var (
 		"/sparkdream.artifact.v1.MsgCancelRentalOffer",
 		"/sparkdream.artifact.v1.MsgCancelOffer",
 		"/sparkdream.artifact.v1.MsgCancelOutgoing",
+		// MsgInscribe (ArtifactInscribeMsgTypes below): the one artifact
+		// message that burns a fee and is delegable all the same.
+		"/sparkdream.artifact.v1.MsgInscribe",
 		// x/rep — day-to-day project work and staking (RepWorkMsgTypes below).
 		"/sparkdream.rep.v1.MsgCreateInitiative",
 		"/sparkdream.rep.v1.MsgAssignInitiative",
@@ -377,6 +381,35 @@ var SeasonProfileMsgTypes = []string{
 // would delegate nothing and only take room under the list caps, and removes
 // the scheduled execs that still carry one.
 var RetiredMsgTypes = commontypes.RetiredMsgTypeURLs
+
+// ArtifactInscribeMsgTypes is x/artifact's MsgInscribe, delegable so that a
+// member whose own key cannot sign it can still inscribe: a hardware wallet
+// signs amino JSON within a buffer of a few kilobytes, and the message
+// carries the whole image (up to max_inscription_bytes, base64 in the sign
+// document).
+//
+// It is an exception to the rule that keeps a burned fee out of the
+// allowlist (MsgCreateClass, MsgCreateEdition), and a session's SpendLimit
+// budgets tx fees only. What bounds a leaked key:
+//
+//   - The per-byte fee burned from the granter counts against the key's
+//     max_spark_per_exec and max_spark_total when the granter set them
+//     (x/artifact debits the session budget before it burns).
+//   - Without those, the granter's daily quota (max_inscriptions_per_day)
+//     times the fee of a file of max_inscription_bytes.
+//   - The trust gate is the granter's, and the record names the granter as
+//     inscriber.
+//
+// What nothing bounds is permanence: an inscription is never edited, hidden
+// or deleted, so a file a leaked key inscribes stays on chain under the
+// granter's name. A member grants this type only to a key they would trust
+// with that, and only for as long as it takes to inscribe.
+//
+// Added after the first networks started, so the x/session v3 -> v4
+// migration appends it to both stored lists.
+var ArtifactInscribeMsgTypes = []string{
+	"/sparkdream.artifact.v1.MsgInscribe",
+}
 
 // StorageWorkerMsgTypes are the x/storage messages a session key may send:
 // what a storage operator worker and a content-scanner worker sign

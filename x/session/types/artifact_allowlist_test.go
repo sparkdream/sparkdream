@@ -17,19 +17,23 @@ import (
 // entries (MsgMint, MsgIssue, MsgMintUnits) are delegable only because a
 // deposit paid through MsgExecSession records the granter as deposit_payer
 // and refunds to it, never to the burner (SES-101): drop them if that ever
-// changes.
+// changes. MsgInscribe burns its fee and is delegable all the same
+// (types.ArtifactInscribeMsgTypes): a hardware wallet cannot sign a message
+// that carries a whole image, and the fee counts against the key's SPARK
+// budget.
 var artifactDelegable = []string{
 	"MsgMint", "MsgUpdateToken", "MsgRedeem", "MsgIssue", "MsgMintUnits",
 	"MsgAcceptIncoming", "MsgRejectIncoming", "MsgSetReceivePolicy",
 	"MsgProposeMedia", "MsgAcceptMedia", "MsgRejectMedia", "MsgSetDisplayedMedia",
 	"MsgNest", "MsgDetach", "MsgEndRental", "MsgClaimEditionRewards",
 	"MsgDelist", "MsgDelistUnits", "MsgCancelRentalOffer", "MsgCancelOffer", "MsgCancelOutgoing",
+	"MsgInscribe",
 }
 
 // TestArtifactSessionAllowlist pins the delegable x/artifact messages and
 // requires every other artifact message to stay out: each one sells, buys,
-// prices, bids, transfers, burns, freezes, reveals, renews, pays a fee or
-// needs an authority. A new artifact message fails this test until it is
+// prices, bids, transfers, burns, freezes, reveals, renews, pays a fee
+// (MsgInscribe is the one exception) or needs an authority. A new artifact message fails this test until it is
 // classified.
 func TestArtifactSessionAllowlist(t *testing.T) {
 	allowed := make(map[string]bool, len(types.DefaultAllowedMsgTypes))
@@ -52,9 +56,9 @@ func TestArtifactSessionAllowlist(t *testing.T) {
 		"/sparkdream.artifact.v1.MsgCreateClass", "/sparkdream.artifact.v1.MsgCreateEdition",
 		"/sparkdream.artifact.v1.MsgTransfer", "/sparkdream.artifact.v1.MsgBuy", "/sparkdream.artifact.v1.MsgBurn",
 		"/sparkdream.artifact.v1.MsgForceBuy", "/sparkdream.artifact.v1.MsgBid", "/sparkdream.artifact.v1.MsgMakeOffer",
-		"/sparkdream.artifact.v1.MsgInscribe",
 	} {
 		require.False(t, allowed[url], "%s moves or burns value: never delegable", url)
 	}
+	require.Equal(t, []string{"/sparkdream.artifact.v1.MsgInscribe"}, types.ArtifactInscribeMsgTypes)
 	require.NoError(t, types.DefaultParams().Validate())
 }

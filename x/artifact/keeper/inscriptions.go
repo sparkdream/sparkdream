@@ -130,10 +130,19 @@ func (k Keeper) inscribe(ctx context.Context, msg *types.MsgInscribe) (types.Ins
 	} else if !errors.Is(err, collections.ErrNotFound) {
 		return types.Inscription{}, err
 	}
+	fee := InscriptionFee(len(msg.Data), p)
+	// Under MsgExecSession the fee is the granter's SPARK, burned for good,
+	// so it counts against the session key's SPARK budget (a no-op for a
+	// key without one, and outside a session). Checked before the quota,
+	// the first write: a refusal here leaves nothing behind.
+	if consumer := commontypes.SessionBudgetFromContext(ctx); consumer != nil {
+		if err := consumer.ConsumeSpark(fee); err != nil {
+			return types.Inscription{}, err
+		}
+	}
 	if err := k.takeInscriptionQuota(ctx, msg.Creator, p); err != nil {
 		return types.Inscription{}, err
 	}
-	fee := InscriptionFee(len(msg.Data), p)
 	if err := k.burnFrom(ctx, creator, fee); err != nil {
 		return types.Inscription{}, err
 	}

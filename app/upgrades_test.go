@@ -161,7 +161,9 @@ func TestUpgradeAdmitsRepWorkSessionMsgs(t *testing.T) {
 
 	versions, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
-	require.Equal(t, uint64(3), versions[sessiontypes.ModuleName])
+	// v3 -> v4 runs too and admits MsgInscribe.
+	require.Subset(t, after.AllowedMsgTypes, sessiontypes.ArtifactInscribeMsgTypes)
+	require.Equal(t, uint64(4), versions[sessiontypes.ModuleName])
 }
 
 // The upgrade on a chain that predates x/storage brings the module up whole:
@@ -264,7 +266,7 @@ func TestUpgradeBringsUpStorage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint64(1), after[storagetypes.ModuleName])
 	require.Equal(t, uint64(2), after[servicetypes.ModuleName])
-	require.Equal(t, uint64(3), after[sessiontypes.ModuleName]) // v2 -> v3: member poll messages
+	require.Equal(t, uint64(4), after[sessiontypes.ModuleName]) // v2 -> v3: member poll messages; v3 -> v4: MsgInscribe
 	// v2 -> v3 and v3 -> v4 (treasury staking) run in the same pass, and so
 	// does every later migration this binary registers: RunMigrations takes
 	// each module to its current version.
@@ -1038,7 +1040,7 @@ func TestUpgradeBringsMemberPolls(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint64(3), after[forumtypes.ModuleName])
 	require.Equal(t, uint64(3), after[shieldtypes.ModuleName])
-	require.Equal(t, uint64(3), after[sessiontypes.ModuleName])
+	require.Equal(t, uint64(4), after[sessiontypes.ModuleName]) // the binary's version: v3 -> v4 (MsgInscribe) runs in the same pass
 
 	gotForum, err := app.ForumKeeper.Params.Get(ctx)
 	require.NoError(t, err)
@@ -1117,7 +1119,7 @@ func TestUpgradeRetiresNameDisplayName(t *testing.T) {
 	require.Equal(t, uint64(2), after[nametypes.ModuleName])
 	require.Equal(t, uint64(2), after[vaulttypes.ModuleName])
 	require.Equal(t, uint64(7), after[commonstypes.ModuleName])
-	require.Equal(t, uint64(3), after[sessiontypes.ModuleName])
+	require.Equal(t, uint64(4), after[sessiontypes.ModuleName]) // the binary's version: v3 -> v4 (MsgInscribe) runs in the same pass
 
 	// Records that say something stay, re-encoded without field 4.
 	for addr, want := range map[string]nametypes.OwnerInfo{
@@ -1194,6 +1196,47 @@ func TestUpgradeSetsInscriptionParams(t *testing.T) {
 	after, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), after[artifacttypes.ModuleName])
+}
+
+// session-inscribe on a chain whose x/session is still at v3 admits
+// MsgInscribe to the session ceiling and the active list, which only an
+// upgrade can do; a list the network narrowed keeps its removals.
+func TestUpgradeAdmitsInscribeSessionMsg(t *testing.T) {
+	app := testApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 10}).
+		WithHeaderInfo(header.Info{Height: 10})
+
+	const narrowed = "/sparkdream.blog.v1.MsgReact"
+	inscribe := sessiontypes.ArtifactInscribeMsgTypes[0]
+	params := sessiontypes.DefaultParams()
+	var ceiling, active []string
+	for _, m := range params.MaxAllowedMsgTypes {
+		if m == inscribe {
+			continue
+		}
+		ceiling = append(ceiling, m)
+		if m != narrowed {
+			active = append(active, m)
+		}
+	}
+	params.MaxAllowedMsgTypes, params.AllowedMsgTypes = ceiling, active
+	require.NoError(t, params.Validate())
+	require.NoError(t, app.SessionKeeper.Params.Set(ctx, params))
+
+	vm := app.ModuleManager.GetVersionMap()
+	vm[sessiontypes.ModuleName] = 3
+	require.NoError(t, app.UpgradeKeeper.SetModuleVersionMap(ctx, vm))
+	require.NoError(t, app.UpgradeKeeper.ApplyUpgrade(ctx, upgradetypes.Plan{Name: "session-inscribe", Height: 10}))
+
+	after, err := app.SessionKeeper.Params.Get(ctx)
+	require.NoError(t, err)
+	require.ElementsMatch(t, sessiontypes.DefaultAllowedMsgTypes, after.MaxAllowedMsgTypes)
+	require.Contains(t, after.AllowedMsgTypes, inscribe)
+	require.NotContains(t, after.AllowedMsgTypes, narrowed)
+
+	versions, err := app.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint64(4), versions[sessiontypes.ModuleName])
 }
 
 // artifact-inscriptions also takes moderation out of x/artifact: the hide

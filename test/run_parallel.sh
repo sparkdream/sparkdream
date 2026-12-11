@@ -93,8 +93,12 @@
 #   the chain home is initialized by `cp -r`'ing the snapshot data instead of
 #   running ignite chain init + setup_test_accounts.sh. This typically saves
 #   30-90s per suite. The snapshot is created by the sequential workflow
-#   (e.g. `bash test/blog/run_all_tests.sh --save-setup`); the parallel runner
-#   only consumes snapshots, never produces them.
+#   (e.g. `bash test/blog/run_all_tests.sh --save-setup`), or by this runner
+#   with --save-setup: each suite whose setup_test_accounts.sh just ran (no
+#   fresh snapshot to reuse) stops its chain, saves its home as the module's
+#   post-setup snapshot with the ports put back to the defaults, and starts
+#   the chain again before the first test. Without the flag the runner only
+#   consumes snapshots.
 #
 # Caveats:
 #   - Tests run in ALPHABETICAL order, not the order in run_all_tests.sh.
@@ -754,6 +758,16 @@ Build options:
   --rebuild         Force a fresh \`ignite chain build -y --build.tags testparams\`.
   --no-build        Skip the build entirely; fail if the binary is missing.
 
+Snapshot options:
+  (default)         Reuse a module's post-setup snapshot when its fingerprint
+                    matches; never save one.
+  --save-setup      Also save one: a suite that had to run its
+                    setup_test_accounts.sh (snapshot missing or stale) saves
+                    its chain home as test/<module>/snapshots/post-setup right
+                    after setup, so the next run skips setup. Costs each such
+                    suite one chain stop and start. A failed save only warns;
+                    the suite goes on.
+
 Concurrency options:
   (default)         Run at most 4 suites at a time, in sequential batches.
                     More than 4 concurrent chains overloads the WSL2 dev
@@ -803,6 +817,7 @@ Examples:
   $0 --full-parallel                       # all modules, no cap (max throughput)
   $0 --rebuild                             # rebuild + run everything (default cap)
   $0 --no-build blog forum                 # tightest fast-iteration loop
+  $0 --rebuild --save-setup                # new binary: run all, refresh every snapshot
   $0 --clean                               # wipe old runs first, then run all
   $0 --keep 3                              # run, then retain only 3 newest dirs
   $0 --clean --keep 5                      # wipe old + rolling window of 5
@@ -846,6 +861,8 @@ CONCURRENCY=4
 # Disk-management flags (default off; never destructive without explicit opt-in).
 CLEAN_BEFORE_RUN=false
 KEEP_N=""           # empty = no post-run pruning
+# --save-setup: save a post-setup snapshot from each suite that ran its setup.
+SAVE_SETUP=false
 POSITIONAL=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -903,6 +920,7 @@ while [ $# -gt 0 ]; do
             ;;
         --rebuild|--build) BUILD_MODE="force"; shift ;;
         --no-build)        BUILD_MODE="skip";  shift ;;
+        --save-setup)      SAVE_SETUP=true;    shift ;;
         --clean)
             # Wipe inactive parallel-* dirs BEFORE this run starts.
             CLEAN_BEFORE_RUN=true
@@ -1461,6 +1479,90 @@ patch_suite_ports() {
 }
 
 # ----------------------------------------------------------------------------
+# Inverse of patch_suite_ports, for a COPY of a suite home that is saved as a
+# snapshot: snapshots are stored with the default ports, which is the form
+# patch_suite_ports expects on restore (and the sequential runners use as is).
+# Only the ports are put back; the prometheus, pprof and recheck_timeout
+# edits stay (the sequential chain runs fine with them and a restore into a
+# suite applies them again).
+# ----------------------------------------------------------------------------
+unpatch_suite_ports() {
+    local home="$1"
+    local rpc="$2" p2p="$3" grpc="$4" grpc_web="$5" api="$6"
+
+    local cfg="$home/config/config.toml"
+    local app="$home/config/app.toml"
+    local cli="$home/config/client.toml"
+
+    sed -i \
+        -e "s|tcp://127.0.0.1:$rpc|tcp://127.0.0.1:26657|g" \
+        -e "s|tcp://0.0.0.0:$rpc|tcp://0.0.0.0:26657|g" \
+        -e "s|tcp://0.0.0.0:$p2p|tcp://0.0.0.0:26656|g" \
+        -e "s|tcp://127.0.0.1:$p2p|tcp://127.0.0.1:26656|g" \
+        "$cfg" || return 1
+    sed -i \
+        -e "s|0.0.0.0:$grpc_web|0.0.0.0:9091|g" \
+        -e "s|127.0.0.1:$grpc_web|127.0.0.1:9091|g" \
+        -e "s|localhost:$grpc_web|localhost:9091|g" \
+        -e "s|0.0.0.0:$grpc|0.0.0.0:9090|g" \
+        -e "s|127.0.0.1:$grpc|127.0.0.1:9090|g" \
+        -e "s|localhost:$grpc|localhost:9090|g" \
+        -e "s|tcp://0.0.0.0:$api|tcp://0.0.0.0:1317|g" \
+        -e "s|tcp://localhost:$api|tcp://localhost:1317|g" \
+        "$app" || return 1
+    sed -i -e "s|tcp://127.0.0.1:$rpc|tcp://127.0.0.1:26657|g" "$cli" 2>/dev/null || true
+
+    # A suite port left behind would put a restored chain on another suite's
+    # port: refuse the snapshot instead.
+    local port
+    for port in "$rpc" "$p2p" "$grpc" "$grpc_web" "$api"; do
+        if grep -qE "^[^#]*(0\.0\.0\.0|127\.0\.0\.1|localhost):$port\b" "$cfg" "$app" "$cli" 2>/dev/null; then
+            echo "  ERROR: suite port $port still present under $home/config after unpatch" >&2
+            return 1
+        fi
+    done
+    return 0
+}
+
+# ----------------------------------------------------------------------------
+# --save-setup: save a suite's chain home, right after its
+# setup_test_accounts.sh passed, as test/<module>/snapshots/post-setup.
+# Called from run_suite with the suite's wrapper on PATH. The chain is
+# stopped by snapshot_datadir.sh (scoped to this home through CHAIN_HOME) and
+# is NOT restarted here: the caller starts it again whatever this returns.
+#
+# The old fingerprint is removed first and the new one written last, so a
+# save that fails half way leaves a snapshot every runner treats as stale.
+# Safe beside other suites: each module has one suite per run and only its
+# own snapshot directory is written; Step 1 read the snapshots before any
+# suite started.
+# ----------------------------------------------------------------------------
+save_suite_setup_snapshot() {
+    local module="$1" home="$2" rpc="$3" chain_pid="$4"
+    local module_dir="$TEST_DIR/$module"
+    local snap="$module_dir/snapshots/post-setup"
+    local offset=$((rpc - 26657))
+
+    rm -f "$snap/fingerprint"
+    CHAIN_HOME="$home" bash "$TEST_DIR/snapshot_datadir.sh" post-setup "$module_dir/snapshots" > "$home/save-setup.log" 2>&1 \
+        || { echo "see $home/save-setup.log"; return 1; }
+    # Reap the chain snapshot_datadir.sh stopped (a no-op if it is gone).
+    wait "$chain_pid" 2>/dev/null
+
+    # Suite-only files have no place in a snapshot.
+    rm -f "$snap/sparkdream_data/chain.log" "$snap/sparkdream_data/save-setup.log" \
+          "$snap/sparkdream_data/.from_snapshot"
+    unpatch_suite_ports "$snap/sparkdream_data" \
+        "$rpc" $((26656 + offset)) $((9090 + offset)) $((9091 + offset)) $((1317 + offset)) \
+        || return 1
+    [ -f "$module_dir/.test_env" ] && ! cmp -s "$module_dir/.test_env" "$snap/test_env" \
+        && { echo "test_env in the snapshot differs from $module_dir/.test_env"; return 1; }
+
+    snapshot_write_fingerprint "$snap" "$module_dir/setup_test_accounts.sh"
+    return 0
+}
+
+# ----------------------------------------------------------------------------
 # Prepare a suite's chain home: prefer a fresh snapshot when available,
 # otherwise fall back to ignite chain init + setup. Always patches ports.
 # Echoes a status line describing which path was taken.
@@ -1739,6 +1841,20 @@ run_suite() {
             if (cd "$module_dir" && bash ./setup_test_accounts.sh); then
                 pass=$((pass + 1))
                 echo "[$module] PASS: setup_test_accounts"
+                if [ "$SAVE_SETUP" = "true" ]; then
+                    echo "[$module] --save-setup: saving post-setup snapshot (chain stops and restarts)"
+                    if save_suite_setup_snapshot "$module" "$home" "$rpc" "$chain_pid"; then
+                        echo "[$module] [ OK ] post-setup snapshot saved ($module_dir/snapshots/post-setup)"
+                    else
+                        echo "[$module] [WARN] post-setup snapshot NOT saved; the suite goes on, the snapshot stays stale"
+                    fi
+                    # Stopped by the save, or still up if the save failed early.
+                    kill "$chain_pid" 2>/dev/null
+                    wait "$chain_pid" 2>/dev/null
+                    cp "$home/chain.log" "$home/chain-setup.log" 2>/dev/null
+                    start_suite_chain "$module" "$home" "$rpc" || return 99
+                    chain_pid=$SUITE_CHAIN_PID
+                fi
             else
                 fail=$((fail + 1))
                 failed+=("setup_test_accounts")

@@ -2,10 +2,21 @@
 
 How a release that changes the state machine reaches a running chain without
 a reset. The machinery is wired (handler registration, store loader, the
-Technical Council's `MsgForceUpgrade`). `upgrades.All` holds four entries.
+Technical Council's `MsgForceUpgrade`). `upgrades.All` holds five entries.
 
-The fourth, `artifact-inscriptions`, is listed for the next release and no
-network has applied it yet. It carries **x/artifact v2**, for inscriptions and the end of artifact
+The fifth, `session-inscribe`, is listed for the next release and no network
+has applied it yet. It carries **x/session v4**: `MsgInscribe` joins the
+session ceiling and the active list (`ArtifactInscribeMsgTypes`), which only
+an upgrade can do. The message carries the whole image, more than a hardware
+wallet can sign, so such a member inscribes through a session key. With the
+same release x/artifact debits the burned fee from the key's SPARK budget
+(x-artifact-spec.md §7.13); that part has no stored state. After the upgrade,
+check `sparkdreamd q session params` lists
+`/sparkdream.artifact.v1.MsgInscribe` in both lists, and inscribe one small
+image through a session key as the smoke test.
+
+The fourth, `artifact-inscriptions`, shipped with v1.1.4 and was applied by
+the devnet at block 585,900 and by the testnet at block 451,300. It carries **x/artifact v2**, for inscriptions and the end of artifact
 moderation
 ([x-artifact-spec.md](x-artifact-spec.md) §3.17, §5.14, §7.28): x/artifact
 stores PNG and JPEG files on chain (`MsgInscribe`) as immutable records that

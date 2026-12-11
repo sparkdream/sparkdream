@@ -69,6 +69,22 @@ func (k Keeper) MigrateV2ToV3(ctx context.Context) error {
 	return k.createSessionGranteeAccounts(ctx)
 }
 
+// MigrateV3ToV4 admits x/artifact's MsgInscribe
+// (types.ArtifactInscribeMsgTypes) to the ceiling and the active list of a
+// running chain, as MigrateV1ToV2 did for its lists.
+func (k Keeper) MigrateV3ToV4(ctx context.Context) error {
+	params, err := k.Params.Get(ctx)
+	if err != nil {
+		return err
+	}
+	params.MaxAllowedMsgTypes = appendMissing(params.MaxAllowedMsgTypes, types.ArtifactInscribeMsgTypes)
+	params.AllowedMsgTypes = appendMissing(params.AllowedMsgTypes, types.ArtifactInscribeMsgTypes)
+	if err := params.Validate(); err != nil {
+		return err
+	}
+	return k.Params.Set(ctx, params)
+}
+
 // removeRetiredOneshots deletes every scheduled exec whose inner message
 // was removed from the chain (commontypes.RetiredMsgTypeURLs) and returns
 // its gas deposit to the granter (a refund the bank refuses is logged and

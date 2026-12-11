@@ -10,7 +10,8 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 source "$SCRIPT_DIR/_common.sh"
 
 WORK=$(mktemp -d)
-trap 'rm -f "$WORK"/*; rmdir "$WORK"' EXIT
+# HOT_KEY is the session key of the "Through a session key" section.
+trap 'rm -f "$WORK"/*; rmdir "$WORK"; [ -n "$HOT_KEY" ] && $BINARY keys delete "$HOT_KEY" --keyring-backend test -y >/dev/null 2>&1' EXIT
 
 # make_jpeg <path>: writes a small JPEG inside the storage file profile
 # (SOI, DQT, a one-component baseline frame, DHT, one scan, EOI). The scan
@@ -102,6 +103,79 @@ check "the edit is stored" "$(q token "$CLASS_ID" 1 | jq -r '.token.token.metada
 BODY=$(q inscription-body "$INS_ID")
 check "body still served" "$(echo "$BODY" | jq -r '.data' | base64 -d | sha256sum | cut -d' ' -f1)" "$HASH"
 check "body not withheld" "$(echo "$BODY" | jq -r '.withheld // false')" "false"
+
+echo ""
+echo "=== Through a session key ==="
+# MsgInscribe carries the whole image, more than a hardware wallet can sign,
+# so it is session-delegable: bob's key inscribes as bob, bob pays the burned
+# fee, and the fee counts against the key's SPARK budget.
+
+# stx <key> <tx session args...>: delivers a session tx, sets LAST_TX.
+stx() {
+    local key=$1 res hash; shift
+    res=$($BINARY tx session "$@" --from "$key" --chain-id "$CHAIN_ID" --keyring-backend test \
+        --gas 1500000 --fees 60000"$BOND_DENOM" -y --output json 2>&1)
+    hash=$(echo "$res" | jq -r '.txhash // empty' 2>/dev/null)
+    if [ -z "$hash" ] || [ "$(echo "$res" | jq -r '.code // 0')" != "0" ]; then
+        LAST_TX=$(echo "$res" | jq -c . 2>/dev/null || echo "{\"code\": -1, \"raw_log\": $(echo "$res" | jq -Rs .)}")
+        return 1
+    fi
+    LAST_TX=$(wait_for_tx "$hash")
+    [ "$(echo "$LAST_TX" | jq -r '.code')" = "0" ]
+}
+
+# inscribe_msgs <path> <out>: the exec-session file for one inscription by bob.
+inscribe_msgs() {
+    jq -n --arg c "$BOB_ADDR" --arg d "$(base64 -w0 "$1")" --arg l "$LICENSE" \
+        '[{"@type":"/sparkdream.artifact.v1.MsgInscribe",creator:$c,content_type:"image/jpeg",data:$d,accepted_content_license:$l}]' > "$2"
+}
+
+HOT_KEY="inscribe_hot_$$"
+$BINARY keys add "$HOT_KEY" --keyring-backend test >/dev/null 2>&1
+HOT_ADDR=$($BINARY keys show "$HOT_KEY" -a --keyring-backend test)
+make_jpeg "$WORK/phoenix.jpg"
+make_jpeg "$WORK/meridian.jpg"
+ONE_FEE=$(( $(stat -c %s "$WORK/phoenix.jpg") * FEE_PER_BYTE ))
+inscribe_msgs "$WORK/phoenix.jpg" "$WORK/phoenix_msgs.json"
+inscribe_msgs "$WORK/meridian.jpg" "$WORK/meridian_msgs.json"
+
+# A SPARK budget of exactly one file's fee.
+jq -n --arg d "$BOND_DENOM" --arg t "$ONE_FEE" '{session_key:{allowed_msg_types:["/sparkdream.artifact.v1.MsgInscribe"],
+    spend_limit:{denom:$d,amount:"1000000"}, max_exec_count:"10", max_spark_total:$t}}' > "$WORK/grant.json"
+if stx bob create-grant "$HOT_ADDR" +1h "$WORK/grant.json"; then
+    pass "bob grants a session key that may only inscribe"
+else
+    fail "bob grants a session key that may only inscribe -- $(echo "$LAST_TX" | jq -r '.raw_log // .' | head -c 300)"
+fi
+GRANT_ID=$(echo "$LAST_TX" | jq -r '[.events[]? | select(.type=="grant_created") | .attributes[]? | select(.key=="id") | .value] | first // empty' | tr -d '"')
+
+# The grant waits for the key's consent; its first exec accepts it, which
+# returns bob's pending-grant deposit.
+DEPOSIT=0
+if [ "$($BINARY query session grant "$GRANT_ID" --output json 2>/dev/null | jq -r '.grant.status // empty')" = "GRANT_STATUS_PENDING" ]; then
+    DEPOSIT=$($BINARY query session params --output json 2>/dev/null | jq -r '.params.pending_grant_deposit // "0"')
+fi
+BOB_BEFORE=$(balance "$BOB_ADDR")
+if stx "$HOT_KEY" exec-session "$BOB_ADDR" "$WORK/phoenix_msgs.json"; then
+    pass "the session key inscribes for bob"
+else
+    fail "the session key inscribes for bob -- $(echo "$LAST_TX" | jq -r '.raw_log // .' | head -c 300)"
+fi
+HOT_INS=$(tx_event inscription_id artifact_inscribed)
+check "the record names bob, not the key" "$(q inscription "${HOT_INS:-0}" | jq -r '.inscription.inscriber')" "$BOB_ADDR"
+check "bob pays the burned fee and the gas" "$((BOB_BEFORE - $(balance "$BOB_ADDR")))" "$((ONE_FEE + 60000 - DEPOSIT))"
+check "the key holds nothing" "$(balance "$HOT_ADDR")" "0"
+
+if stx "$HOT_KEY" exec-session "$BOB_ADDR" "$WORK/meridian_msgs.json"; then
+    fail "a second file is over the key's SPARK budget (unexpectedly succeeded)"
+elif echo "$LAST_TX" | jq -r '.raw_log // .' | grep -qi "budget"; then
+    pass "a second file is over the key's SPARK budget"
+else
+    fail "a second file is over the key's SPARK budget -- wrong error: $(echo "$LAST_TX" | jq -r '.raw_log // .' | head -c 300)"
+fi
+FOUND=$(q inscription-by-hash "$(sha256sum "$WORK/meridian.jpg" | cut -d' ' -f1)" | jq -r '.inscription.id // empty')
+check "nothing was inscribed" "${FOUND:-none}" "none"
+[ -n "$GRANT_ID" ] && stx bob revoke-grant "$GRANT_ID"
 
 echo ""
 echo "=== The switch ==="

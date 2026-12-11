@@ -1,16 +1,20 @@
 package keeper_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"cosmossdk.io/math"
 	storetypes "cosmossdk.io/store/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	commontypes "sparkdream/x/common/types"
 	reptypes "sparkdream/x/rep/types"
 
 	"sparkdream/x/artifact/keeper"
@@ -430,4 +434,49 @@ func TestMigrateInscriptionParams(t *testing.T) {
 	require.True(t, got.InscriptionsEnabled)
 	require.Equal(t, before.ClassCreationFee, got.ClassCreationFee)
 	require.Equal(t, d.AllowedUriSchemes, got.AllowedUriSchemes, "the compiled scheme leaves the list, the rest stays")
+}
+
+// sparkBudget stands in for the session key's SPARK budget MsgExecSession
+// puts on the context.
+type sparkBudget struct{ left math.Int }
+
+var errBudget = errors.New("session budget exceeded")
+
+func (b *sparkBudget) ConsumeSpark(amount math.Int) error {
+	if amount.GT(b.left) {
+		return errBudget
+	}
+	b.left = b.left.Sub(amount)
+	return nil
+}
+
+func (b *sparkBudget) ConsumeDream(math.Int) error { return nil }
+
+// Under a session key the burned fee counts against the key's SPARK budget:
+// an inscription the budget does not cover is refused with nothing burned or
+// stored, and one it covers debits it.
+func TestInscribeCountsAgainstSessionBudget(t *testing.T) {
+	f := initFixture(t)
+	data := testPNG(1)
+	fee := keeper.InscriptionFee(len(data), f.params())
+	before := f.bank.bal(f.carol)
+
+	short := &sparkBudget{left: fee.SubRaw(1)}
+	ctx := sdk.UnwrapSDKContext(f.ctx).WithValue(commontypes.ContextKeySessionBudget, short)
+	_, err := f.msg.Inscribe(ctx, inscribeMsg(f.carol.String(), data))
+	require.ErrorIs(t, err, errBudget)
+	require.Equal(t, before, f.bank.bal(f.carol))
+	require.Equal(t, fee.SubRaw(1), short.left)
+	// Not counted against carol's daily quota either.
+	has, err := f.keeper.InscriptionQuotas.Has(f.ctx, f.carol.String())
+	require.NoError(t, err)
+	require.False(t, has)
+
+	enough := &sparkBudget{left: fee}
+	ctx = sdk.UnwrapSDKContext(f.ctx).WithValue(commontypes.ContextKeySessionBudget, enough)
+	resp, err := f.msg.Inscribe(ctx, inscribeMsg(f.carol.String(), data))
+	require.NoError(t, err)
+	require.Equal(t, fee, resp.Fee)
+	require.True(t, enough.left.IsZero())
+	require.Equal(t, before.Sub(fee), f.bank.bal(f.carol))
 }

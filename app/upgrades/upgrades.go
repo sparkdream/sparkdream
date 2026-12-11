@@ -399,10 +399,24 @@ var All = []Upgrade{
 	// every appeal of that type still open as OVERTURNED, with the
 	// appellant's bond refunded in full (rep's OverturnOpenAppeals).
 	//
+	// Applied by the devnet at block 585,900 and by the testnet at block
+	// 451,300 (v1.1.4), so the entry is closed: later consensus changes go
+	// in the next one.
+	{
+		Name:    "artifact-inscriptions",
+		Handler: RunMigrations,
+	},
+	// x/session v4 admits MsgInscribe to the session allowlist
+	// (sessiontypes.ArtifactInscribeMsgTypes), whose ceiling only an upgrade
+	// can raise: the message carries the whole image, which a hardware
+	// wallet cannot sign, so such a member inscribes through a session key.
+	// The release also makes x/artifact debit the burned inscription fee
+	// from the key's SPARK budget (no stored state).
+	//
 	// Not yet applied by any network, so later consensus changes of the
 	// same release fold in here.
 	{
-		Name:    "artifact-inscriptions",
+		Name:    "session-inscribe",
 		Handler: RunMigrations,
 	},
 }

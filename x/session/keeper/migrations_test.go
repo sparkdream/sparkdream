@@ -99,6 +99,38 @@ func TestMigrateV2ToV3AdmitsPollAndProfileMessages(t *testing.T) {
 	require.Equal(t, got, again)
 }
 
+// The v3 -> v4 migration admits x/artifact's MsgInscribe on a chain whose
+// allowlist predates it, keeps what was there (a narrowed active list stays
+// narrowed), and is harmless to run twice.
+func TestMigrateV3ToV4AdmitsInscribe(t *testing.T) {
+	f := initFixture(t)
+	require.Len(t, types.ArtifactInscribeMsgTypes, 1)
+	inscribe := types.ArtifactInscribeMsgTypes[0]
+
+	params := types.DefaultParams()
+	var old []string
+	for _, m := range params.MaxAllowedMsgTypes {
+		if m != inscribe {
+			old = append(old, m)
+		}
+	}
+	require.Len(t, old, len(params.MaxAllowedMsgTypes)-1, "MsgInscribe is in the default ceiling")
+	params.MaxAllowedMsgTypes = append([]string(nil), old...)
+	params.AllowedMsgTypes = append([]string(nil), old[:3]...)
+	require.NoError(t, f.keeper.Params.Set(f.ctx, params))
+
+	require.NoError(t, f.keeper.MigrateV3ToV4(f.ctx))
+	got, err := f.keeper.Params.Get(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, append(append([]string(nil), old...), inscribe), got.MaxAllowedMsgTypes)
+	require.Equal(t, append(append([]string(nil), old[:3]...), inscribe), got.AllowedMsgTypes)
+
+	require.NoError(t, f.keeper.MigrateV3ToV4(f.ctx))
+	again, err := f.keeper.Params.Get(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, got, again)
+}
+
 // The v2 -> v3 migration removes a scheduled exec whose inner message no
 // longer exists and refunds its gas deposit: the record cannot fire and no
 // longer marshals to JSON. Other grants are left alone.
